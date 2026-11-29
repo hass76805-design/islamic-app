@@ -153,8 +153,15 @@ async function startServer() {
 
   app.post('/api/rafiqi-tts', async (req: Request, res: Response) => {
     try {
-      const body = req.body as {text?: unknown} | null;
+      const body = req.body as {
+        text?: unknown;
+        sheikhId?: unknown;
+        sheikhName?: unknown;
+      } | null;
       const rawText = typeof body?.text === 'string' ? body.text.trim() : '';
+      const sheikhId = typeof body?.sheikhId === 'string' ? body.sheikhId.trim() : '';
+      const sheikhName = typeof body?.sheikhName === 'string' ? body.sheikhName.trim() : '';
+
       if (!rawText || rawText.length > 1500) {
         res.status(400).json({
           ok: false,
@@ -172,47 +179,97 @@ async function startServer() {
         return;
       }
 
-      const sheikhStyle =
-        'Warm, calm, compassionate, dignified mature male Egyptian/Arabic Islamic Sheikh mentor speaking gently and naturally from the heart to comfort a friend, with authentic human breathing, clear Arabic articulation, and soothing warmth — never robotic.';
+      const voiceMap: Record<string, {voiceName: string; accentHint: string}> = {
+        sudais: {
+          voiceName: 'Orus',
+          accentHint: 'Grand Mosque of Makkah solemn, resonant, reverent Harami Imam tone',
+        },
+        shuraim: {
+          voiceName: 'Fenrir',
+          accentHint: 'Calm, authoritative, crisp Makkan Harami Imam tone',
+        },
+        muaiqly: {
+          voiceName: 'Charon',
+          accentHint: 'Gentle, deeply humble, measured Harami Imam tone',
+        },
+        dosari: {
+          voiceName: 'Orus',
+          accentHint: 'Deep emotional, resonant Saudi mosque Imam tone',
+        },
+        alafasy: {
+          voiceName: 'Charon',
+          accentHint: 'Clear, melodic, warm Kuwaiti Imam tone with crisp tajweed articulation',
+        },
+        ghamdi: {
+          voiceName: 'Charon',
+          accentHint: 'Soft, serene, tranquil Saudi Imam tone',
+        },
+        abdulbasit: {
+          voiceName: 'Fenrir',
+          accentHint: 'Classical, dignified resonant Egyptian Qari/Imam tone',
+        },
+        minshawi: {
+          voiceName: 'Charon',
+          accentHint: 'Deeply emotional, humble Egyptian classic Imam tone',
+        },
+        husary: {
+          voiceName: 'Orus',
+          accentHint: 'Measured, precise classical Egyptian scholarly Imam tone',
+        },
+        hudhaify: {
+          voiceName: 'Orus',
+          accentHint: 'Dignified, deliberate Madani Prophet Mosque Imam tone',
+        },
+      };
+
+      const selectedVoice = voiceMap[sheikhId];
+      const sheikhStyle = selectedVoice
+        ? `${selectedVoice.accentHint} (${sheikhName || sheikhId}). Speaking dignified classical Arabic prayer takbirat, dhikr, or adhkar calmly and clearly with human warmth and reverence — never robotic.`
+        : 'Warm, calm, compassionate, dignified mature male Egyptian/Arabic Islamic Sheikh mentor speaking gently and naturally from the heart to comfort a friend, with authentic human breathing, clear Arabic articulation, and soothing warmth — never robotic.';
 
       const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+      const voiceCandidates = selectedVoice
+        ? Array.from(new Set([selectedVoice.voiceName, 'Charon']))
+        : ['Charon'];
       let audioBase64: string | undefined;
 
-      for (const model of ttsModels) {
-        try {
-          const response = await ai.models.generateContent({
-            model,
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: rawText,
-                    speechMetadata: {
-                      style: sheikhStyle,
+      outer: for (const model of ttsModels) {
+        for (const voiceName of voiceCandidates) {
+          try {
+            const response = await ai.models.generateContent({
+              model,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: rawText,
+                      speechMetadata: {
+                        style: sheikhStyle,
+                      },
                     },
+                  ],
+                },
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {voiceName},
                   },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {voiceName: 'Charon'},
                 },
               },
-            },
-          });
+            });
 
-          const candidateData =
-            response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-          if (candidateData && candidateData.length > 64) {
-            audioBase64 = candidateData;
-            break;
+            const candidateData =
+              response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (candidateData && candidateData.length > 64) {
+              audioBase64 = candidateData;
+              break outer;
+            }
+          } catch {
+            // Try next voice/model
           }
-        } catch {
-          // Try next TTS model
         }
       }
 
@@ -237,6 +294,141 @@ async function startServer() {
         reason: 'upstream_error',
         error: message,
       });
+    }
+  });
+
+  app.get('/api/khutbah-search', async (req: Request, res: Response) => {
+    try {
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!rawQuery || rawQuery.length > 120) {
+        res.status(400).json({ok: false, reason: 'invalid_query'});
+        return;
+      }
+
+      const curatedMap: Array<{keywords: string[]; identifier: string; label: string}> = [
+        {
+          keywords: ['سديس', 'السديس', 'sudais'],
+          identifier: '3-1445',
+          label: 'خطبة الجمعة من المسجد الحرام — الشيخ عبد الرحمن السديس',
+        },
+        {
+          keywords: ['معيقلي', 'المعيقلي', 'muaiqly'],
+          identifier: '29-1445-.',
+          label: 'خطبة الجمعة من المسجد الحرام — الشيخ ماهر المعيقلي',
+        },
+        {
+          keywords: ['شريم', 'الشريم', 'shuraim'],
+          identifier: '04-1444',
+          label: 'خطبة الجمعة من المسجد الحرام — الشيخ سعود الشريم',
+        },
+        {
+          keywords: ['دوسري', 'الدوسري', 'dosari'],
+          identifier: '1-1445_20240614',
+          label: 'خطبة الجمعة من المسجد الحرام — الشيخ ياسر الدوسري',
+        },
+        {
+          keywords: ['حذيفي', 'الحذيفي', 'hudhaify'],
+          identifier: 'khutbmadinah27_8_1437',
+          label: 'خطبة الجمعة من المسجد النبوي — الشيخ علي الحذيفي',
+        },
+        {
+          keywords: ['حسان', 'محمد حسان', 'hassan'],
+          identifier: '7san4',
+          label: 'خطبة الجمعة — فضيلة الشيخ محمد حسان',
+        },
+        {
+          keywords: ['غامدي', 'الغامدي', 'ghamdi'],
+          identifier: '111438_201612',
+          label: 'خطبة الجمعة من المسجد الحرام — الشيخ الغامدي',
+        },
+      ];
+
+      const fetchArchiveItemFiles = async (identifier: string, defaultTitle: string) => {
+        const metaResp = await fetch(
+          `https://archive.org/metadata/${encodeURIComponent(identifier)}/files`,
+          {signal: AbortSignal.timeout(6000)},
+        );
+        if (!metaResp.ok) return null;
+        const metaJson = (await metaResp.json()) as {
+          result?: Array<{name?: string; size?: string; length?: string}>;
+        };
+        const mp3s = (metaJson.result || [])
+          .filter(
+            (f) =>
+              typeof f.name === 'string' &&
+              f.name.toLowerCase().endsWith('.mp3') &&
+              Number(f.size || 0) > 400000,
+          )
+          .sort((a, b) => Number(b.size || 0) - Number(a.size || 0));
+
+        if (mp3s.length === 0) return null;
+        const primary = mp3s[0];
+        const durationSec = Number(primary.length || 0);
+        const toUrl = (name: string) =>
+          `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(name)}`;
+
+        return {
+          title: defaultTitle,
+          part1Url: toUrl(primary.name!),
+          part2Url: mp3s.length >= 2 && Number(mp3s[1].size || 0) > 400000 ? toUrl(mp3s[1].name!) : null,
+          durationSec: Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 900,
+        };
+      };
+
+      // 1. Dynamic Archive.org quoted title search for any Sheikh / Khateeb name
+      const cleanSheikh = rawQuery
+        .replace(/الشيخ/g, '')
+        .replace(/خطبة/g, '')
+        .replace(/الجمعة/g, '')
+        .trim();
+
+      if (cleanSheikh) {
+        const archiveQuery = `title:("${cleanSheikh}") AND title:("خطبة") AND mediatype:(audio)`;
+        try {
+          const searchResp = await fetch(
+            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(archiveQuery)}&fl[]=identifier,title&rows=5&page=1&output=json`,
+            {signal: AbortSignal.timeout(6000)},
+          );
+          if (searchResp.ok) {
+            const searchJson = (await searchResp.json()) as {
+              response?: {docs?: Array<{identifier?: string; title?: string}>};
+            };
+            const docs = searchJson.response?.docs || [];
+            for (const doc of docs) {
+              if (!doc.identifier) continue;
+              const resolved = await fetchArchiveItemFiles(
+                doc.identifier,
+                doc.title || `خطبة الجمعة — ${rawQuery}`,
+              );
+              if (resolved) {
+                res.json({ok: true, ...resolved});
+                return;
+              }
+            }
+          }
+        } catch {
+          // fall through to curated match
+        }
+      }
+
+      // 2. Curated verified Archive.org Khutbah fallback for requested Sheikh or default Haram Khutbah
+      const matchedCurated =
+        curatedMap.find((c) => c.keywords.some((kw) => rawQuery.includes(kw))) ||
+        curatedMap[0];
+
+      const fallbackResolved = await fetchArchiveItemFiles(
+        matchedCurated.identifier,
+        matchedCurated.label,
+      );
+
+      if (fallbackResolved) {
+        res.json({ok: true, ...fallbackResolved});
+        return;
+      }
+
+      res.status(404).json({ok: false, reason: 'khutbah_not_found'});
+    } catch {
+      res.status(502).json({ok: false, reason: 'khutbah_search_failed'});
     }
   });
 

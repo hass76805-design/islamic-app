@@ -28,6 +28,9 @@ export const AzkarView: React.FC<AzkarViewProps> = ({
   const [audioErr, setAudioErr] = useState<string | null>(null);
 
   useEffect(() => {
+    // Azkar explicitly does NOT save/resume last page — always start fresh from top
+    const el = document.getElementById('app-main-scroll');
+    if (el) el.scrollTop = 0;
     return () => {
       if (audioRef.current) audioRef.current.pause();
     };

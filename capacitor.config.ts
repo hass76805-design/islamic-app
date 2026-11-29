@@ -2,7 +2,7 @@ import type {CapacitorConfig} from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.alzahabi.adhan.app',
-  appName: 'تسبيح - البرنامج الإسلامي الذهبي',
+  appName: 'الإسلامي الذهبي',
   webDir: 'dist',
   plugins: {
     LocalNotifications: {

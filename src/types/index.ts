@@ -28,7 +28,8 @@ export type MoreSubPageId =
   | 'tracker'
   | 'downloads'
   | 'settings'
-  | 'permissions';
+  | 'permissions'
+  | 'electronic_rug';
 
 export type ReciterId =
   | 'minshawi'

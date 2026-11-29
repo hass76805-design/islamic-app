@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>تسبيح - البرنامج الإسلامي الذهبي</string>
+    <string>الإسلامي الذهبي</string>
     <key>CFBundleIdentifier</key>
     <string>com.alzahabi.adhan.app</string>
     <key>CFBundleName</key>
-    <string>تسبيح</string>
+    <string>الإسلامي الذهبي</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

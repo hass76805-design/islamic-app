@@ -24,7 +24,6 @@ import {QiblaView} from './components/QiblaView';
 import {QuranTestModal} from './components/QuranTestModal';
 import {QuranLaunchDirective, QuranView} from './components/QuranView';
 import {SplashScreen} from './components/SplashScreen';
-import {FirebaseProvider, useFirebase} from './contexts/FirebaseContext';
 import {AZKAR_CATEGORIES} from './data/azkar';
 import {INITIAL_QURAN_SEED} from './data/initialSeedData';
 import {findNearestCity, PRESET_CITIES} from './data/cities';
@@ -114,6 +113,12 @@ import {
   setSessionAudioUnlocked,
   subscribePermissionChanges,
 } from './utils/permissions';
+import {
+  dismissNativePrayerReminder,
+  getDesktopBridge,
+  syncAlertsToNativePlatform,
+  triggerBrandedNativeNotification,
+} from './utils/nativeBridge';
 
 let splashPlayedThisLaunch = false;
 const FIRED_ALERTS_STORAGE_KEY = 'alzahabi_fired_alerts_v1';
@@ -306,15 +311,6 @@ function AppContent({
   khatma,
   setKhatma,
 }: AppContentProps) {
-  const {
-    user,
-    cloudState,
-    syncReadingPosition,
-    syncPreferences,
-    pushTestResultToCloud,
-    pushBookmarkToCloud,
-    deleteBookmarkFromCloud,
-  } = useFirebase();
 
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     if (splashPlayedThisLaunch) return false;
@@ -468,30 +464,6 @@ function AppContent({
     if (!idbKhatmaHydratedRef.current) return;
     void saveKhatmaToIdb(khatma);
   }, [khatma]);
-
-  // Restore cloud state softly when signed in
-  const appliedCloudRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!user || !cloudState || appliedCloudRef.current === user.uid) return;
-    appliedCloudRef.current = user.uid;
-    if (cloudState.lastReadPage >= 1 && cloudState.lastReadPage <= 604) {
-      setLastRead((prev) =>
-        prev.page === 1 && prev.surahNumber === 1
-          ? {
-              surahNumber: cloudState.lastReadSurah,
-              ayahNumber: cloudState.lastReadAyah,
-              page: cloudState.lastReadPage,
-              updatedAt: Date.now(),
-            }
-          : prev,
-      );
-      setKhatma((prev) =>
-        prev.currentPage === 1 && cloudState.lastReadPage > 1
-          ? {...prev, currentPage: cloudState.lastReadPage}
-          : prev,
-      );
-    }
-  }, [user, cloudState, setLastRead, setKhatma]);
 
   // Live Adhan & Special Events Banner State
   const [adhanBanner, setAdhanBanner] = useState<{
@@ -895,48 +867,57 @@ function AppContent({
   ]);
 
   const showSystemNotification = useCallback(
-    (title: string, body: string, tag: string) => {
-      if (
-        typeof window === 'undefined' ||
-        !('Notification' in window) ||
-        Notification.permission !== 'granted'
-      ) {
-        return;
-      }
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.ready
-          .then((reg) => {
-            reg.showNotification(title, {
-              body,
-              icon: '/pwa-192x192.png',
-              badge: '/pwa-192x192.png',
-              tag,
-              dir: 'rtl',
-              lang: 'ar',
-            });
-          })
-          .catch(() => {
-            try {
-              new Notification(title, {
+    (title: string, body: string, tag: string, audioUrl?: string) => {
+      const brandedTitle = title || 'الإسلامي الذهبي';
+      void triggerBrandedNativeNotification(
+        brandedTitle,
+        body,
+        tag,
+        audioUrl,
+      ).then((handledNatively) => {
+        if (handledNatively) return;
+        if (
+          typeof window === 'undefined' ||
+          !('Notification' in window) ||
+          Notification.permission !== 'granted'
+        ) {
+          return;
+        }
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) => {
+              reg.showNotification(brandedTitle, {
                 body,
                 icon: '/pwa-192x192.png',
+                badge: '/pwa-192x192.png',
                 tag,
+                dir: 'rtl',
+                lang: 'ar',
               });
-            } catch {
-              // ignore
-            }
-          });
-      } else {
-        try {
-          new Notification(title, {
-            body,
-            icon: '/pwa-192x192.png',
-            tag,
-          });
-        } catch {
-          // ignore
+            })
+            .catch(() => {
+              try {
+                new Notification(brandedTitle, {
+                  body,
+                  icon: '/pwa-192x192.png',
+                  tag,
+                });
+              } catch {
+                // ignore
+              }
+            });
+        } else {
+          try {
+            new Notification(brandedTitle, {
+              body,
+              icon: '/pwa-192x192.png',
+              tag,
+            });
+          } catch {
+            // ignore
+          }
         }
-      }
+      });
     },
     [],
   );
@@ -1150,6 +1131,41 @@ function AppContent({
         }
       }
     };
+    const desktop = getDesktopBridge();
+    const unsubDesktopAudio = desktop?.onTriggerAlertAudio
+      ? desktop.onTriggerAlertAudio((payload) => {
+          if (showSplashRef.current) return;
+          const matchedVoice =
+            MUEZZIN_POPUP_VOICES_5.find((v) => v.id === payload.voiceId) ||
+            ADHAN_VOICES_30.find((v) => v.id === payload.voiceId) ||
+            IQAMAH_VOICES_10.find((v) => v.id === payload.voiceId) ||
+            POST_ADHAN_DUA_VOICES_10.find((v) => v.id === payload.voiceId) ||
+            PRE_ADHAN_VOICES_10.find((v) => v.id === payload.voiceId) ||
+            MUEZZIN_POPUP_VOICES_5.find((v) => v.url === payload.audioUrl) ||
+            ADHAN_VOICES_30.find((v) => v.url === payload.audioUrl);
+          if (matchedVoice) {
+            const isIqamahMode =
+              payload.type === 'iqamah' ||
+              IQAMAH_VOICES_10.some((i) => i.id === matchedVoice.id);
+            const isDuaMode =
+              payload.type === 'post-adhan-dua' ||
+              POST_ADHAN_DUA_VOICES_10.some((d) => d.id === matchedVoice.id);
+            setLiveAdhanModal({
+              prayerNameAr: payload.prayerName || 'الصلاة',
+              voice: matchedVoice,
+              mode: isDuaMode ? 'dua' : isIqamahMode ? 'iqamah' : 'adhan',
+            });
+          } else {
+            setAdhanBanner({
+              text: payload.title || 'الإسلامي الذهبي — تنبيه',
+            });
+            if (payload.audioUrl) {
+              playManagedAudio(payload.audioUrl);
+            }
+          }
+        })
+      : undefined;
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         setNow(new Date());
@@ -1158,19 +1174,25 @@ function AppContent({
     const onFocusOrPageShow = () => {
       setNow(new Date());
     };
-    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    const hasSw = 'serviceWorker' in navigator;
+    if (hasSw) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocusOrPageShow);
     window.addEventListener('pageshow', onFocusOrPageShow);
     return () => {
-      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      unsubDesktopAudio?.();
+      if (hasSw) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocusOrPageShow);
       window.removeEventListener('pageshow', onFocusOrPageShow);
     };
   }, [playManagedAudio, setPrayerLog]);
 
-  // Sync Today + Next 30 Days Prayer Times Cache (Cairo + Current Location) + Service Worker Alerts
+  // Sync Today + Next 30 Days Prayer Times Cache (Cairo + Current Location) + Native / Service Worker Alerts
   const scheduleDateKey = getDateKey(now);
   useEffect(() => {
     precomputeMonthlyPrayerCache(
@@ -1197,8 +1219,7 @@ function AppContent({
   useEffect(() => {
     if (
       (!settings.adhanEnabled && !settings.salawatReminderEnabled) ||
-      typeof navigator === 'undefined' ||
-      !('serviceWorker' in navigator)
+      typeof window === 'undefined'
     ) {
       return;
     }
@@ -1275,7 +1296,7 @@ function AppContent({
             body:
               alertMode === 'silent'
                 ? `حان الآن وقت صلاة ${item.nameAr} (تنبيه صامت)`
-                : `البرنامج الإسلامي الذهبي — ${voice.nameAr}`,
+                : `الإسلامي الذهبي — ${voice.nameAr}`,
             prayerName: item.nameAr,
             voiceId: voice.id,
             timestamp: ts,
@@ -1386,7 +1407,7 @@ function AppContent({
             alerts.push({
               tag: `azkar-post-${dayKey}-${item.key}`,
               title: `أذكار بعد صلاة ${item.nameAr}`,
-              body: 'لا تنسَ أذكار ما بعد الصلاة — البرنامج الإسلامي الذهبي',
+              body: 'لا تنسَ أذكار ما بعد الصلاة — الإسلامي الذهبي',
               prayerName: `أذكار بعد ${item.nameAr}`,
               voiceId: 'post-prayer-azkar',
               timestamp: postAzkarTs,
@@ -1401,7 +1422,7 @@ function AppContent({
           if (morningAzkarTs > nowMs) {
             alerts.push({
               tag: `azkar-morning-${dayKey}`,
-              title: 'أذكار الصباح — البرنامج الإسلامي الذهبي',
+              title: 'أذكار الصباح — الإسلامي الذهبي',
               body: 'حان وقت أذكار الصباح والأدعية المباركة',
               prayerName: 'أذكار الصباح',
               voiceId: 'pre-istighfar',
@@ -1417,7 +1438,7 @@ function AppContent({
           if (eveningAzkarTs > nowMs) {
             alerts.push({
               tag: `azkar-evening-${dayKey}`,
-              title: 'أذكار المساء — البرنامج الإسلامي الذهبي',
+              title: 'أذكار المساء — الإسلامي الذهبي',
               body: 'حان وقت أذكار المساء والدعاء والتحصين',
               prayerName: 'أذكار المساء',
               voiceId: 'pre-istighfar',
@@ -1501,6 +1522,13 @@ function AppContent({
           type: 'salawat',
         });
       }
+    }
+
+    // Always sync upcoming alerts to native Android (AlarmManager), iOS (LocalNotifications), and Electron Desktop
+    void syncAlertsToNativePlatform(alerts);
+
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
     }
 
     const syncScheduleToSW = async () => {
@@ -2001,6 +2029,7 @@ function AppContent({
         };
       });
       adhanAudioRef.current?.pause();
+      void dismissNativePrayerReminder(dKey, pKey);
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         navigator.serviceWorker.ready
           .then((reg) => {
@@ -2117,7 +2146,6 @@ function AppContent({
       setBookmarks((prev) => {
         const exists = prev.find((item) => item.page === bm.page);
         if (exists) {
-          void deleteBookmarkFromCloud(exists.id);
           return prev.filter((item) => item.page !== bm.page);
         }
         const created: QuranBookmark = {
@@ -2125,27 +2153,24 @@ function AppContent({
           id: `bm_${bm.page}_${Date.now()}`,
           createdAt: Date.now(),
         };
-        void pushBookmarkToCloud(created);
         return [created, ...prev];
       });
     },
-    [setBookmarks, pushBookmarkToCloud, deleteBookmarkFromCloud],
+    [setBookmarks],
   );
 
   const handleRemoveBookmark = useCallback(
     (id: string) => {
       setBookmarks((prev) => prev.filter((b) => b.id !== id));
-      void deleteBookmarkFromCloud(id);
     },
-    [setBookmarks, deleteBookmarkFromCloud],
+    [setBookmarks],
   );
 
   const handleSaveTestResult = useCallback(
-    (res: MemorizationTestResult, ayahNumber = 1) => {
+    (res: MemorizationTestResult) => {
       setTestHistory((prev) => [res, ...prev].slice(0, 30));
-      void pushTestResultToCloud(res, ayahNumber);
     },
-    [setTestHistory, pushTestResultToCloud],
+    [setTestHistory],
   );
 
   const handleUpdateLastRead = useCallback(
@@ -2156,29 +2181,9 @@ function AppContent({
         page,
         updatedAt: Date.now(),
       });
-      void syncReadingPosition(surahNumber, ayahNumber, page);
     },
-    [setLastRead, syncReadingPosition],
+    [setLastRead],
   );
-
-  // Sync Khatma / Reciter / Adhan to cloud smoothly when changed
-  useEffect(() => {
-    if (!user?.emailVerified) return;
-    const t = window.setTimeout(() => {
-      void syncPreferences(
-        khatma.completedPages.length,
-        settings.preferredReciter,
-        settings.preferredAdhan,
-      );
-    }, 800);
-    return () => window.clearTimeout(t);
-  }, [
-    user,
-    khatma.completedPages.length,
-    settings.preferredReciter,
-    settings.preferredAdhan,
-    syncPreferences,
-  ]);
 
   const handleIncrementAzkar = useCallback(
     (id: string, target: number) => {
@@ -2299,12 +2304,12 @@ function AppContent({
     });
   };
 
-  const handleOpenQuranFatiha = () => {
-    setQuranDirective({type: 'fatiha', key: Date.now()});
+  const handleOpenQuranResume = () => {
+    setQuranDirective(null);
     navigateForward({
       activeTab: 'quran',
       moreSubPage: 'menu',
-      tag: 'tab-quran-fatiha',
+      tag: 'tab-quran-resume',
     });
   };
 
@@ -2754,7 +2759,8 @@ function AppContent({
               azkarDoneToday={azkarDoneToday}
               azkarTotalMorningEvening={azkarTotalMorningEvening}
               onNavigateTab={handleTabSelect}
-              onOpenQuranFatiha={handleOpenQuranFatiha}
+              onOpenQuranResume={handleOpenQuranResume}
+              lastReadPage={lastRead.page || khatma.currentPage || 1}
               onOpenQuranTest={handleOpenQuranTest}
               onOpenMoreSubPage={handleOpenMoreSubPage}
               showPermBanner={showHomePermBanner}
@@ -3056,17 +3062,11 @@ export default function App() {
   });
 
   return (
-    <FirebaseProvider
-      initialReciter={settings.preferredReciter}
-      initialAdhan={settings.preferredAdhan}
-      initialKhatmaCount={khatma.completedPages.length}
-    >
-      <AppContent
-        settings={settings}
-        setSettings={setSettings}
-        khatma={khatma}
-        setKhatma={setKhatma}
-      />
-    </FirebaseProvider>
+    <AppContent
+      settings={settings}
+      setSettings={setSettings}
+      khatma={khatma}
+      setKhatma={setKhatma}
+    />
   );
 }

@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {BookOpenText, Check, Copy, Search, Sparkles} from 'lucide-react';
 import {ISLAMIC_STORIES} from '../data/storiesData';
+import {useLocalStorage} from '../hooks/useLocalStorage';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {StoryCategoryId} from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 
@@ -9,17 +11,42 @@ interface StoriesViewProps {
 }
 
 export const StoriesView: React.FC<StoriesViewProps> = ({
-  initialCategory = 'prophets',
+  initialCategory,
 }) => {
-  const [activeCat, setActiveCat] = useState<StoryCategoryId>(initialCategory);
+  const [savedCat, setSavedCat] = useLocalStorage<StoryCategoryId>(
+    'alzahabi_stories_cat_v1',
+    'prophets',
+  );
+  const [activeCat, setActiveCat] = useState<StoryCategoryId>(
+    initialCategory || savedCat || 'prophets',
+  );
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedMap, setSelectedMap] = useLocalStorage<
+    Partial<Record<StoryCategoryId, string | null>>
+  >('alzahabi_stories_selected_map_v1', {});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const selectedId =
+    selectedMap[activeCat] !== undefined ? selectedMap[activeCat]! : null;
+
+  const setSelectedId = (val: string | null) => {
+    setSelectedMap((prev) => ({...prev, [activeCat]: val}));
+  };
+
+  useSectionScrollResume(`alzahabi_stories_scroll_${activeCat}_v1`);
+
   useEffect(() => {
-    setActiveCat(initialCategory);
-    setSelectedId(null);
-  }, [initialCategory]);
+    if (initialCategory) {
+      setActiveCat(initialCategory);
+      setSavedCat(initialCategory);
+    }
+  }, [initialCategory, setSavedCat]);
+
+  const handleSwitchCategory = (cat: StoryCategoryId) => {
+    setSearch('');
+    setActiveCat(cat);
+    setSavedCat(cat);
+  };
 
   useHardwareBack(
     Boolean(selectedId && selectedId !== '__collapsed__'),
@@ -105,11 +132,7 @@ export const StoriesView: React.FC<StoriesViewProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => {
-                  setSearch('');
-                  setActiveCat(tab.id);
-                  setSelectedId(null);
-                }}
+                onClick={() => handleSwitchCategory(tab.id)}
                 className={`min-h-[42px] rounded-xl border px-4 py-2 text-xs font-bold transition-colors ${
                   activeCat === tab.id && !search.trim()
                     ? 'border-[#C9A227] bg-[#C9A227] text-black'

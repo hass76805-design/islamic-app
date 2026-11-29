@@ -16,6 +16,7 @@ import lectureStageFallback from '../assets/images/islamic_lectures_stage_179536
 import {SCHOLARS_30} from '../data/scholarsData';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {ScholarProfile, ScholarVideo} from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 import {cacheImageUrl} from '../utils/offlineAudioCache';
@@ -44,10 +45,24 @@ function normalizeAr(text: string): string {
 export const ScholarsView: React.FC = () => {
   const isOnline = useOnlineStatus();
   const [query, setQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('الكل');
-  const [selectedScholar, setSelectedScholar] = useState<ScholarProfile | null>(
-    null,
+  const [activeCategory, setActiveCategory] = useLocalStorage<string>(
+    'alzahabi_scholars_cat_v1',
+    'الكل',
   );
+  const [selectedScholarId, setSelectedScholarId] = useLocalStorage<
+    string | null
+  >('alzahabi_scholars_selected_v1', null);
+  const selectedScholar = useMemo(
+    () =>
+      selectedScholarId
+        ? SCHOLARS_30.find((s) => s.id === selectedScholarId) || null
+        : null,
+    [selectedScholarId],
+  );
+  const setSelectedScholar = (scholar: ScholarProfile | null) => {
+    setSelectedScholarId(scholar ? scholar.id : null);
+  };
+  useSectionScrollResume('alzahabi_scholars_scroll_v1');
   const [activeVideo, setActiveVideo] = useState<ScholarVideo | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [offlineNotice, setOfflineNotice] = useState<string | null>(null);

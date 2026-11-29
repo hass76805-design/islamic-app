@@ -3,13 +3,20 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "NODE_ENV=development tsx server.ts",
     "build": "vite build",
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "cap:sync": "npm run build && npx cap sync",
+    "cap:android": "npm run build && npx cap sync android && npx cap open android",
+    "cap:ios": "npm run build && npx cap sync ios && npx cap open ios",
+    "electron:dev": "ELECTRON_START_URL=http://localhost:3000 electron .",
+    "electron:build:win": "npm run build && electron-builder --win --config electron-builder.json",
+    "electron:build:mac": "npm run build && electron-builder --mac --config electron-builder.json"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",

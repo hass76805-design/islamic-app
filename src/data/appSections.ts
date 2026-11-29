@@ -428,6 +428,16 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
     estimatedMb: 1,
     estimatedMinutes: 1,
   },
+  electronic_rug: {
+    id: 'electronic_rug',
+    labelAr: 'المصلية الإلكترونية - الإمام الحقيقي',
+    descAr: 'المصلية التكنولوجية بالليزر السماوي والإمام الحقيقي (ركوع، سجود، خطبة الجمعة)',
+    moreDescAr: 'صلِّ وراء الإمام الحقيقي حركة وصوتاً (فجر، ظهر، عصر، مغرب، عشاء، جمعة، جنازة)',
+    iconKey: 'sparkles' as any,
+    inMoreMenu: true,
+    estimatedMb: 15,
+    estimatedMinutes: 1,
+  },
 };
 
 const APP_SECTION_ORDER: OfflineSectionId[] = [
@@ -436,6 +446,7 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
   'voice_test',
   'rafiqi',
   'adhan',
+  'electronic_rug',
   'azkar',
   'audio_library',
   'downloads',
@@ -457,6 +468,7 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
 ];
 
 const MORE_MENU_ORDER: MoreMenuSectionId[] = [
+  'electronic_rug',
   'adhan',
   'permissions',
   'books',

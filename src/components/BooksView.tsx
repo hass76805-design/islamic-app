@@ -14,6 +14,7 @@ import {
   CLASSIC_BOOKS,
 } from '../data/bukhariData';
 import {useLocalStorage} from '../hooks/useLocalStorage';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 
 type BooksTab = 'bukhari' | 'nawawi' | 'riyad';
 
@@ -31,10 +32,17 @@ function toArabicDigits(num: number | string): string {
 }
 
 export const BooksView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<BooksTab>('bukhari');
-  const [selectedBookId, setSelectedBookId] = useState<string>('all');
+  const [activeTab, setActiveTab] = useLocalStorage<BooksTab>(
+    'alzahabi_books_tab_v1',
+    'bukhari',
+  );
+  const [selectedBookId, setSelectedBookId] = useLocalStorage<string>(
+    'alzahabi_books_filter_v1',
+    'all',
+  );
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  useSectionScrollResume(`alzahabi_books_scroll_${activeTab}_v1`);
   const [favorites, setFavorites] = useLocalStorage<string[]>(
     'alzahabi_bukhari_favs_v1',
     [],

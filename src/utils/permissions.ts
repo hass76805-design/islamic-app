@@ -83,6 +83,14 @@ export function isNativeCapacitor(): boolean {
   }
 }
 
+export function isDesktopElectron(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    (window as unknown as {desktopNative?: {isElectron?: boolean}})
+      .desktopNative?.isElectron,
+  );
+}
+
 function hasSystemPermissionsPlugin(): boolean {
   try {
     return (
@@ -249,11 +257,13 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     }
   }
 
-  // 1. Notifications (POST_NOTIFICATIONS via @capacitor/local-notifications or Browser Notification API)
+  // 1. Notifications (POST_NOTIFICATIONS via Electron / @capacitor/local-notifications / Browser Notification API)
   let notifStatus: RealPermissionStatus = 'unsupported';
   const specialNotif = normalizeBridgeStatus(specialNativeStatus.notifications);
   const legacyNotif = normalizeBridgeStatus(legacyStatus.notifications);
-  if (native && Capacitor.isPluginAvailable('LocalNotifications')) {
+  if (isDesktopElectron()) {
+    notifStatus = 'granted';
+  } else if (native && Capacitor.isPluginAvailable('LocalNotifications')) {
     try {
       const capNotif = await LocalNotifications.checkPermissions();
       notifStatus = mapCapacitorPermission(capNotif.display);
@@ -517,14 +527,15 @@ async function ensureNativeAdhanChannels() {
   }
   try {
     await LocalNotifications.createChannel({
-      id: 'adhan_channel',
-      name: 'الأذان ومواقيت الصلاة',
+      id: 'alzahabi_adhan_channel',
+      name: 'الإسلامي الذهبي — الأذان والصلاة',
       description: 'تنبيهات الأذان والإقامة والتنبيه قبل الصلاة',
       importance: 5,
       visibility: 1,
       lights: true,
       lightColor: '#C9A227',
       vibration: true,
+      sound: 'adhan.mp3',
     });
   } catch {
     // ignore channel creation errors
@@ -757,7 +768,8 @@ export async function openNativeOrBrowserSettings(): Promise<boolean> {
 }
 
 export const OPEN_SETTINGS_STEPS_AR = [
-  '١. على هاتف Android: افتح الإعدادات ← التطبيقات ← تسبيح ← الأذونات، واسمح بالإشعارات والموقع.',
+  '١. على هاتف Android: افتح الإعدادات ← التطبيقات ← الإسلامي الذهبي ← الأذونات، واسمح بالإشعارات والموقع.',
   '٢. في إعدادات التطبيق نفسه: افتح «التنبيهات والتذكيرات» (Alarms & reminders) واسمح بها، ومن قسم «البطارية» اختر «غير مقيد» (Unrestricted)، ومن «الظهور في الأعلى» اسمح بالتراكب.',
-  '٣. في متصفح Chrome على الويب: اضغط أيقونة القفل/الإعدادات بجانب العنوان واختر السماح بالإشعارات والموقع.',
+  '٣. على آيفون (iOS): افتح الإعدادات ← الإسلامي الذهبي ← الإشعارات واسمح بالتنبيهات والأصوات الدائمة.',
+  '٤. على الكمبيوتر (Windows / Mac): تأكد من السماح بإشعارات النظام للتطبيق وسيعمل في شريط المهام تلقائيًا.',
 ];

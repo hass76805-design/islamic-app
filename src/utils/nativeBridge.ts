@@ -1,0 +1,346 @@
+import {Capacitor, registerPlugin} from '@capacitor/core';
+import {LocalNotifications, ScheduleOptions} from '@capacitor/local-notifications';
+
+export interface ScheduledNativeAlert {
+  tag: string;
+  title: string;
+  body: string;
+  prayerName: string;
+  voiceId: string;
+  timestamp: number;
+  audioUrl: string;
+  type: string;
+  dateKey?: string;
+  prayerKey?: string;
+}
+
+export interface DesktopNativeBridge {
+  isElectron: true;
+  platform: string;
+  scheduleAlerts: (alerts: ScheduledNativeAlert[]) => Promise<boolean>;
+  showNotification: (payload: {
+    title: string;
+    body: string;
+    tag: string;
+    audioUrl?: string;
+  }) => Promise<boolean>;
+  dismissPrayerReminder: (dateKey: string, prayerKey: string) => Promise<boolean>;
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>;
+  onTriggerAlertAudio?: (
+    cb: (payload: {
+      audioUrl: string;
+      title: string;
+      body: string;
+      tag: string;
+      type?: string;
+      prayerName?: string;
+      voiceId?: string;
+    }) => void,
+  ) => () => void;
+}
+
+interface NativeAdhanSchedulerPlugin {
+  scheduleAllAlerts(opts: {alertsJson: string}): Promise<{scheduled: number}>;
+  cancelAllAlerts(): Promise<void>;
+  dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
+  stopActiveAdhan(): Promise<void>;
+}
+
+const NativeAdhanScheduler = registerPlugin<NativeAdhanSchedulerPlugin>(
+  'NativeAdhanScheduler',
+);
+
+export type RuntimePlatformKind =
+  | 'electron'
+  | 'capacitor-android'
+  | 'capacitor-ios'
+  | 'web';
+
+export function getDesktopBridge(): DesktopNativeBridge | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {desktopNative?: DesktopNativeBridge};
+  return win.desktopNative?.isElectron ? win.desktopNative : null;
+}
+
+export function detectRuntimePlatform(): RuntimePlatformKind {
+  if (getDesktopBridge()) return 'electron';
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const p = Capacitor.getPlatform();
+      if (p === 'android') return 'capacitor-android';
+      if (p === 'ios') return 'capacitor-ios';
+    }
+  } catch {
+    // ignore
+  }
+  return 'web';
+}
+
+export function getRuntimePlatformLabelAr(): string {
+  const kind = detectRuntimePlatform();
+  if (kind === 'electron') return 'تطبيق كمبيوتر مستقل (Windows / Mac)';
+  if (kind === 'capacitor-android') return 'تطبيق أندرويد الأصلي (APK)';
+  if (kind === 'capacitor-ios') return 'تطبيق آيفون الأصلي (iOS IPA)';
+  return 'تطبيق ويب مستقل (PWA)';
+}
+
+function stableNumericNotificationId(tag: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < tag.length; i++) {
+    hash ^= tag.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  // Positive signed 32-bit int (avoid 0)
+  return (Math.abs(hash) % 2147483000) + 1;
+}
+
+/**
+ * Ensures the branded "الإسلامي الذهبي" notification channels exist on Android 8+
+ */
+export async function ensureBrandedNativeChannels(): Promise<void> {
+  if (detectRuntimePlatform() !== 'capacitor-android') return;
+  if (!Capacitor.isPluginAvailable('LocalNotifications')) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: 'alzahabi_adhan_channel',
+      name: 'الإسلامي الذهبي — الأذان والصلاة',
+      description: 'تنبيهات الأذان والإقامة والتذكير قبل الصلاة بصوت المؤذن',
+      importance: 5,
+      visibility: 1,
+      lights: true,
+      lightColor: '#C9A227',
+      vibration: true,
+      sound: 'adhan.mp3',
+    });
+    await LocalNotifications.createChannel({
+      id: 'alzahabi_reminders_channel',
+      name: 'الإسلامي الذهبي — الأذكار والصلوات على النبي',
+      description: 'تذكير أذكار الصباح والمساء والصلاة على النبي ﷺ',
+      importance: 4,
+      visibility: 1,
+      lights: true,
+      lightColor: '#C9A227',
+      vibration: true,
+    });
+  } catch {
+    // ignore if unsupported
+  }
+}
+
+/**
+ * Schedules upcoming prayer, pre-adhan, iqamah, azkar, and hourly Salawat alerts
+ * natively across Electron Desktop (Windows/Mac), Android (AlarmManager + LocalNotifications),
+ * and iOS (UNUserNotificationCenter 64-slot queue).
+ */
+export async function syncAlertsToNativePlatform(
+  alerts: ScheduledNativeAlert[],
+): Promise<void> {
+  const now = Date.now();
+  const futureAlerts = alerts
+    .filter((a) => a && typeof a.timestamp === 'number' && a.timestamp > now + 1500)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  // Persist locally so Android BackgroundRunner / BootReceiver / Desktop offline restarts always have it
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        'alzahabi_native_alerts_cache_v1',
+        JSON.stringify(futureAlerts.slice(0, 120)),
+      );
+    }
+  } catch {
+    // ignore storage quota
+  }
+
+  // 1. Electron Desktop (Windows + macOS)
+  const desktop = getDesktopBridge();
+  if (desktop) {
+    try {
+      await desktop.scheduleAlerts(futureAlerts);
+    } catch {
+      // ignore IPC failure
+    }
+  }
+
+  // 2. Capacitor Native Android & iOS
+  const platform = detectRuntimePlatform();
+  if (platform === 'capacitor-android' || platform === 'capacitor-ios') {
+    if (platform === 'capacitor-android') {
+      await ensureBrandedNativeChannels();
+      if (Capacitor.isPluginAvailable('NativeAdhanScheduler')) {
+        try {
+          await NativeAdhanScheduler.scheduleAllAlerts({
+            alertsJson: JSON.stringify(futureAlerts.slice(0, 180)),
+          });
+        } catch {
+          // fallback to Capacitor LocalNotifications below
+        }
+      }
+    }
+
+    if (Capacitor.isPluginAvailable('LocalNotifications')) {
+      try {
+        const perm = await LocalNotifications.checkPermissions();
+        if (perm.display === 'granted') {
+          const pending = await LocalNotifications.getPending();
+          if (pending.notifications.length > 0) {
+            await LocalNotifications.cancel({
+              notifications: pending.notifications.map((n) => ({id: n.id})),
+            });
+          }
+
+          // iOS hard-caps pending local notifications at 64; reserve slots wisely
+          const maxSlots = platform === 'capacitor-ios' ? 56 : 120;
+          const sliced = futureAlerts.slice(0, maxSlots);
+
+          if (sliced.length > 0) {
+            const notifications: ScheduleOptions['notifications'] = sliced.map(
+              (item) => ({
+                id: stableNumericNotificationId(item.tag),
+                title: item.title || 'الإسلامي الذهبي',
+                body: item.body || 'الإسلامي الذهبي',
+                schedule: {
+                  at: new Date(item.timestamp),
+                  allowWhileIdle: true,
+                },
+                channelId:
+                  item.type === 'adhan' || item.type === 'iqamah'
+                    ? 'alzahabi_adhan_channel'
+                    : 'alzahabi_reminders_channel',
+                sound:
+                  item.type === 'adhan' || item.type === 'iqamah'
+                    ? 'adhan.mp3'
+                    : undefined,
+                smallIcon: 'ic_stat_icon_config_sample',
+                iconColor: '#C9A227',
+                extra: {
+                  tag: item.tag,
+                  type: item.type,
+                  audioUrl: item.audioUrl,
+                  prayerNameAr: item.prayerName,
+                  voiceId: item.voiceId,
+                  dateKey: item.dateKey || '',
+                  prayerKey: item.prayerKey || '',
+                },
+              }),
+            );
+            await LocalNotifications.schedule({notifications});
+          }
+        }
+      } catch {
+        // ignore Capacitor LocalNotifications errors
+      }
+    }
+  }
+}
+
+export async function dismissNativePrayerReminder(
+  dateKey: string,
+  prayerKey: string,
+): Promise<void> {
+  const desktop = getDesktopBridge();
+  if (desktop) {
+    try {
+      await desktop.dismissPrayerReminder(dateKey, prayerKey);
+    } catch {
+      // ignore
+    }
+  }
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.dismissPrayerReminder({dateKey, prayerKey});
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function triggerBrandedNativeNotification(
+  title: string,
+  body: string,
+  tag: string,
+  audioUrl?: string,
+): Promise<boolean> {
+  const desktop = getDesktopBridge();
+  if (desktop) {
+    try {
+      await desktop.showNotification({title, body, tag, audioUrl});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const platform = detectRuntimePlatform();
+  if (
+    (platform === 'capacitor-android' || platform === 'capacitor-ios') &&
+    Capacitor.isPluginAvailable('LocalNotifications')
+  ) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display === 'granted') {
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: stableNumericNotificationId(tag),
+              title: title || 'الإسلامي الذهبي',
+              body,
+              schedule: {at: new Date(Date.now() + 250), allowWhileIdle: true},
+              channelId: 'alzahabi_adhan_channel',
+              smallIcon: 'ic_stat_icon_config_sample',
+              iconColor: '#C9A227',
+            },
+          ],
+        });
+        return true;
+      }
+    } catch {
+      // fallback to web Notification
+    }
+  }
+  return false;
+}
+
+export function exportAllLocalStorageBackup(): string {
+  if (typeof window === 'undefined') return '{}';
+  const snapshot: Record<string, string> = {};
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const k = window.localStorage.key(i);
+    if (!k) continue;
+    if (k.startsWith('alzahabi_') || k.startsWith('ana_muslim_')) {
+      const val = window.localStorage.getItem(k);
+      if (val !== null) snapshot[k] = val;
+    }
+  }
+  return JSON.stringify(
+    {
+      app: 'الإسلامي الذهبي',
+      exportedAt: new Date().toISOString(),
+      data: snapshot,
+    },
+    null,
+    2,
+  );
+}
+
+export function importAllLocalStorageBackup(rawJson: string): number {
+  if (typeof window === 'undefined') return 0;
+  const parsed = JSON.parse(rawJson) as {data?: Record<string, string>};
+  if (!parsed || typeof parsed.data !== 'object' || !parsed.data) {
+    throw new Error('ملف النسخ الاحتياطي غير صالح');
+  }
+  let count = 0;
+  for (const [k, v] of Object.entries(parsed.data)) {
+    if (
+      (k.startsWith('alzahabi_') || k.startsWith('ana_muslim_')) &&
+      typeof v === 'string'
+    ) {
+      window.localStorage.setItem(k, v);
+      count++;
+    }
+  }
+  return count;
+}

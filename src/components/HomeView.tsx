@@ -85,7 +85,8 @@ interface HomeViewProps {
   azkarDoneToday: number;
   azkarTotalMorningEvening: number;
   onNavigateTab: (tab: TabId) => void;
-  onOpenQuranFatiha: () => void;
+  onOpenQuranResume: () => void;
+  lastReadPage?: number;
   onOpenQuranTest: () => void;
   onOpenMoreSubPage: (sub: MoreSubPageId, storyCat?: StoryCategoryId) => void;
   showPermBanner?: boolean;
@@ -116,7 +117,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   azkarDoneToday,
   azkarTotalMorningEvening,
   onNavigateTab,
-  onOpenQuranFatiha,
+  onOpenQuranResume,
+  lastReadPage = 1,
   onOpenQuranTest,
   onOpenMoreSubPage,
   showPermBanner = false,
@@ -314,191 +316,239 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const strokeOffset =
     circumference - (nextPrayer.progressPercent / 100) * circumference;
 
-  const secondaryTiles: Array<{
+  const gridModules: Array<{
     id: string;
     titleAr: string;
-    descAr: string;
+    subtitleAr: string;
+    badgeAr: string;
     icon: React.ReactNode;
+    accent?: 'gold' | 'primary';
     onClick: () => void;
   }> = [
     {
+      id: 'quran',
+      titleAr: 'القرآن الكريم',
+      subtitleAr: 'مصحف المدينة والتفسير',
+      badgeAr: `ص ${lastReadPage} · ${khatma.completedPages.length}/604`,
+      icon: <BookOpen className="h-5 w-5" />,
+      onClick: onOpenQuranResume,
+    },
+    {
+      id: 'hifz_test',
+      titleAr: 'اختبر حفظك',
+      subtitleAr: 'آية بآية وتصحيح الشيخ',
+      badgeAr: 'تصحيح صوتي',
+      icon: <Award className="h-5 w-5" />,
+      accent: 'gold',
+      onClick: onOpenQuranTest,
+    },
+    {
+      id: 'electronic_rug',
+      titleAr: 'المصلية الإلكترونية',
+      subtitleAr: 'الإمام الحقيقي والخطبة',
+      badgeAr: 'صوت وصورة',
+      icon: <Sparkles className="h-5 w-5" />,
+      onClick: () => onOpenMoreSubPage('electronic_rug'),
+    },
+    {
+      id: 'azkar',
+      titleAr: 'الأذكار اليومية',
+      subtitleAr: 'الصباح والمساء والنوم',
+      badgeAr: `${azkarDoneToday}/${azkarTotalMorningEvening}`,
+      icon: <HeartHandshake className="h-5 w-5" />,
+      onClick: () => onNavigateTab('azkar'),
+    },
+    {
+      id: 'adhan',
+      titleAr: 'الأذان والمؤذن',
+      subtitleAr: 'الإقامة وتنبيه قبل الصلاة',
+      badgeAr: '30 مؤذنًا',
+      icon: <BellRing className="h-5 w-5" />,
+      onClick: () => onNavigateTab('prayer'),
+    },
+    {
+      id: 'audio_library',
+      titleAr: 'المكتبة',
+      subtitleAr: '30 سورة و30 مؤذنًا',
+      badgeAr: 'أوفلاين',
+      icon: <AudioLines className="h-5 w-5" />,
+      onClick: () => onOpenMoreSubPage('audio_library'),
+    },
+    {
       id: 'books',
-      titleAr: 'صحيح البخاري والكتب الإسلامية',
-      descAr: 'صحيح البخاري كاملًا ومنظمًا بالبحث + الأربعون النووية ورياض الصالحين',
-      icon: <BookOpenText className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'صحيح البخاري',
+      subtitleAr: 'والأربعون النووية ورياض الصالحين',
+      badgeAr: 'الكتب الإسلامية',
+      icon: <BookOpenText className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('books'),
     },
     {
+      id: 'seerah',
+      titleAr: 'السيرة النبوية ﷺ',
+      subtitleAr: 'من المولد إلى الوفاة صوت ونص',
+      badgeAr: 'كاملة',
+      icon: <ScrollText className="h-5 w-5" />,
+      onClick: () => onOpenMoreSubPage('seerah'),
+    },
+    {
       id: 'rafiqi',
-      titleAr: 'رفيقي (الحوار الصوتي الذكي)',
-      descAr: 'صوت بشري يسمعك ويرد عليك + 30 كلمة بالآية المخصصة بصوت الشيخ',
-      icon: <Mic className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'رفيقي',
+      subtitleAr: 'حوار صوتي و30 آية مخصصة',
+      badgeAr: 'صوت الشيخ',
+      icon: <Mic className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('rafiqi'),
     },
     {
       id: 'salawat',
       titleAr: 'صلِّ على النبي ﷺ',
-      descAr: 'عداد وسبحة ذهبية تفاعلية للصلاة على النبي ﷺ مع أصوات هادئة',
-      icon: <Heart className="h-5 w-5 text-[#C9A227]" />,
+      subtitleAr: 'مسبحة وتذكير دوري تلقائي',
+      badgeAr: 'كل ساعة',
+      icon: <Heart className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('salawat'),
     },
     {
-      id: 'seerah',
-      titleAr: 'السيرة النبوية الكاملة ﷺ',
-      descAr: 'من الولادة لغاية الوفاة كاملة بدون نقص — قراءة نص واستماع صوتي',
-      icon: <ScrollText className="h-5 w-5 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('seerah'),
-    },
-    {
       id: 'voice_test',
-      titleAr: 'اختبر صوتك في التلاوة',
-      descAr: 'سجّل صوتك ليحدد السورة تلقائيًا ويصحح الآيات ويحفظ مقطعك الصوتي',
-      icon: <AudioLines className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'اختبر صوتك',
+      subtitleAr: 'سجل تلاوتك وصحح الأخطاء',
+      badgeAr: 'مصحح صوتي',
+      icon: <AudioLines className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('voice_test'),
     },
     {
       id: 'prayer_guide',
-      titleAr: 'تعليم الوضوء والصلاة بالتفصيل',
-      descAr: 'خطوات الوضوء والصلاة بالحرف مع صور توضيحية وشرح محترم',
-      icon: <BookOpen className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'تعليم الوضوء والصلاة',
+      subtitleAr: 'خطوات مصورة وشرح تفصيلي',
+      badgeAr: 'خطوة بخطوة',
+      icon: <BookOpen className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('prayer_guide'),
     },
     {
       id: 'fiqh',
-      titleAr: 'الفقه كامل + مسابقة الفقه',
-      descAr: 'المسائل الفقهية سؤال وجواب مع مسابقة بدرجة من 100',
-      icon: <HelpCircle className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'الفقه + مسابقة الفقه',
+      subtitleAr: 'مسائل شاملة واختبار بدرجة',
+      badgeAr: 'سؤال وجواب',
+      icon: <HelpCircle className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('fiqh'),
     },
     {
       id: 'qibla',
-      titleAr: 'القبلة بالبوصلة',
-      descAr: 'اتجاه الكعبة المشرفة بالبوصلة والمسافة بدقة بدون نت',
-      icon: <Compass className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'القبلة',
+      subtitleAr: 'اتجاه الكعبة بالبوصلة بدقة',
+      badgeAr: 'بوصلة GPS',
+      icon: <Compass className="h-5 w-5" />,
       onClick: () => onNavigateTab('qibla'),
     },
     {
       id: 'tasbih',
-      titleAr: 'المسبحة الإلكترونية',
-      descAr: 'عداد تسبيح إلكتروني هادئ وحفظ الأذكار دون إنترنت',
-      icon: <CircleDot className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'السبحة الإلكترونية',
+      subtitleAr: 'عداد تسبيح ذكي وحفظ الأذكار',
+      badgeAr: 'بدون نت',
+      icon: <CircleDot className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('tasbih'),
     },
     {
       id: 'dreams',
-      titleAr: 'تفسير الأحلام بالبحث',
-      descAr: 'قاموس شامل لتعبير الرؤى والأحلام مع البحث الفوري',
-      icon: <MoonStar className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'تفسير الأحلام',
+      subtitleAr: 'قاموس شامل مع بحث فوري',
+      badgeAr: 'تعبير الرؤى',
+      icon: <MoonStar className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('dreams'),
     },
     {
       id: 'prophets',
-      titleAr: 'قصص الأنبياء كاملة (25 قصة)',
-      descAr: 'سير الأنبياء الـ25 كاملة مع الدروس المستفادة',
-      icon: <BookOpenText className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'قصص الأنبياء 25',
+      subtitleAr: 'سير الأنبياء كاملة بالعبرة',
+      badgeAr: '25 قصة',
+      icon: <BookOpenText className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('stories', 'prophets'),
     },
     {
       id: 'quran_stories',
-      titleAr: 'قصص القرآن الكريم (15 قصة)',
-      descAr: 'أصحاب الكهف، ذو القرنين، قارون، أصحاب الفيل، الأخدود، وموسى والخضر',
-      icon: <BookOpenText className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'قصص القرآن 15',
+      subtitleAr: 'الكهف وذو القرنين والفيل',
+      badgeAr: '15 قصة',
+      icon: <BookOpenText className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('stories', 'quran'),
     },
     {
       id: 'sahaba',
-      titleAr: 'قصص الصحابة كاملة (100 قصة)',
-      descAr: 'موسوعة 100 صحابي وصحابية كاملة بالتفصيل',
-      icon: <BookOpenText className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'قصص الصحابة 100',
+      subtitleAr: 'موسوعة الصحابة والصحابيات',
+      badgeAr: '100 قصة',
+      icon: <BookOpenText className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('stories', 'sahaba'),
     },
     {
       id: 'lessons',
-      titleAr: 'قصص وعبر ومواعظ (30 قصة)',
-      descAr: '30 قصة إسلامية هادفة ومؤثرة في الصدق والأمانة',
-      icon: <BookOpenText className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'قصص وعبر 30',
+      subtitleAr: 'مواعظ مؤثرة في الصدق والأمانة',
+      badgeAr: '30 قصة',
+      icon: <BookOpenText className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('stories', 'lessons'),
     },
     {
       id: 'repentance',
-      titleAr: 'قصص الغفران والتوبة (20 قصة)',
-      descAr: 'قصص مؤثرة في سعة رحمة الله وقبول التوبة',
-      icon: <Sparkles className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'قصص القرآن والسنة 20',
+      subtitleAr: 'سعة رحمة الله والغفران والتوبة',
+      badgeAr: '20 قصة',
+      icon: <Sparkles className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('stories', 'repentance'),
     },
     {
       id: 'who_is_allah',
-      titleAr: 'من هو الله بالأسماء والصفات',
-      descAr: 'التعريف بالله وصفاته وأسمائه الحسنى الـ99',
-      icon: <Sparkles className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'من هو الله',
+      subtitleAr: 'التعريف بالله وأسمائه الحسنى',
+      badgeAr: '99 اسمًا',
+      icon: <Sparkles className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('who_is_allah'),
     },
     {
       id: 'scholars',
-      titleAr: 'محاضرات فيديو 30 شيخًا',
-      descAr: '300 محاضرة لـ 30 شيخًا من العالم الإسلامي مع قائمة المفضلة',
-      icon: <Mic className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'محادثة ومحاضرات 30 شيخًا',
+      subtitleAr: '300 درس ومحاضرة لـ 30 شيخًا',
+      badgeAr: '30 شيخًا',
+      icon: <Mic className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('scholars'),
     },
     {
       id: 'duas',
-      titleAr: 'قسم الأدعية الشامل',
-      descAr: 'أدعية قرآنية ونبوية كاملة دون إنترنت',
-      icon: <HeartHandshake className="h-5 w-5 text-[#C9A227]" />,
+      titleAr: 'الأسئلة الشائعة والأدعية',
+      subtitleAr: 'أدعية قرآنية ونبوية مأثورة',
+      badgeAr: 'شامل',
+      icon: <HeartHandshake className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('duas'),
     },
     {
       id: 'calendar',
       titleAr: 'التقويم الهجري',
-      descAr: 'التاريخ الهجري والميلادي والمناسبات الإسلامية',
-      icon: <CalendarDays className="h-5 w-5 text-[#C9A227]" />,
+      subtitleAr: 'الميلادي والهجري والمناسبات',
+      badgeAr: 'تاريخ ومحوّل',
+      icon: <CalendarDays className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('calendar'),
     },
     {
       id: 'tracker',
       titleAr: 'سجل الصلوات',
-      descAr: 'متابعة أداء الصلوات الخمس اليومية',
-      icon: <CheckCircle2 className="h-5 w-5 text-[#C9A227]" />,
+      subtitleAr: 'متابعة الصلوات الخمس يوميًا',
+      badgeAr: 'التزام يومي',
+      icon: <CheckCircle2 className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('tracker'),
     },
-  ];
-
-  const quickChips = [
     {
-      id: 'rafiqi',
-      labelAr: 'رفيقي',
-      icon: <Mic className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('rafiqi'),
+      id: 'permissions',
+      titleAr: 'أذونات النظام والخلفية',
+      subtitleAr: 'الإشعارات والبطارية والأذان',
+      badgeAr: 'النظام',
+      icon: <ShieldCheck className="h-5 w-5" />,
+      onClick: () => onOpenMoreSubPage('permissions'),
     },
     {
-      id: 'salawat',
-      labelAr: 'صلِّ على النبي ﷺ',
-      icon: <Heart className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('salawat'),
-    },
-    {
-      id: 'voice_test',
-      labelAr: 'اختبر صوتك',
-      icon: <AudioLines className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('voice_test'),
-    },
-    {
-      id: 'books',
-      labelAr: 'صحيح البخاري',
-      icon: <BookOpenText className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('books'),
-    },
-    {
-      id: 'seerah',
-      labelAr: 'السيرة النبوية',
-      icon: <ScrollText className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('seerah'),
-    },
-    {
-      id: 'tasbih',
-      labelAr: 'المسبحة',
-      icon: <CircleDot className="h-4 w-4 text-[#C9A227]" />,
-      onClick: () => onOpenMoreSubPage('tasbih'),
+      id: 'settings',
+      titleAr: 'الإعدادات والحفظ المحلي',
+      subtitleAr: 'النسخ الاحتياطي والقراء والمظهر',
+      badgeAr: 'حفظ محلي',
+      icon: <Sparkles className="h-5 w-5" />,
+      onClick: () => onNavigateTab('settings'),
     },
   ];
 
@@ -725,224 +775,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Single Unified Offline Content Download CTA Button */}
-      <button
-        type="button"
-        onClick={() => {
-          if (offlineDownloadState.status === 'paused') {
-            void resumeFullOfflineBackgroundDownload(settings.preferredReciter);
-          } else if (offlineDownloadState.status !== 'downloading') {
-            setSelectionWarning(false);
-            setOfflineChecklistOpen(true);
-          }
-        }}
-        disabled={offlineDownloadState.status === 'downloading'}
-        className={`flex min-h-[56px] w-full items-center justify-between gap-3 rounded-3xl border-2 px-4 py-3 text-right transition active:scale-[0.98] ${
-          offlineDownloadState.status === 'completed'
-            ? 'border-emerald-500/70 bg-emerald-950/25 text-emerald-200'
-            : offlineDownloadState.status === 'paused'
-              ? 'border-[#C9A227] bg-[#141004] text-[#FCE38A]'
-              : 'border-[#FCE38A] bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] text-black shadow-[0_6px_22px_rgba(201,162,39,0.28)]'
-        }`}
-      >
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <p className="text-sm font-extrabold leading-snug">
-            {offlineDownloadState.status === 'downloading'
-              ? `جاري تحميل محتوى التطبيق... ${offlineDownloadState.percent}%`
-              : offlineDownloadState.status === 'paused'
-                ? `التحميل متوقف — باقي ${offlineDownloadState.remainingMb} ميجا`
-                : offlineDownloadState.status === 'completed'
-                  ? 'تحميل محتوى التطبيق · جاهز بدون نت ✓'
-                  : 'تحميل محتوى التطبيق'}
-          </p>
-          <p
-            className={`truncate text-[11px] font-semibold ${
-              offlineDownloadState.status === 'completed'
-                ? 'text-emerald-300'
-                : offlineDownloadState.status === 'paused'
-                  ? 'text-zinc-300'
-                  : 'text-black/80'
-            }`}
-          >
-            {offlineDownloadState.status === 'downloading'
-              ? `${offlineDownloadState.downloadedMb} من ${offlineDownloadState.totalMb} ميجا — باقي ${offlineDownloadState.remainingMb} ميجا`
-              : offlineDownloadState.status === 'paused'
-                ? offlineDownloadState.pauseReason === 'offline'
-                  ? `${offlineDownloadState.downloadedMb}/${offlineDownloadState.totalMb} ميجا — سيكمل تلقائيًا`
-                  : `${offlineDownloadState.downloadedMb}/${offlineDownloadState.totalMb} ميجا — اضغط للاستئناف`
-                : offlineDownloadState.status === 'completed'
-                  ? `تم الحفظ دائمًا في IndexedDB (${offlineDownloadState.totalMb} ميجا) — اضغط لإضافة أقسام`
-                  : 'اختر الأقسام لحفظها دائمًا وتشغيلها أوفلاين بالكامل'}
-          </p>
-        </div>
-        <span
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
-            offlineDownloadState.status === 'completed'
-              ? 'bg-emerald-500/20 text-emerald-300'
-              : offlineDownloadState.status === 'paused'
-                ? 'bg-[#C9A227] text-black'
-                : 'bg-black/15 text-black'
-          }`}
-        >
-          {offlineDownloadState.status === 'downloading' ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : offlineDownloadState.status === 'paused' ? (
-            <Play className="h-5 w-5 fill-current" />
-          ) : offlineDownloadState.status === 'completed' ? (
-            <CheckCircle2 className="h-5 w-5" />
-          ) : (
-            <Download className="h-5 w-5" />
-          )}
-        </span>
-      </button>
-
-      {/* Primary 2x2 Large Android Touch Action Cards */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={onOpenQuranFatiha}
-          className="flex min-h-[120px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
-        >
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-              <BookOpen className="h-5 w-5" />
-            </span>
-            <span className="font-mono-num text-[11px] font-bold text-[#C9A227]">
-              {khatma.completedPages.length}/604
-            </span>
-          </div>
-          <div>
-            <h2 className="font-quran text-xl font-bold text-slate-900 dark:text-white">
-              القرآن الكريم
-            </h2>
-            <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
-              مصحف المدينة والتفسير
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenQuranTest}
-          className="flex min-h-[120px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
-        >
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#C9A227] text-black">
-              <Award className="h-5 w-5" />
-            </span>
-            <span className="text-[11px] font-extrabold text-[#C9A227]">
-              تصحيح صوتي
-            </span>
-          </div>
-          <div>
-            <h2 className="font-quran text-xl font-bold text-slate-900 dark:text-white">
-              اختبر حفظك
-            </h2>
-            <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
-              آية بآية وتصحيح الشيخ
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab('azkar')}
-          className="flex min-h-[112px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
-        >
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-              <HeartHandshake className="h-5 w-5" />
-            </span>
-            <span className="font-mono-num text-[11px] font-bold text-[#C9A227]">
-              {azkarDoneToday}/{azkarTotalMorningEvening}
-            </span>
-          </div>
-          <div>
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-              الأذكار اليومية
-            </h3>
-            <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
-              الصباح والمساء والنوم
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab('prayer')}
-          className="flex min-h-[112px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
-        >
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-              <BellRing className="h-5 w-5" />
-            </span>
-            <span className="text-[11px] font-bold text-[#C9A227]">
-              30 مؤذنًا
-            </span>
-          </div>
-          <div>
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-              الأذان والمؤذن
-            </h3>
-            <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
-              الإقامة وتنبيه قبل الصلاة والدعاء
-            </p>
-          </div>
-        </button>
-      </div>
-
-      {/* Horizontal Android Swipe Strip for Top Tools */}
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
-        {quickChips.map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            onClick={chip.onClick}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-2xl border border-[#C9A227]/70 bg-white px-3.5 text-xs font-extrabold text-slate-900 transition active:scale-95 dark:bg-[#080703] dark:text-[#FCE38A]"
-          >
-            {chip.icon}
-            <span>{chip.labelAr}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Native Android Grouped List Rows for All Islamic Modules */}
-      <section className="overflow-hidden rounded-3xl border-2 border-[#C9A227] bg-white dark:bg-[#050505]">
-        <div className="flex items-center justify-between border-b border-[#C9A227]/25 px-4 py-3">
+      {/* Unified 2x2 Grid Squares for ALL Islamic App Modules */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-extrabold text-slate-900 dark:text-[#FCE38A]">
-            المكتبة والأقسام الإسلامية
+            جميع أقسام التطبيق ({gridModules.length} قسمًا)
           </h3>
           <button
             type="button"
             onClick={() => onOpenMoreSubPage('menu')}
-            className="min-h-[34px] text-xs font-bold text-[#C9A227] active:opacity-75"
+            className="min-h-[32px] text-xs font-bold text-[#C9A227] active:opacity-75"
           >
-            عرض الكل
+            عرض المكتبة
           </button>
         </div>
 
-        <div className="divide-y divide-[#C9A227]/20">
-          {secondaryTiles.map((tile) => (
+        <div className="grid grid-cols-2 gap-2.5">
+          {gridModules.map((tile) => (
             <button
               key={tile.id}
               type="button"
               onClick={tile.onClick}
-              className="flex min-h-[64px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-right transition-colors active:bg-[#C9A227]/12"
+              className="flex min-h-[118px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-[#C9A227]/12">
+              <div className="flex w-full items-center justify-between gap-1.5">
+                <span
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                    tile.accent === 'gold'
+                      ? 'bg-[#C9A227] text-black'
+                      : 'border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]'
+                  }`}
+                >
                   {tile.icon}
                 </span>
-                <div className="min-w-0">
-                  <h4 className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {tile.titleAr}
-                  </h4>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
-                    {tile.descAr}
-                  </p>
-                </div>
+                <span className="truncate font-mono-num text-[10px] font-extrabold text-[#9A7415] dark:text-[#C9A227]">
+                  {tile.badgeAr}
+                </span>
               </div>
-              <ChevronLeft className="h-4 w-4 shrink-0 text-[#C9A227]" />
+              <div className="min-w-0 pt-2">
+                <h3 className="truncate text-[15px] font-extrabold text-slate-900 dark:text-white">
+                  {tile.titleAr}
+                </h3>
+                <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
+                  {tile.subtitleAr}
+                </p>
+              </div>
             </button>
           ))}
         </div>

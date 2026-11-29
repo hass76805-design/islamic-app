@@ -10,16 +10,18 @@ export const STARTUP_DUA_TEXT =
 export const SPLASH_QURAN_LIGHT_DUA_TEXT =
   'اللَّهُمَّ اجْعَلِ الْقُرْآنَ نُورَ صُدُورِنَا';
 
-function getTtsCacheKey(text: string): string {
-  return `rafiqi-sheikh-tts-v1:${text.trim()}`;
+function getTtsCacheKey(text: string, sheikhId?: string): string {
+  const prefix = sheikhId ? `sheikh-voice-${sheikhId}-v1` : 'rafiqi-sheikh-tts-v1';
+  return `${prefix}:${text.trim()}`;
 }
 
 export async function readCachedSheikhAudioObjectUrl(
   text: string,
+  sheikhId?: string,
 ): Promise<string | null> {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  const cacheKey = getTtsCacheKey(trimmed);
+  const cacheKey = getTtsCacheKey(trimmed, sheikhId);
   if (ttsObjectUrlCache.has(cacheKey)) {
     return ttsObjectUrlCache.get(cacheKey)!;
   }
@@ -52,10 +54,12 @@ function base64ToWavBlob(base64: string, mimeType = 'audio/wav'): Blob {
  */
 export async function resolveSheikhHumanVoiceUrl(
   text: string,
+  sheikhId?: string,
+  sheikhName?: string,
 ): Promise<string | null> {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  const cacheKey = getTtsCacheKey(trimmed);
+  const cacheKey = getTtsCacheKey(trimmed, sheikhId);
 
   if (ttsObjectUrlCache.has(cacheKey)) {
     return ttsObjectUrlCache.get(cacheKey)!;
@@ -84,12 +88,16 @@ export async function resolveSheikhHumanVoiceUrl(
 
     try {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 12000);
+      const timer = window.setTimeout(() => controller.abort(), 14000);
       const res = await fetch('/api/rafiqi-tts', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         signal: controller.signal,
-        body: JSON.stringify({text: trimmed}),
+        body: JSON.stringify({
+          text: trimmed,
+          ...(sheikhId ? {sheikhId} : {}),
+          ...(sheikhName ? {sheikhName} : {}),
+        }),
       });
       window.clearTimeout(timer);
       if (!res.ok) return null;

@@ -5,14 +5,16 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
   return {
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        manifest: false,
+      ...(command === 'build'
+        ? [
+            VitePWA({
+              registerType: 'autoUpdate',
+              manifest: false,
         includeAssets: [
           'pwa-1024x1024.png',
           'audio/splash-alafasy.mp3',
@@ -202,11 +204,28 @@ export default defineConfig(() => {
             },
           ],
         },
-        devOptions: {
-          enabled: true,
-          type: 'module',
-        },
-      }),
+              devOptions: {
+                enabled: false,
+              },
+            }),
+          ]
+        : [
+            {
+              name: 'dev-pwa-register-stub',
+              resolveId(id: string) {
+                if (id === 'virtual:pwa-register') {
+                  return '\0virtual:pwa-register';
+                }
+                return null;
+              },
+              load(id: string) {
+                if (id === '\0virtual:pwa-register') {
+                  return 'export function registerSW() { return () => Promise.resolve(); }';
+                }
+                return null;
+              },
+            },
+          ]),
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build' as const,

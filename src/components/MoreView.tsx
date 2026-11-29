@@ -11,13 +11,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   CircleDot,
-  Cloud,
   Download,
+  HardDrive,
   Heart,
   HelpCircle,
-  Loader2,
-  LogIn,
-  LogOut,
   Mic,
   Moon,
   MoonStar,
@@ -27,10 +24,14 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Upload,
 } from 'lucide-react';
 import {AppSectionIconKey, getMoreMenuSections} from '../data/appSections';
-import {useFirebase} from '../contexts/FirebaseContext';
-import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {
+  exportAllLocalStorageBackup,
+  getRuntimePlatformLabelAr,
+  importAllLocalStorageBackup,
+} from '../utils/nativeBridge';
 import {
   ADHAN_VOICES_30,
   RECITERS_30,
@@ -77,6 +78,7 @@ import {TasbihView} from './TasbihView';
 import {VoiceTestView} from './VoiceTestView';
 import {WhoIsAllahView} from './WhoIsAllahView';
 import {PermissionsView} from './PermissionsView';
+import {ElectronicRugView} from './ElectronicRugView';
 
 interface MoreViewProps {
   subPage: MoreSubPageId;
@@ -158,8 +160,8 @@ const SUB_ITEMS: Array<{
   },
   {
     id: 'settings',
-    titleAr: 'الحساب السحابي والإعدادات',
-    descAr: 'المزامنة السحابية، القراء الثلاثون، العمل بدون نت، وطريقة الحساب',
+    titleAr: 'الإعدادات والحفظ المحلي',
+    descAr: 'الحفظ التلقائي على الجهاز، النسخ الاحتياطي، القراء الثلاثون، والمظهر',
     icon: <Settings className="h-5 w-5" />,
   },
 ];
@@ -180,12 +182,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onSetPrayerStatus,
   onActivateAdhanEngine,
 }) => {
-  const {user, signingIn, authError, signInWithGoogle, signOutUser} =
-    useFirebase();
-  const isOnline = useOnlineStatus();
   const [permSnap, setPermSnap] = useState<RealPermissionSnapshot | null>(null);
   const [requestingPerms, setRequestingPerms] = useState(false);
   const [showPermSteps, setShowPermSteps] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -202,6 +202,16 @@ export const MoreView: React.FC<MoreViewProps> = ({
       unsub();
     };
   }, []);
+
+  if (subPage === 'electronic_rug') {
+    return (
+      <ElectronicRugView
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+        onBack={onBack}
+      />
+    );
+  }
 
   if (subPage !== 'menu') {
     const activeItem = SUB_ITEMS.find((i) => i.id === subPage);
@@ -476,71 +486,79 @@ export const MoreView: React.FC<MoreViewProps> = ({
               )}
             </div>
 
-            {/* Google Sign-In & Firebase Cloud Sync Card */}
+            {/* Pure Local Storage & Auto-Resume Persistence Card (No Account / No Cloud) */}
             <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-                  <Cloud className="h-5 w-5" />
+                  <HardDrive className="h-5 w-5" />
                 </span>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    المزامنة السحابية الآمنة (Firebase)
+                    الحفظ المحلي التلقائي على الجهاز (بدون حساب)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    احفظ آخر موضع قراءة وعلاماتك ونتائج اختبارات الحفظ عبر حسابك
+                    {getRuntimePlatformLabelAr()} · محفوظ في ذاكرة الجهاز الدائمة
                   </p>
                 </div>
               </div>
 
-              {!isOnline && (
-                <p className="mt-2.5 rounded-2xl border border-[#C9A227]/50 bg-[#120E04] px-3 py-2 text-[11px] font-bold text-[#FCE38A]">
-                  المزامنة السحابية وتسجيل الدخول بحساب جوجل يتطلبان اتصالاً بالإنترنت — تقدمك وإعداداتك محفوظة محليًا على الجهاز بأمان.
-                </p>
-              )}
+              <p className="mt-2.5 rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] px-3 py-2 text-[11px] font-semibold leading-relaxed text-[#FCE38A]">
+                يتذكر التطبيق تلقائيًا آخر صفحة في القرآن، القصص، السيرة النبوية، الفقه، وصحيح البخاري والكتب ويفتح عليها مباشرة دون تسجيل دخول. (الأذكار تبدأ دائمًا من جديد).
+              </p>
 
-              {user ? (
-                <div className="mt-3 space-y-2.5 rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] p-3 text-white">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#F3D56B]">
-                        {user.displayName || 'مستخدم مسجّل'}
-                      </p>
-                      <p className="truncate text-[11px] text-zinc-400">
-                        {user.email}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void signOutUser()}
-                      className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#C9A227]/70 px-3 text-xs font-bold text-[#F3D56B] active:scale-95"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>خروج</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={signingIn || !isOnline}
-                  onClick={() => void signInWithGoogle()}
-                  className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98] disabled:opacity-60"
+                  onClick={() => {
+                    try {
+                      const json = exportAllLocalStorageBackup();
+                      const blob = new Blob([json], {
+                        type: 'application/json;charset=utf-8',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `islamic-golden-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setBackupNotice('تم تصدير النسخة الاحتياطية المحلية بنجاح ✓');
+                    } catch {
+                      setBackupNotice('تعذر تصدير النسخة الاحتياطية');
+                    }
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95"
                 >
-                  {signingIn ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <LogIn className="h-4 w-4" />
-                  )}
-                  <span>
-                    {isOnline
-                      ? 'تسجيل الدخول بحساب جوجل لحفظ التقدم سحابيًا'
-                      : 'يتطلب إنترنت لتسجيل الدخول بجوجل'}
-                  </span>
+                  <Download className="h-4 w-4" />
+                  <span>حفظ نسخة محلية</span>
                 </button>
-              )}
-              {authError && (
-                <p className="mt-2 text-xs font-bold text-rose-400">
-                  {authError}
+
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#C9A227] px-3 text-xs font-extrabold text-[#9A7415] dark:text-[#FCE38A] active:scale-95">
+                  <Upload className="h-4 w-4" />
+                  <span>استعادة نسخة</span>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const text = await file.text();
+                        const count = importAllLocalStorageBackup(text);
+                        setBackupNotice(
+                          `تمت استعادة ${count} سجلًا بنجاح — أعد فتح القسم للمتابعة`,
+                        );
+                      } catch {
+                        setBackupNotice('ملف النسخة الاحتياطية غير صالح');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              {backupNotice && (
+                <p className="mt-2 text-xs font-bold text-emerald-500">
+                  {backupNotice}
                 </p>
               )}
             </div>
@@ -745,32 +763,30 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </button>
       </div>
 
-      <div className="overflow-hidden rounded-3xl border-2 border-[#C9A227] bg-white dark:bg-[#050505]">
-        <div className="divide-y divide-[#C9A227]/20">
-          {SUB_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectSubPage(item.id)}
-              className="flex min-h-[64px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-right transition-colors active:bg-[#C9A227]/12"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-                  {item.icon}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {item.titleAr}
-                  </h3>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
-                    {item.descAr}
-                  </p>
-                </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        {SUB_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectSubPage(item.id)}
+            className="flex min-h-[118px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
+                {item.icon}
               </div>
               <ChevronLeft className="h-4 w-4 shrink-0 text-[#C9A227]" />
-            </button>
-          ))}
-        </div>
+            </div>
+            <div className="min-w-0 pt-2">
+              <h3 className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
+                {item.titleAr}
+              </h3>
+              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                {item.descAr}
+              </p>
+            </div>
+          </button>
+        ))}
       </div>
     </div>
   );

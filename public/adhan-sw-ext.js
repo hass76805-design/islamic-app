@@ -1270,7 +1270,7 @@ function buildNotificationOptions(item) {
   }
 
   return {
-    body: item.body || 'حان الآن موعد الصلاة — البرنامج الإسلامي الذهبي',
+    body: item.body || 'حان الآن موعد الصلاة — الإسلامي الذهبي',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     image: '/pwa-512x512.png',
@@ -1287,7 +1287,7 @@ function buildNotificationOptions(item) {
       type: alertType,
       prayerNameAr: prayerName,
       voiceId: item.voiceId || '',
-      title: item.title || 'البرنامج الإسلامي الذهبي',
+      title: item.title || 'الإسلامي الذهبي',
       dateKey: item.dateKey || '',
       prayerKey: item.prayerKey || '',
     },
@@ -1324,7 +1324,7 @@ async function checkAndFireDueAlerts() {
       firedAny = true;
       try {
         await self.registration.showNotification(
-          item.title || 'البرنامج الإسلامي الذهبي',
+          item.title || 'الإسلامي الذهبي',
           buildNotificationOptions(item),
         );
         const clientsArr = await self.clients.matchAll({
@@ -1338,7 +1338,7 @@ async function checkAndFireDueAlerts() {
             alertType: item.type || 'adhan',
             prayerNameAr: item.prayerNameAr || item.prayerName || 'الصلاة',
             voiceId: item.voiceId || '',
-            title: item.title || 'البرنامج الإسلامي الذهبي',
+            title: item.title || 'الإسلامي الذهبي',
             dateKey: item.dateKey || '',
             prayerKey: item.prayerKey || '',
           });
@@ -1402,7 +1402,7 @@ async function syncNativeTimestampTriggers(alerts) {
 
     for (const item of upcomingSorted) {
       await self.registration.showNotification(
-        item.title || 'البرنامج الإسلامي الذهبي',
+        item.title || 'الإسلامي الذهبي',
         {
           ...buildNotificationOptions(item),
           showTrigger: new self.TimestampTrigger(item.timestamp),
@@ -1555,7 +1555,7 @@ self.addEventListener('message', (event) => {
     const testItem = payload.payload || payload;
     event.waitUntil(
       self.registration.showNotification(
-        testItem.title || 'البرنامج الإسلامي الذهبي — تنبيه تجريبي',
+        testItem.title || 'الإسلامي الذهبي — تنبيه تجريبي',
         buildNotificationOptions(testItem),
       ),
     );
@@ -1708,7 +1708,7 @@ self.addEventListener('push', (event) => {
       try {
         const data = event.data.json();
         await self.registration.showNotification(
-          data.title || 'البرنامج الإسلامي الذهبي',
+          data.title || 'الإسلامي الذهبي',
           buildNotificationOptions(data),
         );
       } catch {

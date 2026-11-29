@@ -11,6 +11,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import {FIQH_FULL_QA, FIQH_QUIZ_QUESTIONS} from '../data/fiqhFullData';
+import {useLocalStorage} from '../hooks/useLocalStorage';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {FiqhCategoryId} from '../types';
 
 const FIQH_TABS: Array<{id: FiqhCategoryId; labelAr: string}> = [
@@ -23,16 +25,34 @@ const FIQH_TABS: Array<{id: FiqhCategoryId; labelAr: string}> = [
 ];
 
 export const FiqhView: React.FC = () => {
-  const [mode, setMode] = useState<'qa' | 'quiz'>('qa');
-  const [activeCat, setActiveCat] = useState<FiqhCategoryId>('wudu');
+  const [mode, setMode] = useLocalStorage<'qa' | 'quiz'>(
+    'alzahabi_fiqh_mode_v1',
+    'qa',
+  );
+  const [activeCat, setActiveCat] = useLocalStorage<FiqhCategoryId>(
+    'alzahabi_fiqh_cat_v1',
+    'wudu',
+  );
   const [search, setSearch] = useState('');
-  const [openId, setOpenId] = useState<string | null>('w-1');
+  const [openId, setOpenId] = useLocalStorage<string | null>(
+    'alzahabi_fiqh_open_v1',
+    'w-1',
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  useSectionScrollResume(`alzahabi_fiqh_scroll_${mode}_${activeCat}_v1`);
 
-  // Quiz state
-  const [quizIndex, setQuizIndex] = useState(0);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
-  const [quizFinished, setQuizFinished] = useState(false);
+  // Quiz state persisted locally
+  const [quizIndex, setQuizIndex] = useLocalStorage<number>(
+    'alzahabi_fiqh_quiz_idx_v1',
+    0,
+  );
+  const [selectedAnswers, setSelectedAnswers] = useLocalStorage<
+    Record<string, number>
+  >('alzahabi_fiqh_quiz_ans_v1', {});
+  const [quizFinished, setQuizFinished] = useLocalStorage<boolean>(
+    'alzahabi_fiqh_quiz_done_v1',
+    false,
+  );
 
   const items = useMemo(() => {
     const q = search.trim();

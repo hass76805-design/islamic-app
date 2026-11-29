@@ -23,6 +23,7 @@ import {
   SeerahChapter,
 } from '../data/seerahData';
 import {useLocalStorage} from '../hooks/useLocalStorage';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 
 type SeerahPhaseFilter =
@@ -57,9 +58,13 @@ function formatDurationMMSS(sec: number): string {
 }
 
 export const SeerahView: React.FC = () => {
-  const [phaseFilter, setPhaseFilter] = useState<SeerahPhaseFilter>('الكل');
+  const [phaseFilter, setPhaseFilter] = useLocalStorage<SeerahPhaseFilter>(
+    'alzahabi_seerah_phase_v1',
+    'الكل',
+  );
   const [query, setQuery] = useState('');
-  const [activeChapterId, setActiveChapterId] = useState<string>(
+  const [activeChapterId, setActiveChapterId] = useLocalStorage<string>(
+    'alzahabi_seerah_chapter_v1',
     SEERAH_CHAPTERS[0].id,
   );
   const [readIds, setReadIds] = useLocalStorage<string[]>(
@@ -67,6 +72,7 @@ export const SeerahView: React.FC = () => {
     [],
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  useSectionScrollResume('alzahabi_seerah_scroll_v1');
 
   // Real Sheikh HTML5 Audio player state (ZERO speechSynthesis)
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
@@ -80,7 +86,10 @@ export const SeerahView: React.FC = () => {
   const [autoNext, setAutoNext] = useState(true);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
-  const [showFullSeries, setShowFullSeries] = useState(false);
+  const [showFullSeries, setShowFullSeries] = useLocalStorage<boolean>(
+    'alzahabi_seerah_series_open_v1',
+    false,
+  );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const autoNextRef = useRef(autoNext);

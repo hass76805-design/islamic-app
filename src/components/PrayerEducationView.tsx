@@ -13,13 +13,30 @@ import {
   PRAYER_STEPS,
   WUDU_STEPS,
 } from '../data/prayerEducation';
+import {useLocalStorage} from '../hooks/useLocalStorage';
+import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {useHardwareBack} from '../utils/backNavigation';
 
 type GuideTab = 'wudu' | 'prayer' | 'rakaat';
 
 export const PrayerEducationView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<GuideTab>('prayer');
-  const [selectedStep, setSelectedStep] = useState<EducationStep | null>(null);
+  const [activeTab, setActiveTab] = useLocalStorage<GuideTab>(
+    'alzahabi_prayer_edu_tab_v1',
+    'prayer',
+  );
+  const [selectedStepId, setSelectedStepId] = useLocalStorage<string | null>(
+    'alzahabi_prayer_edu_step_v1',
+    null,
+  );
+  useSectionScrollResume('alzahabi_prayer_edu_scroll_v1');
+
+  const selectedStep: EducationStep | null = selectedStepId
+    ? [...WUDU_STEPS, ...PRAYER_STEPS].find((s) => s.id === selectedStepId) ||
+      null
+    : null;
+  const setSelectedStep = (step: EducationStep | null) => {
+    setSelectedStepId(step ? step.id : null);
+  };
 
   useHardwareBack(!!selectedStep, () => setSelectedStep(null));
 

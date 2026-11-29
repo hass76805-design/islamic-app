@@ -109,3 +109,30 @@
 .animate-sheet-up {
   animation: sheetSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@keyframes imamLivingMotion {
+  0%, 100% {
+    transform: scale(1.02) translateY(0px);
+  }
+  50% {
+    transform: scale(1.042) translateY(-5px);
+  }
+}
+
+@keyframes imamRukuSujoodFloat {
+  0%, 100% {
+    transform: scale(1.02) translateY(0px);
+  }
+  50% {
+    transform: scale(1.035) translateY(3px);
+  }
+}
+
+.animate-imam-living {
+  animation: imamLivingMotion 5.5s ease-in-out infinite;
+}
+
+.animate-imam-humble {
+  animation: imamRukuSujoodFloat 4.8s ease-in-out infinite;
+}
+
