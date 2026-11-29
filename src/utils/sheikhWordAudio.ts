@@ -466,6 +466,7 @@ export async function playSheikhSingleWord(opts: {
         activeWordStopTimer = null;
       }
       audio.onloadedmetadata = null;
+      audio.ontimeupdate = null;
       audio.onended = null;
       audio.onerror = null;
     };
@@ -486,16 +487,26 @@ export async function playSheikhSingleWord(opts: {
         sliceDur = Math.max(0.55, (endRatio - startRatio) * span + 0.12);
       }
 
+      const targetEndSec = startSec + sliceDur;
       try {
         audio.currentTime = startSec;
       } catch {
         // ignore seek errors on streaming
       }
+
+      audio.ontimeupdate = () => {
+        if (audio.currentTime >= targetEndSec) {
+          audio.pause();
+          cleanup();
+          onEnd?.();
+        }
+      };
+
       activeWordStopTimer = window.setTimeout(() => {
         audio.pause();
         cleanup();
         onEnd?.();
-      }, (sliceDur / 0.92) * 1000);
+      }, ((sliceDur / 0.92) + 1.5) * 1000);
     };
 
     audio.onended = () => {

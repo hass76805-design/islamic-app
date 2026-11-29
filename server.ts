@@ -95,11 +95,30 @@ async function startServer() {
 
       const transcribeSystemInstruction =
         'أنت محرك نسخ صوتي فوري (Speech-to-Text) مخصص لتلاوة القرآن الكريم باللغة العربية الفصحى فقط.\n' +
-        'مهمتك الوحيدة: اكتب حرفياً الكلمات العربية التي نُطقت فعلياً في هذا المقطع الصوتي القصير.\n' +
-        'قواعد صارمة:\n' +
+        'مهمتك الوحيدة: اكتب حرفياً الكلمات العربية التي سُمعت فعلياً في هذا المقطع الصوتي القصير فقط.\n' +
+        'قواعد صارمة جداً:\n' +
         '1) اكتب بالعربية فقط بدون تشكيل وبدون أرقام وبدون أي رموز أو علامات ترقيم أو شرح.\n' +
-        '2) انقل ما سمعته بدقة حتى لو أخطأ القارئ في كلمة أو قرأ كلمة مختلفة أو آية أخرى — لا تصحح الخطأ من عندك أبداً.\n' +
-        '3) إذا كان المقطع صمتاً أو تنفساً أو ضوضاء بدون كلام عربي واضح، أرجع نصاً فارغاً تماماً (لا تكتب أي كلمة اعتذار).';
+        '2) حافظ على كتابة الهمزات والحروف والمدود بدقة تامة كما نُطقت فعلياً (أ، إ، آ، ء، ؤ، ئ، ا، س/ص، ت/ط، د/ض، ذ/ظ، ث/س، ق/ك، ح/ه، أو حذف حرف مد) ولا تصحح خطأ القارئ في الهمزة أو التجويد أبداً.\n' +
+        '3) ممنوع منعاً باتاً إكمال الآية أو تخمين كلمات لم تُنطق في هذا المقطع (مثلاً إذا قال القارئ «الحمد لله» وسكت، اكتب «الحمد لله» فقط ولا تكتب «رب العالمين»).\n' +
+        '4) إذا كان المقطع صمتاً أو تنفساً أو ضوضاء بدون كلام عربي واضح، أرجع نصاً فارغاً تماماً.';
+
+      const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('Transcription model timeout')),
+            ms,
+          );
+          promise.then(
+            (val) => {
+              clearTimeout(timer);
+              resolve(val);
+            },
+            (err) => {
+              clearTimeout(timer);
+              reject(err);
+            },
+          );
+        });
 
       const client = ai;
       const candidateConfigs: Array<() => ReturnType<typeof client.models.generateContent>> = [
@@ -110,12 +129,13 @@ async function startServer() {
               parts: [
                 audioPart,
                 {
-                  text: 'انسخ الكلمات العربية المنطوقة في هذا المقطع فقط، أو اترك الرد فارغاً إذا لم يوجد كلام.',
+                  text: 'انسخ الكلمات العربية المنطوقة فعلياً في هذا المقطع فقط مع مراعاة الهمزات كما سُمعت دون إكمال الآية، أو اترك الرد فارغاً للصمت.',
                 },
               ],
             },
             config: {
               systemInstruction: transcribeSystemInstruction,
+              temperature: 0,
             },
           }),
         () =>
@@ -125,13 +145,14 @@ async function startServer() {
               parts: [
                 audioPart,
                 {
-                  text: 'انسخ الكلمات العربية المنطوقة في هذا المقطع فقط، أو اترك الرد فارغاً إذا لم يوجد كلام.',
+                  text: 'انسخ الكلمات العربية المنطوقة فعلياً في هذا المقطع فقط مع مراعاة الهمزات كما سُمعت دون إكمال الآية، أو اترك الرد فارغاً للصمت.',
                 },
               ],
             },
             config: {
               systemInstruction: transcribeSystemInstruction,
               thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
+              temperature: 0,
             },
           }),
         () =>
@@ -141,9 +162,12 @@ async function startServer() {
               parts: [
                 audioPart,
                 {
-                  text: 'هذا تسجيل لتلاوة القرآن الكريم باللغة العربية الفصحى فقط. انسخ الكلمات العربية المنطوقة بالحروف العربية فقط كما سُمعت بالضبط بدون تشكيل أو لغات أخرى.',
+                  text: 'هذا تسجيل لتلاوة القرآن الكريم باللغة العربية الفصحى فقط. انسخ الكلمات العربية المنطوقة فعلياً بالحروف العربية مع الهمزات كما سُمعت بالضبط دون إكمال بقية الآية ودون تشكيل، أو أرجع نصاً فارغاً إذا كان صمتاً.',
                 },
               ],
+            },
+            config: {
+              temperature: 0,
             },
           }),
       ];
@@ -152,7 +176,7 @@ async function startServer() {
       let lastErr: unknown = null;
       for (const invoke of candidateConfigs) {
         try {
-          const resp = await invoke();
+          const resp = await withTimeout(invoke(), 3800);
           responseText = resp.text ?? '';
           break;
         } catch (err) {
@@ -165,14 +189,19 @@ async function startServer() {
       }
 
       const rawText = responseText.trim();
-      // Keep strictly Arabic letters & whitespace; drop non-Arabic hallucinations or filler apologies
-      const cleanedText = rawText
-        .replace(/[^\u0621-\u064A\u0671\s]/g, ' ')
+      // Strip Arabic diacritics/tashkeel/dagger-alif BEFORE stripping non-letters so words never split on harakat
+      const noTashkeel = rawText
+        .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+        .replace(/ٱ/g, 'ا');
+      const cleanedText = noTashkeel
+        .replace(/[^\u0621-\u064A\s]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
       const filteredText =
-        /^(صمت|لا يوجد|غير واضح|فارغ|لم افهم|لم أفهم)/.test(cleanedText)
+        /^(صمت|لا يوجد|غير واضح|فارغ|لم افهم|لم أفهم|ضوضاء|تنفس|لا شيء|لا كلام)/.test(
+          cleanedText,
+        )
           ? ''
           : cleanedText;
 

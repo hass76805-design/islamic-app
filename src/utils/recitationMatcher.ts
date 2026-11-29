@@ -33,7 +33,9 @@ export function normalizeQuranWord(text: string): string {
  * while preserving EVERY Hamza (أ إ آ ء ؤ ئ) and EVERY Madd/Tajweed consonant strictly.
  */
 function buildUthmaniHamzaVariants(rawWord: string): string[] {
-  const cleaned = rawWord.replace(UTHMANI_TAJWEED_MARKS, '').replace(/ٱ/g, 'ا');
+  const noMarks = rawWord.replace(UTHMANI_TAJWEED_MARKS, '');
+  const startsWithNonAlifLamWasl = /^ٱ(?!ل)/.test(noMarks);
+  const cleaned = noMarks.replace(/ٱ/g, 'ا');
   const variants = new Set<string>();
 
   const toPureLetters = (s: string) =>
@@ -69,6 +71,10 @@ function buildUthmaniHamzaVariants(rawWord: string): string[] {
     }
     if (existing.includes('ى')) {
       variants.add(existing.replace(/ى/g, 'ي'));
+    }
+    if (startsWithNonAlifLamWasl && existing.startsWith('ا')) {
+      variants.add('إ' + existing.slice(1));
+      variants.add('أ' + existing.slice(1));
     }
   }
 
@@ -156,6 +162,10 @@ function classifyTajweedMismatch(sc: string, ec: string): string {
   return `خطأ في الحرف أو التجويد: نُطِق «${sc}» والصحيح «${ec}»`;
 }
 
+function normalizeFlexNonHamza(text: string): string {
+  return text.replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+}
+
 export function compareArabicWords(
   spokenRaw: string,
   expectedNorm: string,
@@ -166,6 +176,7 @@ export function compareArabicWords(
   wrongLetterHint: string | null;
 } {
   const spokenHamza = stripTashkeelKeepHamza(spokenRaw);
+  const spokenFlex = normalizeFlexNonHamza(spokenHamza);
   const spokenNorm = normalizeQuranWord(spokenRaw);
   if (!spokenNorm) return {isMatch: false, wrongLetterHint: null};
 
@@ -176,22 +187,39 @@ export function compareArabicWords(
       ? [expectedHamzaNorm]
       : [];
 
-  // Exact Hamza/Uthmani match OR standard STT-normalized match (handles Google STT omitting أ/إ/ة)
-  if (spokenNorm === expectedNorm) {
+  // 1) Exact Hamza-preserving match (with ة/ه & ى/ي flexibility)
+  for (const cand of candidates) {
+    const candFlex = normalizeFlexNonHamza(cand);
+    if (spokenHamza === cand || spokenFlex === candFlex) {
+      return {isMatch: true, wrongLetterHint: null};
+    }
+  }
+
+  // 2) Fallback when no explicit Hamza variants were passed
+  if (candidates.length === 0 && spokenNorm === expectedNorm) {
     return {isMatch: true, wrongLetterHint: null};
   }
 
+  // 3) Check if core letters match except for a Hamza difference (أ إ آ ء ؤ ئ) -> FLAG AS RED HAMZA MISTAKE!
   for (const cand of candidates) {
-    if (spokenHamza === cand) {
-      return {isMatch: true, wrongLetterHint: null};
-    }
     const candNorm = normalizeQuranWord(cand);
     if (spokenNorm === candNorm) {
-      return {isMatch: true, wrongLetterHint: null};
+      const candFlex = normalizeFlexNonHamza(cand);
+      const maxLen = Math.max(spokenFlex.length, candFlex.length);
+      for (let i = 0; i < maxLen; i++) {
+        const sc = spokenFlex[i] || '—';
+        const ec = candFlex[i] || '—';
+        if (sc !== ec) {
+          return {
+            isMatch: false,
+            wrongLetterHint: classifyTajweedMismatch(sc, ec),
+          };
+        }
+      }
     }
   }
 
-  // Common small STT spacing/prefixed waw tolerance when spoken word matches core stem
+  // 4) General letter / Tajweed / Madd mismatch
   const compareTarget = expectedNorm || normalizeQuranWord(candidates[0] || '');
   const maxLen = Math.max(spokenNorm.length, compareTarget.length);
   for (let i = 0; i < maxLen; i++) {
