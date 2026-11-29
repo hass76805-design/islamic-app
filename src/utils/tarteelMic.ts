@@ -261,10 +261,11 @@ export async function startTarteelMic(
   };
 
   const dispatchAudioSlice = (fallbackBlob: Blob) => {
+    const cloudTranscription = options.enableCloudTranscription !== false;
     if (
       closedByUser ||
       options.shouldIgnoreAudio?.() ||
-      !options.enableCloudTranscription
+      !cloudTranscription
     ) {
       hadVoiceInWindow = false;
       voiceFramesInWindow = 0;

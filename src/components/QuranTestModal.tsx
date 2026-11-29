@@ -1108,55 +1108,18 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       tarteelMicRef.current = null;
     }
 
-    const SpeechRecognitionCtor =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-    if (SpeechRecognitionCtor && !speechRecRef.current) {
-      try {
-        const rec = new SpeechRecognitionCtor();
-        rec.lang = 'ar-SA';
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.onresult = (event: any) => {
-          if (
-            ignoreMicAudioRef.current ||
-            stateRef.current.isPaused ||
-            stateRef.current.finishedScore !== null
-          ) {
-            return;
-          }
-          let transcript = '';
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            transcript += event.results[i][0].transcript + ' ';
-          }
-          const tokens = transcript.trim().split(/\s+/).filter(Boolean);
-          if (tokens.length > 0) {
-            processWordsRef.current(tokens);
-          }
-        };
-        rec.onerror = () => {};
-        rec.onend = () => {
-          if (
-            shouldKeepListeningRef.current &&
-            !pausedByUserRef.current &&
-            stateRef.current.finishedScore === null
-          ) {
-            try {
-              rec.start();
-            } catch {}
-          }
-        };
-        rec.start();
-        speechRecRef.current = rec;
-      } catch {}
-    }
-
     const controller = await startTarteelMic({
-      enableCloudTranscription: false,
+      enableCloudTranscription: true,
       shouldIgnoreAudio: () =>
         ignoreMicAudioRef.current ||
         stateRef.current.isPaused ||
         stateRef.current.finishedScore !== null,
+      onTranscript: (arabicText) => {
+        const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
+        if (tokens.length > 0) {
+          processWordsRef.current(tokens);
+        }
+      },
       onVoiceFrame: (frame) => {
         setVoiceLevel(frame.level);
         setWaveLevels(frame.waveBars);
@@ -1221,16 +1184,16 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               : 400;
 
             if (gapMs < 350) {
-              eng.userLetterPaceMs = 65; // Fast reader
+              eng.userLetterPaceMs = 55; // Fast reader (~0.06s - 0.08s per letter)
             } else if (gapMs < 900) {
-              eng.userLetterPaceMs = 130; // Medium reader
+              eng.userLetterPaceMs = 120; // Medium reader
             } else {
-              eng.userLetterPaceMs = 240; // Slow reader
+              eng.userLetterPaceMs = 220; // Slow reader
             }
 
             // Sustained voice for onset before opening the word
             eng.speakingOnsetMs += dt;
-            if (eng.speakingOnsetMs >= 350) {
+            if (eng.speakingOnsetMs >= 180) {
               eng.isRevealing = true;
               eng.sustainedVoiceMs = dt;
               const initialLetterProgress = Math.min(
@@ -1270,7 +1233,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               });
             }
 
-            const expectedWordMs = Math.max(300, letterCount * eng.userLetterPaceMs);
+            const expectedWordMs = Math.max(150, letterCount * eng.userLetterPaceMs);
             if (eng.sustainedVoiceMs >= expectedWordMs) {
               eng.isRevealing = false;
               eng.pct = 0;
@@ -1278,8 +1241,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               eng.speakingOnsetMs = 0;
               const lastFinished = performance.now();
               eng.lastWordFinishedTimestamp = lastFinished;
-              // Adaptive cooldown matching user's natural pause between words
-              eng.cooldownMs = Math.min(1200, Math.max(180, (eng.lastWordFinishedTimestamp ? 300 : 400)));
+              // Zero/minimal inter-word delay as requested
+              eng.cooldownMs = 45;
               setActiveWordReveal(null);
               commitWordRef.current(targetA, targetW, 'correct', isRepair);
             }
@@ -1288,12 +1251,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           if (!eng.isRevealing) {
             eng.speakingOnsetMs = Math.max(0, eng.speakingOnsetMs - dt * 1.5);
           }
-        }
-      },
-      onTranscript: (arabicText) => {
-        const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
-        if (tokens.length > 0) {
-          processWordsRef.current(tokens);
         }
       },
       onStateChange: (active) => {
