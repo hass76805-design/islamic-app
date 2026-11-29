@@ -18,6 +18,10 @@ import {
 } from '../utils/recitationMatcher';
 import {useHardwareBack} from '../utils/backNavigation';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {
+  startTarteelMic,
+  type TarteelMicController,
+} from '../utils/tarteelMic';
 
 interface AyahEntry {
   surah: CompactSurah;
@@ -32,25 +36,6 @@ interface QuranTeacherModalProps {
 }
 
 type WordEvalState = 'pending' | 'correct' | 'wrong';
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((e: {error: string}) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<{
-    isFinal: boolean;
-    0: {transcript: string};
-  }>;
-}
 
 export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
   entries,
@@ -101,18 +86,15 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
   const [heardText, setHeardText] = useState('');
   const [manualInput, setManualInput] = useState('');
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const micControllerRef = useRef<TarteelMicController | null>(null);
   const listeningRef = useRef(false);
   const cursorRef = useRef(0);
-  const processedPerResultRef = useRef<Record<number, number>>({});
-  const restartTimerRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     setWordStates(words.map(() => 'pending'));
     setCursor(0);
     cursorRef.current = 0;
-    processedPerResultRef.current = {};
     setLastMistake(null);
     setHeardText('');
   }, [words, ayahIdx]);
@@ -120,10 +102,8 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
   useEffect(() => {
     return () => {
       listeningRef.current = false;
-      if (restartTimerRef.current !== null) {
-        window.clearTimeout(restartTimerRef.current);
-      }
-      recognitionRef.current?.stop();
+      micControllerRef.current?.stop();
+      micControllerRef.current = null;
       audioRef.current?.pause();
     };
   }, []);
@@ -137,7 +117,8 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
     } else {
       listeningRef.current = false;
       setListening(false);
-      recognitionRef.current?.stop();
+      micControllerRef.current?.stop();
+      micControllerRef.current = null;
     }
   }, [ayahIdx, entries.length]);
 
@@ -188,105 +169,42 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
     [words, advanceToNextAyah],
   );
 
-  const startMic = () => {
+  const startMic = async () => {
     setMicError(null);
-    const SpeechRec =
-      (window as unknown as {SpeechRecognition?: new () => SpeechRecognitionInstance})
-        .SpeechRecognition ||
-      (
-        window as unknown as {
-          webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-        }
-      ).webkitSpeechRecognition;
+    micControllerRef.current?.stop();
+    micControllerRef.current = null;
+    listeningRef.current = true;
 
-    if (!SpeechRec) {
-      setMicError(
-        'متصفحك لا يدعم التعرف الصوتي المباشر. يمكنك استخدام حقل التسميع الكتابي بالأسفل أو تجربة متصفح Chrome.',
-      );
+    const controller = await startTarteelMic({
+      onTranscript: (arabicText) => {
+        const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
+        if (tokens.length > 0) {
+          setHeardText((prev) => `${prev ? `${prev} ` : ''}${arabicText}`.trim());
+          evaluateWordSequence(tokens);
+        }
+      },
+      onStateChange: (active) => {
+        listeningRef.current = active;
+        setListening(active);
+      },
+      onError: (_kind, msg) => {
+        listeningRef.current = false;
+        setListening(false);
+        setMicError(msg);
+      },
+    });
+    if (!listeningRef.current) {
+      controller.stop();
       return;
     }
-
-    const isMobileUA =
-      typeof navigator !== 'undefined' &&
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-        navigator.userAgent,
-      );
-
-    try {
-      const rec = new SpeechRec();
-      rec.lang = 'ar-SA';
-      rec.continuous = !isMobileUA;
-      rec.interimResults = true;
-
-      rec.onresult = (event) => {
-        let fullTranscript = '';
-        for (let i = 0; i < event.results.length; i++) {
-          const seg = event.results[i];
-          const segText = seg[0]?.transcript || '';
-          if (segText) {
-            fullTranscript += (fullTranscript ? ' ' : '') + segText;
-          }
-          if (i < event.resultIndex) continue;
-
-          const tokens = segText.trim().split(/\s+/).filter(Boolean);
-          const already = processedPerResultRef.current[i] || 0;
-          if (seg.isFinal) {
-            if (tokens.length > already) {
-              evaluateWordSequence(tokens.slice(already));
-              processedPerResultRef.current[i] = tokens.length;
-            }
-          } else if (tokens.length - 1 > already) {
-            evaluateWordSequence(tokens.slice(already, tokens.length - 1));
-            processedPerResultRef.current[i] = tokens.length - 1;
-          }
-        }
-        setHeardText(fullTranscript.trim());
-      };
-
-      rec.onerror = (e) => {
-        if (e.error === 'no-speech' || e.error === 'aborted') return;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          setMicError('يرجى السماح بصلاحية الميكروفون لتشغيل التسميع الصوتي.');
-          listeningRef.current = false;
-          setListening(false);
-        }
-      };
-
-      rec.onend = () => {
-        if (!listeningRef.current) return;
-        processedPerResultRef.current = {};
-        if (restartTimerRef.current !== null) {
-          window.clearTimeout(restartTimerRef.current);
-        }
-        restartTimerRef.current = window.setTimeout(() => {
-          if (!listeningRef.current) return;
-          try {
-            rec.start();
-          } catch {
-            listeningRef.current = false;
-            setListening(false);
-          }
-        }, 120);
-      };
-
-      recognitionRef.current = rec;
-      listeningRef.current = true;
-      processedPerResultRef.current = {};
-      setListening(true);
-      rec.start();
-    } catch {
-      setMicError('تعذر بدء الميكروفون.');
-    }
+    micControllerRef.current = controller;
   };
 
   const stopMic = () => {
     listeningRef.current = false;
-    if (restartTimerRef.current !== null) {
-      window.clearTimeout(restartTimerRef.current);
-      restartTimerRef.current = null;
-    }
     setListening(false);
-    recognitionRef.current?.stop();
+    micControllerRef.current?.stop();
+    micControllerRef.current = null;
   };
 
   const playCorrectAyahAudio = () => {
@@ -375,7 +293,6 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
                 setWordStates(words.map(() => 'pending'));
                 setCursor(0);
                 cursorRef.current = 0;
-                processedPerResultRef.current = {};
                 setLastMistake(null);
               }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C9A227]/40 px-3 py-2 text-xs font-bold text-slate-600 dark:text-zinc-200"

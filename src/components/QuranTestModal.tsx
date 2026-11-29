@@ -37,6 +37,10 @@ import {
   playSheikhSingleWord,
   stopSheikhWordPlayback,
 } from '../utils/sheikhWordAudio';
+import {
+  startTarteelMic,
+  type TarteelMicController,
+} from '../utils/tarteelMic';
 
 interface AyahEntry {
   surah: CompactSurah;
@@ -76,28 +80,6 @@ interface HaltedMistakeState {
   expectedWord: string;
   spokenWord: string;
   hint: string | null;
-}
-
-interface ActiveWordRevealState {
-  ayahIdx: number;
-  wordIdx: number;
-  key: string;
-  raw: string;
-  pct: number;
-  isRepair: boolean;
-}
-
-function getArabicWordTimingMs(rawWord: string): number {
-  const letters = rawWord.replace(/[\s\u0610-\u061A\u064B-\u0652\u0654-\u065F\u06D6-\u06ED\uFEFF]/g, '');
-  let units = 0;
-  for (const ch of letters) {
-    if (ch === '\u0653' || ch === '\u0670' || 'اويى'.includes(ch)) {
-      units += 1.5;
-    } else if (/[\u0621-\u064A]/.test(ch)) {
-      units += 1.0;
-    }
-  }
-  return Math.max(360, Math.min(1080, Math.round(units * 86)));
 }
 
 function normSearch(t: string): string {
@@ -373,8 +355,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     'idle' | 'granted' | 'denied' | 'unsupported'
   >('idle');
   const [micError, setMicError] = useState<string | null>(null);
-  const [activeWordReveal, setActiveWordReveal] =
-    useState<ActiveWordRevealState | null>(null);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [isSpeakingNow, setIsSpeakingNow] = useState(false);
   const [waveLevels, setWaveLevels] = useState<number[]>(() =>
     Array.from({length: 12}, () => 14),
   );
@@ -385,27 +367,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(searchModalOpen, () => setSearchModalOpen(false));
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
-  const vadStreamRef = useRef<MediaStream | null>(null);
-  const vadCtxRef = useRef<AudioContext | null>(null);
-  const vadAnalyserRef = useRef<AnalyserNode | null>(null);
-  const vadRecorderRef = useRef<MediaRecorder | null>(null);
-  const vadRafRef = useRef<number | null>(null);
-  const vadNoiseFloorRef = useRef(0.014);
-  const vadNoiseSamplesRef = useRef<number[]>([]);
-  const vadLastTickAtRef = useRef(0);
-  const vadWaveTickAtRef = useRef(0);
-  const vadStateRef = useRef({
-    speakingOnsetMs: 0,
-    wordRevealing: false,
-    activeKey: '',
-    pct: 0,
-    sustainedVoiceMs: 0,
-    silenceAfterStartMs: 0,
-    idleWaitMs: 0,
-    cooldownMs: 0,
-    hasSpokenAnyWord: false,
-  });
-
+  const tarteelMicRef = useRef<TarteelMicController | null>(null);
   const basmalahAudioRef = useRef<HTMLAudioElement | null>(null);
   const basmalahPlayedRef = useRef(false);
   const basmalahDelayTimerRef = useRef<number | null>(null);
@@ -533,22 +495,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     }
   }, []);
 
-  const resetVadCounters = useCallback((preserveHasSpoken = false) => {
-    const prevSpoken = vadStateRef.current.hasSpokenAnyWord;
-    vadStateRef.current = {
-      speakingOnsetMs: 0,
-      wordRevealing: false,
-      activeKey: '',
-      pct: 0,
-      sustainedVoiceMs: 0,
-      silenceAfterStartMs: 0,
-      idleWaitMs: 0,
-      cooldownMs: 0,
-      hasSpokenAnyWord: preserveHasSpoken ? prevSpoken : false,
-    };
-    setActiveWordReveal(null);
-  }, []);
-
   const releaseMic = useCallback(() => {
     shouldKeepListeningRef.current = false;
     listeningRef.current = false;
@@ -558,37 +504,15 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       window.clearTimeout(echoReleaseTimerRef.current);
       echoReleaseTimerRef.current = null;
     }
-    if (vadRafRef.current !== null) {
-      window.cancelAnimationFrame(vadRafRef.current);
-      vadRafRef.current = null;
-    }
-    if (vadRecorderRef.current && vadRecorderRef.current.state !== 'inactive') {
-      try {
-        vadRecorderRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    vadRecorderRef.current = null;
-    if (vadCtxRef.current) {
-      vadCtxRef.current.close().catch(() => {});
-      vadCtxRef.current = null;
-    }
-    vadAnalyserRef.current = null;
-    if (vadStreamRef.current) {
-      for (const track of vadStreamRef.current.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      }
-      vadStreamRef.current = null;
+    if (tarteelMicRef.current) {
+      tarteelMicRef.current.stop();
+      tarteelMicRef.current = null;
     }
     setListening(false);
+    setVoiceLevel(0);
+    setIsSpeakingNow(false);
     setWaveLevels(Array.from({length: 12}, () => 14));
-    resetVadCounters(false);
-  }, [resetVadCounters, stopBasmalahPlayback]);
+  }, [stopBasmalahPlayback]);
 
   useEffect(() => {
     if (!tasmeeStarted || isPaused || finishedScore !== null || basmalahPhase !== 'done') {
@@ -831,7 +755,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           }
         }
 
-        // Handle Uthmani joined tokens like يَٰٓأَيُّهَا when SpeechRecognition emits "يا أيها" as 2 words
+        // Handle Uthmani joined tokens like يَٰٓأَيُّهَا when AI emits "يا أيها" as 2 words
         if (!check.isMatch && tIdx + 1 < tokensToProcess.length) {
           const joinedCheck = checkWordMatch(
             `${spoken}${tokensToProcess[tIdx + 1]}`,
@@ -954,381 +878,76 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     [preparedAyahs, sheikhIntroKeys],
   );
 
-  const preparedAyahsRef = useRef(preparedAyahs);
-  preparedAyahsRef.current = preparedAyahs;
+  const processWordsRef = useRef(processWords);
+  processWordsRef.current = processWords;
 
-  // Commit 1 single word GREEN or RED from the live VAD stream (never cascades across the Surah)
-  const commitVadWordResult = useCallback(
-    (
-      targetA: number,
-      targetW: number,
-      outcome: 'correct' | 'wrong',
-      isRepair: boolean,
-    ) => {
-      const snap = stateRef.current;
-      const list = preparedAyahsRef.current;
-      const entry = list[targetA];
-      const tok = entry?.tokens[targetW];
-      if (!entry || !tok) return;
-
-      const key = `${targetA}-${targetW}`;
-      const nextMap = {...snap.revealedMap};
-      let nextMistakes = [...snap.mistakes];
-      let nextLastErr = snap.latestMistake;
-
-      if (outcome === 'correct') {
-        nextMap[key] = 'correct';
-        revealDelayMapRef.current[key] = 0;
-        nextMistakes = nextMistakes.filter(
-          (m) => !(m.ayahNumber === entry.ayah.n && m.expectedWord === tok.raw),
-        );
-        nextLastErr = null;
-        lastWrongCoordRef.current = null;
-        setPendingRepairTarget(null);
-        setCorrectionDetail(null);
-
-        let nextA = targetA;
-        let nextW = targetW + 1;
-        while (nextA < list.length && nextW >= list[nextA].tokens.length) {
-          nextA++;
-          nextW = 0;
-        }
-        if (nextA >= list.length) {
-          setCompletedAllSurah(true);
-        }
-        setAyahIdx(Math.min(nextA, Math.max(0, list.length - 1)));
-        setWordIdx(nextW);
-      } else {
-        if (nextMap[key] !== 'wrong') {
-          nextMap[key] = 'wrong';
-          revealDelayMapRef.current[key] = 0;
-          const errItem: MistakeLog = {
-            ayahNumber: entry.ayah.n,
-            expectedWord: tok.raw,
-            spokenWord: 'توقف أو نطق غير مكتمل',
-            hint: 'اضغط 🔊 لسماع الكلمة بصوت الشيخ ثم كررها لإكمال القراءة.',
-          };
-          nextMistakes.push(errItem);
-          nextLastErr = errItem;
-        }
-        const repairCoord = {ayahIdx: targetA, wordIdx: targetW, key};
-        lastWrongCoordRef.current = repairCoord;
-        setPendingRepairTarget(repairCoord);
-        if (!isRepair) {
-          setAyahIdx(targetA);
-          setWordIdx(targetW);
-        }
-      }
-
-      setRevealedMap(nextMap);
-      setMistakes(nextMistakes);
-      setLatestMistake(nextLastErr);
-      setHaltedMistake(null);
-    },
-    [],
-  );
-
-  // Silent single continuous MediaRecorder + Web Audio AnalyserNode VAD mic (ZERO SpeechRecognition, ZERO beep!)
+  // Tarteel-style silent continuous mic: getUserMedia ONCE + AudioContext AnalyserNode + MediaRecorder.start(1000) -> AI
   const startVadMic = useCallback(async () => {
     setMicError(null);
     pausedByUserRef.current = false;
     shouldKeepListeningRef.current = true;
 
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices?.getUserMedia
-    ) {
-      setMicPermissionState('unsupported');
-      setShowTypingBar(true);
-      setMicError('المتصفح لا يدعم الوصول للميكروفون — يمكنك الكتابة أدناه.');
+    if (listeningRef.current && tarteelMicRef.current?.isActive()) {
       return;
     }
 
-    if (listeningRef.current && vadStreamRef.current) {
-      return;
+    if (tarteelMicRef.current) {
+      tarteelMicRef.current.stop();
+      tarteelMicRef.current = null;
     }
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: false,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-      });
-
-      if (
-        !shouldKeepListeningRef.current ||
-        pausedByUserRef.current ||
-        stateRef.current.finishedScore !== null
-      ) {
-        for (const t of stream.getTracks()) t.stop();
-        return;
-      }
-
-      vadStreamRef.current = stream;
-
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as {webkitAudioContext?: typeof AudioContext})
-          .webkitAudioContext;
-
-      if (!AudioCtx) {
-        setMicPermissionState('unsupported');
-        setShowTypingBar(true);
-        return;
-      }
-
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        await ctx.resume().catch(() => {});
-      }
-      vadCtxRef.current = ctx;
-
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.65;
-      source.connect(analyser); // Never connected to ctx.destination -> 100% silent
-      vadAnalyserRef.current = analyser;
-
-      if (typeof MediaRecorder !== 'undefined') {
-        try {
-          const recorder = new MediaRecorder(stream);
-          recorder.ondataavailable = () => {
-            // Keeps continuous hardware audio stream engaged without closing on silence
-          };
-          vadRecorderRef.current = recorder;
-          recorder.start(1000);
-        } catch {
-          // AudioContext + AnalyserNode still drives VAD cleanly even if MediaRecorder isn't available
+    const controller = await startTarteelMic({
+      shouldIgnoreAudio: () =>
+        ignoreMicAudioRef.current ||
+        stateRef.current.isPaused ||
+        stateRef.current.finishedScore !== null,
+      onVoiceFrame: (frame) => {
+        setVoiceLevel(frame.level);
+        setWaveLevels(frame.waveBars);
+        setIsSpeakingNow(frame.isSpeaking);
+      },
+      onTranscript: (arabicText) => {
+        const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
+        if (tokens.length > 0) {
+          processWordsRef.current(tokens);
         }
-      }
-
-      vadNoiseSamplesRef.current = [];
-      vadNoiseFloorRef.current = 0.014;
-      vadLastTickAtRef.current = performance.now();
-      vadWaveTickAtRef.current = 0;
-      resetVadCounters(true);
-      listeningRef.current = true;
-      setListening(true);
-      setMicPermissionState('granted');
-
-      const timeBuf = new Uint8Array(analyser.fftSize);
-      const freqBuf = new Uint8Array(analyser.frequencyBinCount);
-
-      const stepVad = (now: number) => {
-        if (
-          !shouldKeepListeningRef.current ||
-          !vadAnalyserRef.current ||
-          pausedByUserRef.current ||
-          stateRef.current.finishedScore !== null
-        ) {
-          vadRafRef.current = null;
-          return;
+      },
+      onStateChange: (active) => {
+        listeningRef.current = active;
+        setListening(active);
+        if (active) {
+          setMicPermissionState('granted');
         }
-
-        const dt = Math.min(80, Math.max(8, now - vadLastTickAtRef.current));
-        vadLastTickAtRef.current = now;
-
-        const an = vadAnalyserRef.current;
-        an.getByteTimeDomainData(timeBuf);
-        an.getByteFrequencyData(freqBuf);
-
-        let sumSq = 0;
-        for (let i = 0; i < timeBuf.length; i++) {
-          const centered = (timeBuf[i] - 128) / 128;
-          sumSq += centered * centered;
-        }
-        const rms = Math.sqrt(sumSq / timeBuf.length);
-
-        // Adaptive ambient room noise calibration during initial 320ms
-        if (vadNoiseSamplesRef.current.length < 18) {
-          vadNoiseSamplesRef.current.push(rms);
-          const avg =
-            vadNoiseSamplesRef.current.reduce((a, b) => a + b, 0) /
-            vadNoiseSamplesRef.current.length;
-          vadNoiseFloorRef.current = Math.max(0.008, Math.min(0.032, avg));
-        }
-
-        const speechThreshold = Math.max(0.02, vadNoiseFloorRef.current * 2.15);
-        const silenceThreshold = speechThreshold * 0.78;
-        const isSpeaking = rms >= speechThreshold;
-
-        // Drive live sound wave bar visualization (~18fps)
-        if (now - vadWaveTickAtRef.current >= 55) {
-          vadWaveTickAtRef.current = now;
-          const nextBars: number[] = [];
-          for (let b = 0; b < 12; b++) {
-            const bin = freqBuf[2 + b * 2] || 0;
-            const normalized = Math.min(
-              100,
-              Math.max(12, Math.round((bin / 210) * 100 + (isSpeaking ? 18 : 0))),
-            );
-            nextBars.push(normalized);
-          }
-          setWaveLevels(nextBars);
-        }
-
-        const vs = vadStateRef.current;
-        const snap = stateRef.current;
-        const list = preparedAyahsRef.current;
-
-        if (
-          ignoreMicAudioRef.current ||
-          snap.isPaused ||
-          snap.finishedScore !== null ||
-          list.length === 0
-        ) {
-          vs.speakingOnsetMs = 0;
-          vs.silenceAfterStartMs = 0;
-          vs.idleWaitMs = 0;
-          if (vs.wordRevealing) {
-            vs.wordRevealing = false;
-            vs.pct = 0;
-            setActiveWordReveal(null);
-          }
-          vadRafRef.current = window.requestAnimationFrame(stepVad);
-          return;
-        }
-
-        // Determine active target word (repair word if tapped 🔊, or current cursor word)
-        const repairTarget = snap.pendingRepairTarget;
-        const targetA =
-          repairTarget && snap.revealedMap[repairTarget.key] === 'wrong'
-            ? repairTarget.ayahIdx
-            : snap.ayahIdx;
-        const targetW =
-          repairTarget && snap.revealedMap[repairTarget.key] === 'wrong'
-            ? repairTarget.wordIdx
-            : snap.wordIdx;
-
-        const targetEntry = list[targetA];
-        const targetTok = targetEntry?.tokens[targetW];
-        if (!targetEntry || !targetTok) {
-          vadRafRef.current = window.requestAnimationFrame(stepVad);
-          return;
-        }
-
-        const targetKey = `${targetA}-${targetW}`;
-        const isRepairMode = snap.revealedMap[targetKey] === 'wrong';
-
-        if (vs.activeKey !== targetKey) {
-          vs.activeKey = targetKey;
-          vs.wordRevealing = false;
-          vs.pct = 0;
-          vs.sustainedVoiceMs = 0;
-          vs.silenceAfterStartMs = 0;
-          vs.speakingOnsetMs = 0;
-          vs.idleWaitMs = 0;
-        }
-
-        if (vs.cooldownMs > 0) {
-          vs.cooldownMs = Math.max(0, vs.cooldownMs - dt);
-          vadRafRef.current = window.requestAnimationFrame(stepVad);
-          return;
-        }
-
-        const expectedWordMs = getArabicWordTimingMs(targetTok.raw);
-
-        if (!vs.wordRevealing) {
-          if (isSpeaking) {
-            vs.speakingOnsetMs += dt;
-            vs.idleWaitMs = 0;
-            if (vs.speakingOnsetMs >= 95) {
-              vs.wordRevealing = true;
-              vs.hasSpokenAnyWord = true;
-              vs.pct = 18;
-              vs.sustainedVoiceMs = vs.speakingOnsetMs;
-              vs.silenceAfterStartMs = 0;
-              setActiveWordReveal({
-                ayahIdx: targetA,
-                wordIdx: targetW,
-                key: targetKey,
-                raw: targetTok.raw,
-                pct: 18,
-                isRepair: isRepairMode,
-              });
-            }
-          } else {
-            vs.speakingOnsetMs = Math.max(0, vs.speakingOnsetMs - dt * 1.5);
-            // If user already started reciting and pauses too long (> 4.8s), mark ONLY this waiting word RED with 🔊
-            if (!isRepairMode && vs.hasSpokenAnyWord) {
-              vs.idleWaitMs += dt;
-              if (vs.idleWaitMs >= 4800) {
-                vs.idleWaitMs = 0;
-                commitVadWordResult(targetA, targetW, 'wrong', false);
-              }
-            }
-          }
+      },
+      onError: (kind, message) => {
+        if (kind === 'denied') {
+          listeningRef.current = false;
+          setListening(false);
+          setMicPermissionState('denied');
+          setShowTypingBar(true);
+        } else if (kind === 'unsupported') {
+          listeningRef.current = false;
+          setListening(false);
+          setMicPermissionState('unsupported');
+          setShowTypingBar(true);
         } else {
-          // Word is actively unveiling letter-by-letter as voice sustains
-          if (rms >= silenceThreshold) {
-            vs.silenceAfterStartMs = 0;
-            vs.sustainedVoiceMs += dt;
-            const nextPct = Math.min(
-              100,
-              Math.round(18 + (vs.sustainedVoiceMs / expectedWordMs) * 82),
-            );
-            if (nextPct !== vs.pct) {
-              vs.pct = nextPct;
-              setActiveWordReveal({
-                ayahIdx: targetA,
-                wordIdx: targetW,
-                key: targetKey,
-                raw: targetTok.raw,
-                pct: nextPct,
-                isRepair: isRepairMode,
-              });
-            }
-
-            // Continuous connected recitation moves smoothly to next word after sustained duration + cooldown
-            if (vs.sustainedVoiceMs >= expectedWordMs * 1.18) {
-              vs.wordRevealing = false;
-              vs.pct = 0;
-              vs.sustainedVoiceMs = 0;
-              vs.speakingOnsetMs = 0;
-              vs.cooldownMs = 155;
-              setActiveWordReveal(null);
-              commitVadWordResult(targetA, targetW, 'correct', isRepairMode);
-            }
-          } else {
-            vs.silenceAfterStartMs += dt;
-            // User finished speaking this word and paused -> lock GREEN immediately if real word duration spoken,
-            // or mark ONLY this word RED if it was a tiny abrupt clipped hesitation (< 210ms)
-            if (vs.silenceAfterStartMs >= 190) {
-              const spokenEnough =
-                vs.sustainedVoiceMs >= Math.min(260, expectedWordMs * 0.45);
-              vs.wordRevealing = false;
-              vs.pct = 0;
-              vs.sustainedVoiceMs = 0;
-              vs.silenceAfterStartMs = 0;
-              vs.speakingOnsetMs = 0;
-              vs.cooldownMs = 110;
-              setActiveWordReveal(null);
-              commitVadWordResult(
-                targetA,
-                targetW,
-                spokenEnough ? 'correct' : 'wrong',
-                isRepairMode,
-              );
-            }
-          }
+          setShowTypingBar(true);
         }
+        setMicError(message);
+      },
+    });
 
-        vadRafRef.current = window.requestAnimationFrame(stepVad);
-      };
-
-      vadRafRef.current = window.requestAnimationFrame(stepVad);
-    } catch {
-      listeningRef.current = false;
-      setListening(false);
-      setMicPermissionState('denied');
-      setShowTypingBar(true);
-      setMicError('يرجى السماح بالميكروفون أو الكتابة أدناه للتصحيح.');
+    if (
+      !shouldKeepListeningRef.current ||
+      pausedByUserRef.current ||
+      stateRef.current.finishedScore !== null
+    ) {
+      controller.stop();
+      return;
     }
-  }, [commitVadWordResult, resetVadCounters]);
+
+    tarteelMicRef.current = controller;
+  }, []);
 
   // 1) Play chosen Sheikh's REAL MP3 "بسم الله الرحمن الرحيم" ONCE at the start
   // 2) Wait 1 second after Basmalah ends, then silently open continuous VAD mic
@@ -1577,7 +1196,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       setCorrectingNotice(null);
       echoReleaseTimerRef.current = window.setTimeout(() => {
         echoReleaseTimerRef.current = null;
-        resetVadCounters(true);
         ignoreMicAudioRef.current = false;
       }, 280);
     };
@@ -1690,7 +1308,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     setFinishedScore(null);
     setCompletedAllSurah(false);
     setElapsedSec(0);
-    setActiveWordReveal(null);
+    setVoiceLevel(0);
+    setIsSpeakingNow(false);
   };
 
   const selectSurahById = (surahId: number) => {
@@ -2154,159 +1773,170 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                       pendingRepairTarget?.ayahIdx === group.ayahIdx;
                     return (
                       <React.Fragment key={`live-ayah-${group.ayahEntry.ayah.id}`}>
-                        {group.words.map((w) => {
-                          if (w.status === 'wrong') {
-                            const isSelectedRepair =
-                              pendingRepairTarget?.key === w.key;
-                            const isActivelyRepairing =
-                              activeWordReveal?.key === w.key &&
-                              activeWordReveal.pct > 0;
-                            return (
-                              <span
-                                key={w.key}
-                                style={{animationDelay: `${w.delayMs}ms`}}
-                                className={`animate-word-slow inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-bold transition-all ${
-                                  isActivelyRepairing
-                                    ? 'bg-emerald-600/35 text-emerald-300 ring-2 ring-emerald-400'
-                                    : isSelectedRepair
-                                      ? 'bg-rose-600/45 text-rose-300 ring-2 ring-[#FCE38A]'
-                                      : 'bg-rose-600/30 text-rose-400 ring-1 ring-rose-500/80'
-                                }`}
-                              >
-                                <span className="relative inline-block">
-                                  <span>{w.raw}</span>
-                                  {isActivelyRepairing && activeWordReveal && (
-                                    <span
-                                      dir="rtl"
-                                      style={{
-                                        clipPath: `inset(-8px 0 -8px ${Math.max(0, 100 - activeWordReveal.pct)}%)`,
-                                        transition: 'clip-path 75ms linear',
-                                      }}
-                                      className="absolute inset-0 text-emerald-300"
-                                    >
-                                      {w.raw}
-                                    </span>
-                                  )}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    playSingleCorrectWord(
-                                      group.ayahEntry,
-                                      w.wordIdx,
-                                      w.raw,
-                                      undefined,
-                                      undefined,
-                                      group.ayahIdx,
-                                    )
-                                  }
-                                  title={`نطق كلمة ${w.raw} فقط بصوت الشيخ ${activeSheikhObj.shortNameAr}`}
-                                  aria-label={`سماع نطق كلمة ${w.raw} بصوت الشيخ`}
-                                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#FCE38A] bg-[#161103] text-[#FCE38A] shadow active:scale-90"
-                                >
-                                  <Volume2 className="h-3.5 w-3.5" />
-                                </button>
-                              </span>
-                            );
-                          }
-                          if (w.status === 'sheikh') {
-                            return (
-                              <span
-                                key={w.key}
-                                style={{animationDelay: `${w.delayMs}ms`}}
-                                className="animate-word-slow font-bold text-[#FCE38A]"
-                              >
-                                {w.raw}
-                              </span>
-                            );
-                          }
+                      {group.words.map((w) => {
+                        if (w.status === 'wrong') {
+                          const isSelectedRepair =
+                            pendingRepairTarget?.key === w.key;
                           return (
                             <span
                               key={w.key}
                               style={{animationDelay: `${w.delayMs}ms`}}
-                              className="animate-word-slow font-bold text-emerald-400"
+                              className={`animate-word-slow inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-bold transition-all ${
+                                isSelectedRepair
+                                  ? 'bg-rose-600/45 text-rose-300 ring-2 ring-[#FCE38A]'
+                                  : 'bg-rose-600/30 text-rose-400 ring-1 ring-rose-500/80'
+                              }`}
+                            >
+                              <span>{w.raw}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  playSingleCorrectWord(
+                                    group.ayahEntry,
+                                    w.wordIdx,
+                                    w.raw,
+                                    undefined,
+                                    undefined,
+                                    group.ayahIdx,
+                                  )
+                                }
+                                title={`نطق كلمة ${w.raw} فقط بصوت الشيخ ${activeSheikhObj.shortNameAr}`}
+                                aria-label={`سماع نطق كلمة ${w.raw} بصوت الشيخ`}
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#FCE38A] bg-[#161103] text-[#FCE38A] shadow active:scale-90"
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          );
+                        }
+                        if (w.status === 'sheikh') {
+                          return (
+                            <span
+                              key={w.key}
+                              style={{animationDelay: `${w.delayMs}ms`}}
+                              className="animate-word-slow font-bold text-[#FCE38A]"
                             >
                               {w.raw}
                             </span>
                           );
-                        })}
+                        }
+                        return (
+                          <span
+                            key={w.key}
+                            style={{animationDelay: `${w.delayMs}ms`}}
+                            className="animate-word-slow font-bold text-emerald-400"
+                          >
+                            {w.raw}
+                          </span>
+                        );
+                      })}
 
-                        {activeWordReveal &&
-                          activeWordReveal.ayahIdx === group.ayahIdx &&
-                          !activeWordReveal.isRepair &&
-                          activeWordReveal.pct > 0 && (
-                            <span
-                              key={`active-${activeWordReveal.key}`}
-                              dir="rtl"
-                              style={{
-                                clipPath: `inset(-8px 0 -8px ${Math.max(0, 100 - activeWordReveal.pct)}%)`,
-                                transition: 'clip-path 75ms linear',
-                              }}
-                              className="inline-block py-0.5 font-bold text-emerald-300"
-                            >
-                              {activeWordReveal.raw}
-                            </span>
-                          )}
-
-                        {group.words.length === 0 &&
-                          !(
-                            activeWordReveal &&
-                            activeWordReveal.ayahIdx === group.ayahIdx &&
-                            activeWordReveal.pct > 0
-                          ) && (
-                            <span
-                              aria-hidden="true"
-                              className={`inline-block h-4 rounded border-b border-dashed ${
-                                isCurrentActiveAyah
-                                  ? 'w-12 border-[#FCE38A]/70'
-                                  : 'w-8 border-[#C9A227]/25'
-                              }`}
-                            />
-                          )}
-
+                      {group.words.length === 0 && (
                         <span
-                          ref={isCurrentActiveAyah || isRepairHere ? activeCircleRef : undefined}
-                          className={`font-mono-num inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold transition-all ${
-                            group.isAyahComplete
-                              ? 'border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_12px_rgba(201,162,39,0.45)]'
-                              : isCurrentActiveAyah
-                                ? 'border-2 border-[#FCE38A] bg-[#1C1504] text-[#FCE38A] shadow-[0_0_10px_rgba(252,227,138,0.35)]'
-                                : 'border border-[#C9A227]/55 bg-[#110D03] text-[#C9A227]/80'
+                          aria-hidden="true"
+                          className={`inline-block h-4 rounded border-b border-dashed ${
+                            isCurrentActiveAyah
+                              ? 'w-12 border-[#FCE38A]/70'
+                              : 'w-8 border-[#C9A227]/25'
                           }`}
-                        >
-                          {toArabicDigits(group.ayahEntry.ayah.n)}
-                        </span>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
+                        />
+                      )}
 
-              {completedAllSurah && (
-                <div className="mt-4 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-center text-xs font-bold text-[#FCE38A]">
-                  ما شاء الله! أتممت السورة — اضغط «انهاء الاختبار» لعرض
-                  النتيجة الكاملة
-                </div>
-              )}
+                      <span
+                        ref={isCurrentActiveAyah || isRepairHere ? activeCircleRef : undefined}
+                        className={`font-mono-num inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold transition-all ${
+                          group.isAyahComplete
+                            ? 'border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_12px_rgba(201,162,39,0.45)]'
+                            : isCurrentActiveAyah
+                              ? 'border-2 border-[#FCE38A] bg-[#1C1504] text-[#FCE38A] shadow-[0_0_10px_rgba(252,227,138,0.35)]'
+                              : 'border border-[#C9A227]/55 bg-[#110D03] text-[#C9A227]/80'
+                        }`}
+                      >
+                        {toArabicDigits(group.ayahEntry.ayah.n)}
+                      </span>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* CENTER TOGGLE CONTROL BAR: إيقاف مؤقت  <->  كمل */}
-            <div className="shrink-0 space-y-2 border-t border-[#C9A227]/45 bg-[#080602] px-3.5 py-2.5">
-              <div className="flex items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleTogglePauseResume}
-                  className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 px-4 text-sm font-extrabold transition-all active:scale-95 ${
-                    isPaused
-                      ? 'border-emerald-400 bg-emerald-600 text-white'
-                      : 'border-[#C9A227] bg-[#161104] text-[#FCE38A]'
-                  }`}
-                >
-                  <span>
-                    {isPaused ? '▶️ كمل القراءة' : '⏸️ إيقاف مؤقت'}
-                  </span>
-                </button>
+            {completedAllSurah && (
+              <div className="mt-4 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-center text-xs font-bold text-[#FCE38A]">
+                ما شاء الله! أتممت السورة — اضغط «انهاء الاختبار» لعرض
+                النتيجة الكاملة
               </div>
+            )}
+          </div>
+
+          {/* TARTEEL PULSING VOICE CIRCLE + PAUSE/RESUME CONTROL BAR */}
+          <div className="shrink-0 space-y-2 border-t border-[#C9A227]/45 bg-[#080602] px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              {/* Live Tarteel-Style Pulsing Mic Orb: grows when reciting, shrinks when quiet */}
+              <div className="flex items-center gap-3">
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+                  {listening && !isPaused && isSpeakingNow && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        transform: `scale(${1 + voiceLevel * 0.95})`,
+                        opacity: 0.28 + voiceLevel * 0.35,
+                      }}
+                      className="pointer-events-none absolute inset-0 rounded-full bg-emerald-400 transition-transform duration-75"
+                    />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      transform:
+                        listening && !isPaused
+                          ? `scale(${0.92 + voiceLevel * 0.55})`
+                          : 'scale(0.9)',
+                    }}
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-transform duration-75 ${
+                      !listening || isPaused
+                        ? 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                        : isSpeakingNow
+                          ? 'border-emerald-300 bg-emerald-500/30 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.5)]'
+                          : 'border-[#C9A227] bg-[#161103] text-[#FCE38A] shadow-[0_0_12px_rgba(201,162,39,0.3)]'
+                    }`}
+                  >
+                    <Mic className="h-4 w-4" />
+                  </span>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] font-extrabold text-[#FCE38A]">
+                    {basmalahPhase === 'playing'
+                      ? 'الشيخ يقرأ البسملة...'
+                      : isPaused
+                        ? 'المايك متوقف مؤقتاً'
+                        : isSpeakingNow
+                          ? 'أسمعك الآن — واصل القراءة'
+                          : listening
+                            ? 'المايك مفتوح صامت — اقرأ الآن'
+                            : 'جاري تشغيل المايك...'}
+                  </p>
+                  <p className="text-[10px] text-zinc-400">
+                    {listening && !isPaused
+                      ? 'تظهر كل كلمة بمجرد نطقها مباشرة'
+                      : 'اضغط كمل للاستمرار'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleTogglePauseResume}
+                className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-2xl border-2 px-4 text-sm font-extrabold transition-all active:scale-95 ${
+                  isPaused
+                    ? 'border-emerald-400 bg-emerald-600 text-white'
+                    : 'border-[#C9A227] bg-[#161104] text-[#FCE38A]'
+                }`}
+              >
+                <span>
+                  {isPaused ? '▶️ كمل القراءة' : '⏸️ إيقاف مؤقت'}
+                </span>
+              </button>
+            </div>
 
               {correctionDetail && (
                 <div className="rounded-2xl border-2 border-[#C9A227] bg-[#120E04] px-3 py-2 text-center">

@@ -29,25 +29,13 @@ import {
   generatePersonalizedSheikhReply,
   resolveSheikhHumanVoiceUrl,
 } from '../utils/rafiqiVoice';
+import {
+  startTarteelMic,
+  type TarteelMicController,
+} from '../utils/tarteelMic';
 
 interface RafiqiViewProps {
   preferredReciter: ReciterId;
-}
-
-interface SpeechRecLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult:
-    | ((e: {
-        resultIndex: number;
-        results: ArrayLike<{isFinal: boolean; 0: {transcript: string}}>;
-      }) => void)
-    | null;
-  onerror: ((e: {error: string}) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
 }
 
 function toArabicDigits(num: number | string): string {
@@ -75,7 +63,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
 
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
   const sheikhAudioRef = useRef<HTMLAudioElement | null>(null);
-  const recRef = useRef<SpeechRecLike | null>(null);
+  const micControllerRef = useRef<TarteelMicController | null>(null);
   const playbackTokenRef = useRef<number>(0);
 
   const activeSheikh = useMemo(
@@ -105,11 +93,8 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
   useEffect(() => {
     return () => {
       stopAllRafiqiAudio();
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+      micControllerRef.current?.stop();
+      micControllerRef.current = null;
     };
   }, []);
 
@@ -358,72 +343,37 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     }
   };
 
-  const handleToggleMic = () => {
+  const handleToggleMic = async () => {
     if (listening) {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+      micControllerRef.current?.stop();
+      micControllerRef.current = null;
       setListening(false);
-      return;
-    }
-
-    const SpeechRec =
-      (window as unknown as {SpeechRecognition?: new () => SpeechRecLike})
-        .SpeechRecognition ||
-      (
-        window as unknown as {
-          webkitSpeechRecognition?: new () => SpeechRecLike;
-        }
-      ).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setAudioNote('اكتب كلمتك أو اختر من الـ 30 كلمة الذهبية أدناه');
       return;
     }
 
     stopAllRafiqiAudio();
+    setHeardSpeech('');
+    let capturedSpeech = '';
 
-    const rec = new SpeechRec();
-    rec.lang = 'ar-SA';
-    rec.continuous = false;
-    rec.interimResults = true;
-
-    let lastTranscript = '';
-    rec.onresult = (e) => {
-      let full = '';
-      for (let i = 0; i < e.results.length; i++) {
-        full += (full ? ' ' : '') + (e.results[i][0]?.transcript || '');
-      }
-      lastTranscript = full.trim();
-      setHeardSpeech(lastTranscript);
-    };
-    rec.onerror = (err) => {
-      setListening(false);
-      if (
-        err.error === 'network' ||
-        (typeof navigator !== 'undefined' && !navigator.onLine)
-      ) {
-        setAudioNote(
-          'أنت حاليًا في وضع الأوفلاين — الميكروفون يحتاج إنترنت، لكن يمكنك كتابة كلمتك أو اختيار أي كلمة بالأسفل ليتلو الآية ثم يحدثك الشيخ وفقها.',
-        );
-      }
-    };
-    rec.onend = () => {
-      setListening(false);
-      if (lastTranscript) {
-        void processUserDialogue(lastTranscript);
-      }
-    };
-
-    try {
-      recRef.current = rec;
-      setListening(true);
-      rec.start();
-    } catch {
-      setListening(false);
-    }
+    const controller = await startTarteelMic({
+      onTranscript: (text) => {
+        if (!text.trim()) return;
+        capturedSpeech = `${capturedSpeech ? `${capturedSpeech} ` : ''}${text}`.trim();
+        setHeardSpeech(capturedSpeech);
+        controller.stop();
+        micControllerRef.current = null;
+        setListening(false);
+        void processUserDialogue(capturedSpeech);
+      },
+      onStateChange: (active) => {
+        setListening(active);
+      },
+      onError: (_kind, msg) => {
+        setListening(false);
+        setAudioNote(msg);
+      },
+    });
+    micControllerRef.current = controller;
   };
 
   return (

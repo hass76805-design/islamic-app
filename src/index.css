@@ -138,22 +138,18 @@
 
 @keyframes quranWordSlowReveal {
   0% {
-    opacity: 0;
-    transform: translateY(6px) scale(0.94);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(-1px) scale(1.03);
+    opacity: 0.2;
+    clip-path: inset(-10px 0 -10px 100%);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    clip-path: inset(-10px 0 -10px 0%);
   }
 }
 
 .animate-word-slow {
   display: inline-block;
-  animation: quranWordSlowReveal 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: quranWordSlowReveal 0.56s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 
