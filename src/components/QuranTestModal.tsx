@@ -347,6 +347,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const [latestMistake, setLatestMistake] = useState<MistakeLog | null>(null);
   const [haltedMistake, setHaltedMistake] =
     useState<HaltedMistakeState | null>(null);
+  const [pendingRepairTarget, setPendingRepairTarget] = useState<{
+    ayahIdx: number;
+    wordIdx: number;
+    key: string;
+  } | null>(null);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [finishedScore, setFinishedScore] = useState<number | null>(null);
   const [completedAllSurah, setCompletedAllSurah] = useState(false);
@@ -367,11 +372,21 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
   const recRef = useRef<SpeechRecLike | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const listeningRef = useRef(false);
   const pausedByUserRef = useRef(false);
   const shouldKeepListeningRef = useRef(false);
   const processedPerResultRef = useRef<Record<number, number>>({});
+  const interimFlushTimerRef = useRef<number | null>(null);
+  const echoReleaseTimerRef = useRef<number | null>(null);
+  const revealDelayMapRef = useRef<Record<string, number>>({});
+  const lastWrongCoordRef = useRef<{
+    ayahIdx: number;
+    wordIdx: number;
+    key: string;
+  } | null>(null);
   const wordsBoxScrollRef = useRef<HTMLDivElement | null>(null);
+  const activeCircleRef = useRef<HTMLSpanElement | null>(null);
 
   const stateRef = useRef({
     ayahIdx: 0,
@@ -380,6 +395,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     mistakes: [] as MistakeLog[],
     latestMistake: null as MistakeLog | null,
     haltedMistake: null as HaltedMistakeState | null,
+    pendingRepairTarget: null as {
+      ayahIdx: number;
+      wordIdx: number;
+      key: string;
+    } | null,
     hintsUsed: 0,
     finishedScore: null as number | null,
     isPaused: false,
@@ -392,6 +412,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     mistakes,
     latestMistake,
     haltedMistake,
+    pendingRepairTarget,
     hintsUsed,
     finishedScore,
     isPaused,
@@ -404,81 +425,91 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     [revealedMap],
   );
 
-  // Group revealed words by Ayah so they render in continuous Medinan Mushaf flow (side-by-side + golden circle badge)
-  const revealedAyahGroups = useMemo(() => {
-    const groups: Array<{
-      ayahIdx: number;
-      ayahEntry: (typeof preparedAyahs)[number];
-      words: Array<{
-        key: string;
-        wordIdx: number;
-        raw: string;
-        status: 'correct' | 'hint' | 'wrong';
-      }>;
-      isAyahComplete: boolean;
-    }> = [];
-
-    for (let a = 0; a <= Math.min(ayahIdx, preparedAyahs.length - 1); a++) {
-      const entry = preparedAyahs[a];
-      if (!entry) continue;
+  // Visible ayahs in Mushaf box: pre-start shows numbered circles ① ② ③; active reading keeps revealed words + upcoming circles
+  const visibleMushafAyahs = useMemo(() => {
+    const limit = Math.min(preparedAyahs.length, Math.max(45, ayahIdx + 20));
+    return preparedAyahs.slice(0, limit).map((entry, idx) => {
       const words: Array<{
         key: string;
         wordIdx: number;
         raw: string;
         status: 'correct' | 'hint' | 'wrong';
+        delayMs: number;
       }> = [];
-      let allCorrect = entry.tokens.length > 0;
       for (let w = 0; w < entry.tokens.length; w++) {
-        const key = `${a}-${w}`;
+        const key = `${idx}-${w}`;
         const st = revealedMap[key];
-        if (!st) {
-          allCorrect = false;
-          continue;
-        }
-        if (st === 'wrong') {
-          allCorrect = false;
-        }
+        if (!st) continue;
         words.push({
           key,
           wordIdx: w,
           raw: entry.tokens[w].raw,
           status: st,
+          delayMs: revealDelayMapRef.current[key] ?? 0,
         });
       }
-      if (words.length > 0) {
-        const hasActiveHaltHere = haltedMistake?.ayahIdx === a;
-        const reachedEndOfAyah =
-          words.length === entry.tokens.length && !hasActiveHaltHere;
-        groups.push({
-          ayahIdx: a,
-          ayahEntry: entry,
-          words,
-          isAyahComplete: reachedEndOfAyah || (a < ayahIdx && allCorrect),
-        });
-      }
-    }
-    return groups;
-  }, [ayahIdx, preparedAyahs, revealedMap, haltedMistake]);
+      const isAyahComplete =
+        entry.tokens.length > 0 && words.length === entry.tokens.length;
+      return {
+        ayahIdx: idx,
+        ayahEntry: entry,
+        words,
+        isAyahComplete,
+      };
+    });
+  }, [ayahIdx, preparedAyahs, revealedMap]);
 
-  // Keep newest word visible inside fixed Mushaf box without moving the screen
+  // Keep active ayah / newest word comfortably visible inside Mushaf box
   useEffect(() => {
-    const el = wordsBoxScrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (activeCircleRef.current) {
+      try {
+        activeCircleRef.current.scrollIntoView({
+          block: 'nearest',
+          behavior: 'smooth',
+        });
+      } catch {
+        // ignore scroll errors on older webviews
+      }
+    } else if (wordsBoxScrollRef.current) {
+      wordsBoxScrollRef.current.scrollTop =
+        wordsBoxScrollRef.current.scrollHeight;
     }
-  }, [revealedCount, haltedMistake]);
+  }, [revealedCount, ayahIdx]);
+
+  const clearInterimFlushTimer = useCallback(() => {
+    if (interimFlushTimerRef.current !== null) {
+      window.clearTimeout(interimFlushTimerRef.current);
+      interimFlushTimerRef.current = null;
+    }
+  }, []);
 
   const releaseMic = useCallback(() => {
     shouldKeepListeningRef.current = false;
     listeningRef.current = false;
     ignoreMicAudioRef.current = false;
+    clearInterimFlushTimer();
+    if (echoReleaseTimerRef.current !== null) {
+      window.clearTimeout(echoReleaseTimerRef.current);
+      echoReleaseTimerRef.current = null;
+    }
     setListening(false);
     try {
       recRef.current?.stop();
     } catch {
       // ignore
     }
-  }, []);
+    recRef.current = null;
+    if (micStreamRef.current) {
+      for (const track of micStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      }
+      micStreamRef.current = null;
+    }
+  }, [clearInterimFlushTimer]);
 
   useEffect(() => {
     if (!tasmeeStarted || isPaused || finishedScore !== null) return;
@@ -491,6 +522,9 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useEffect(() => {
     pausedByUserRef.current = false;
     releaseMic();
+    revealDelayMapRef.current = {};
+    lastWrongCoordRef.current = null;
+    setPendingRepairTarget(null);
     setTasmeeStarted(false);
     setIsPaused(false);
     setAyahIdx(0);
@@ -563,7 +597,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     [currentPage, onSaveResult, preparedAyahs, releaseMic],
   );
 
-  // Word-by-word continuous matcher: marks mistakes red & keeps continuing seamlessly without stopping
+  // Word-by-word slow-motion matcher with single-word repair & continuous uninterrupted tracking
   const processWords = useCallback(
     (spokenTokens: string[]) => {
       const snap = stateRef.current;
@@ -579,9 +613,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       let aIdx = snap.ayahIdx;
       let wIdx = snap.wordIdx;
       const nextMap = {...snap.revealedMap};
-      const nextMistakes = [...snap.mistakes];
+      let nextMistakes = [...snap.mistakes];
       let lastErr: MistakeLog | null = snap.latestMistake;
+      let activeRepair = snap.pendingRepairTarget;
       let finishedAll = false;
+      let revealBatchIdx = 0;
 
       const advanceCursor = () => {
         wIdx++;
@@ -594,6 +630,17 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         }
       };
 
+      const checkWordMatch = (
+        spokenStr: string,
+        targetTok: (typeof preparedAyahs)[number]['tokens'][number],
+      ) =>
+        compareArabicWords(
+          spokenStr,
+          targetTok.norm,
+          targetTok.hamzaNorm,
+          targetTok.altVariants,
+        );
+
       for (let tIdx = 0; tIdx < spokenTokens.length; tIdx++) {
         const spoken = spokenTokens[tIdx];
         while (
@@ -603,6 +650,44 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           aIdx++;
           wIdx = 0;
         }
+
+        // 1) Check explicit tapped repair word (or immediate self-correction of last wrong word)
+        const repairCoord = activeRepair || lastWrongCoordRef.current;
+        if (repairCoord && nextMap[repairCoord.key] === 'wrong') {
+          const repairAyah = preparedAyahs[repairCoord.ayahIdx];
+          const repairTok = repairAyah?.tokens[repairCoord.wordIdx];
+          if (repairAyah && repairTok) {
+            const repairCheck = checkWordMatch(spoken, repairTok);
+            const curTarget = preparedAyahs[aIdx]?.tokens[wIdx];
+            const matchesCurrentCursor = curTarget
+              ? checkWordMatch(spoken, curTarget).isMatch
+              : false;
+
+            if (
+              repairCheck.isMatch &&
+              (Boolean(activeRepair) || !matchesCurrentCursor)
+            ) {
+              nextMap[repairCoord.key] = 'correct';
+              revealDelayMapRef.current[repairCoord.key] = Math.min(
+                revealBatchIdx * 150,
+                600,
+              );
+              revealBatchIdx++;
+              nextMistakes = nextMistakes.filter(
+                (m) =>
+                  !(
+                    m.ayahNumber === repairAyah.ayah.n &&
+                    m.expectedWord === repairTok.raw
+                  ),
+              );
+              activeRepair = null;
+              lastWrongCoordRef.current = null;
+              lastErr = null;
+              continue;
+            }
+          }
+        }
+
         if (aIdx >= preparedAyahs.length) {
           finishedAll = true;
           break;
@@ -610,20 +695,34 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
 
         const targetAyah = preparedAyahs[aIdx];
         const expected = targetAyah.tokens[wIdx];
-        const check = compareArabicWords(
-          spoken,
-          expected.norm,
-          expected.hamzaNorm,
-          expected.altVariants,
-        );
+        let check = checkWordMatch(spoken, expected);
+        let consumedExtraToken = false;
+
+        // Handle Uthmani joined tokens like يَٰٓأَيُّهَا when SpeechRecognition emits "يا أيها" as 2 words
+        if (!check.isMatch && tIdx + 1 < spokenTokens.length) {
+          const joinedCheck = checkWordMatch(
+            `${spoken}${spokenTokens[tIdx + 1]}`,
+            expected,
+          );
+          if (joinedCheck.isMatch) {
+            check = joinedCheck;
+            consumedExtraToken = true;
+          }
+        }
+
         const key = `${aIdx}-${wIdx}`;
 
         if (check.isMatch) {
           nextMap[key] = 'correct';
+          revealDelayMapRef.current[key] = Math.min(revealBatchIdx * 150, 600);
+          revealBatchIdx++;
+          activeRepair = null;
+          lastWrongCoordRef.current = null;
           lastErr = null;
+          if (consumedExtraToken) tIdx++;
           advanceCursor();
         } else {
-          // Check up to 2 words ahead so if the reader skipped a word, we mark skipped word red and stay in sync
+          // Look ahead up to 2 words in case user skipped a word
           let lookaheadMatched = false;
           let probeA = aIdx;
           let probeW = wIdx;
@@ -645,19 +744,19 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             skippedCoords.push({a: prevA, w: prevW});
 
             const aheadToken = preparedAyahs[probeA].tokens[probeW];
-            const aheadCheck = compareArabicWords(
-              spoken,
-              aheadToken.norm,
-              aheadToken.hamzaNorm,
-              aheadToken.altVariants,
-            );
-            if (aheadCheck.isMatch) {
+            const aheadCheck = checkWordMatch(spoken, aheadToken);
+            if (aheadCheck.isMatch && aheadToken.norm.length >= 2) {
               for (const sc of skippedCoords) {
                 const sAyah = preparedAyahs[sc.a];
                 const sTok = sAyah?.tokens[sc.w];
                 const sKey = `${sc.a}-${sc.w}`;
                 if (sAyah && sTok && !nextMap[sKey]) {
                   nextMap[sKey] = 'wrong';
+                  revealDelayMapRef.current[sKey] = Math.min(
+                    revealBatchIdx * 150,
+                    600,
+                  );
+                  revealBatchIdx++;
                   nextMistakes.push({
                     ayahNumber: sAyah.ayah.n,
                     expectedWord: sTok.raw,
@@ -666,10 +765,18 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                   });
                 }
               }
-              nextMap[`${probeA}-${probeW}`] = 'correct';
+              const matchedKey = `${probeA}-${probeW}`;
+              nextMap[matchedKey] = 'correct';
+              revealDelayMapRef.current[matchedKey] = Math.min(
+                revealBatchIdx * 150,
+                600,
+              );
+              revealBatchIdx++;
               aIdx = probeA;
               wIdx = probeW;
               advanceCursor();
+              activeRepair = null;
+              lastWrongCoordRef.current = null;
               lastErr = null;
               lookaheadMatched = true;
               break;
@@ -677,8 +784,13 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           }
 
           if (!lookaheadMatched) {
-            // Mark word red and KEEP GOING so the reader continues uninterrupted
+            // Mark ONLY this single word red and keep moving uninterrupted
             nextMap[key] = 'wrong';
+            revealDelayMapRef.current[key] = Math.min(
+              revealBatchIdx * 150,
+              600,
+            );
+            revealBatchIdx++;
             const errItem: MistakeLog = {
               ayahNumber: targetAyah.ayah.n,
               expectedWord: expected.raw,
@@ -687,6 +799,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             };
             nextMistakes.push(errItem);
             lastErr = errItem;
+            lastWrongCoordRef.current = {ayahIdx: aIdx, wordIdx: wIdx, key};
+            activeRepair = null;
             advanceCursor();
           }
         }
@@ -700,6 +814,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       setMistakes(nextMistakes);
       setLatestMistake(lastErr);
       setHaltedMistake(null);
+      setPendingRepairTarget(activeRepair);
       if (!lastErr) {
         setCorrectionDetail(null);
       }
@@ -711,6 +826,37 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     },
     [preparedAyahs],
   );
+
+  const processWordsRef = useRef(processWords);
+  processWordsRef.current = processWords;
+  const preparedAyahsRef = useRef(preparedAyahs);
+  preparedAyahsRef.current = preparedAyahs;
+
+  const ensureWarmMicStream = useCallback(async () => {
+    if (
+      micStreamRef.current ||
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (!shouldKeepListeningRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      micStreamRef.current = stream;
+    } catch {
+      // SpeechRecognition will still prompt/run on browsers that handle permission directly
+    }
+  }, []);
 
   const startContinuousRecognition = useCallback(() => {
     setMicError(null);
@@ -736,147 +882,200 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       return;
     }
 
-    const rec = new SpeechRec();
-    rec.lang = 'ar-SA';
-    rec.continuous = true;
-    rec.interimResults = true;
+    void ensureWarmMicStream();
 
-    rec.onaudiostart = () => {
-      setMicPermissionState('granted');
-    };
+    const spawnAndStart = () => {
+      if (
+        !shouldKeepListeningRef.current ||
+        pausedByUserRef.current ||
+        stateRef.current.finishedScore !== null
+      ) {
+        return;
+      }
 
-    rec.onresult = (e) => {
-      setMicPermissionState('granted');
-      let fullTranscript = '';
-      for (let i = 0; i < e.results.length; i++) {
-        const segment = e.results[i];
-        const segText = segment[0]?.transcript || '';
-        if (segText) {
-          fullTranscript += (fullTranscript ? ' ' : '') + segText;
-        }
-        if (i < e.resultIndex) continue;
+      const rec = new SpeechRec();
+      rec.lang = 'ar-SA';
+      rec.continuous = true;
+      rec.interimResults = true;
 
-        const tokens = segText.trim().split(/\s+/).filter(Boolean);
-        const already = processedPerResultRef.current[i] || 0;
+      rec.onaudiostart = () => {
+        setMicPermissionState('granted');
+      };
 
-        if (ignoreMicAudioRef.current || pausedByUserRef.current) {
-          processedPerResultRef.current[i] = tokens.length;
-          continue;
-        }
+      rec.onresult = (e) => {
+        setMicPermissionState('granted');
+        clearInterimFlushTimer();
 
-        if (segment.isFinal) {
-          if (tokens.length > already) {
-            processWords(tokens.slice(already));
+        let fullTranscript = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const segment = e.results[i];
+          const segText = segment[0]?.transcript || '';
+          if (segText) {
+            fullTranscript += (fullTranscript ? ' ' : '') + segText;
+          }
+          if (i < e.resultIndex) continue;
+
+          const tokens = segText.trim().split(/\s+/).filter(Boolean);
+          const already = processedPerResultRef.current[i] || 0;
+
+          if (ignoreMicAudioRef.current || pausedByUserRef.current) {
             processedPerResultRef.current[i] = tokens.length;
+            continue;
           }
-        } else if (tokens.length > already) {
-          if (tokens.length - 1 > already) {
-            processWords(tokens.slice(already, tokens.length - 1));
-            processedPerResultRef.current[i] = tokens.length - 1;
-          }
-          const snap = stateRef.current;
-          const currentAlready = processedPerResultRef.current[i] || 0;
-          if (
-            tokens.length > currentAlready &&
-            snap.finishedScore === null &&
-            !snap.isPaused
-          ) {
-            const targetAyah = preparedAyahs[snap.ayahIdx];
-            const expected = targetAyah?.tokens[snap.wordIdx];
-            const trailingToken = tokens[tokens.length - 1];
-            if (expected && trailingToken) {
-              const check = compareArabicWords(
-                trailingToken,
-                expected.norm,
-                expected.hamzaNorm,
-                expected.altVariants,
-              );
-              if (check.isMatch) {
-                processWords([trailingToken]);
+
+          if (segment.isFinal) {
+            if (tokens.length > already) {
+              processWordsRef.current(tokens.slice(already));
+              processedPerResultRef.current[i] = tokens.length;
+            }
+          } else if (tokens.length > already) {
+            // Immediately evaluate every stable non-trailing word so words appear live without waiting
+            if (tokens.length - 1 > already) {
+              processWordsRef.current(tokens.slice(already, tokens.length - 1));
+              processedPerResultRef.current[i] = tokens.length - 1;
+            }
+
+            const snap = stateRef.current;
+            const currentAlready = processedPerResultRef.current[i] || 0;
+            if (
+              tokens.length > currentAlready &&
+              snap.finishedScore === null &&
+              !snap.isPaused
+            ) {
+              const trailingToken = tokens[tokens.length - 1];
+              const list = preparedAyahsRef.current;
+              const targetAyah = list[snap.ayahIdx];
+              const expected = targetAyah?.tokens[snap.wordIdx];
+
+              const repairCoord =
+                snap.pendingRepairTarget || lastWrongCoordRef.current;
+              const repairTok = repairCoord
+                ? list[repairCoord.ayahIdx]?.tokens[repairCoord.wordIdx]
+                : undefined;
+
+              const matchesExpected = expected
+                ? compareArabicWords(
+                    trailingToken,
+                    expected.norm,
+                    expected.hamzaNorm,
+                    expected.altVariants,
+                  ).isMatch
+                : false;
+
+              const matchesRepair = repairTok
+                ? compareArabicWords(
+                    trailingToken,
+                    repairTok.norm,
+                    repairTok.hamzaNorm,
+                    repairTok.altVariants,
+                  ).isMatch
+                : false;
+
+              if (matchesExpected || matchesRepair) {
+                processWordsRef.current([trailingToken]);
                 processedPerResultRef.current[i] = tokens.length;
+              } else {
+                // Short 450ms settle window: if user pauses or finishes saying a wrong word, reveal it red right away
+                const resultIdx = i;
+                const tokenCount = tokens.length;
+                interimFlushTimerRef.current = window.setTimeout(() => {
+                  interimFlushTimerRef.current = null;
+                  if (
+                    ignoreMicAudioRef.current ||
+                    pausedByUserRef.current ||
+                    stateRef.current.finishedScore !== null ||
+                    stateRef.current.isPaused
+                  ) {
+                    return;
+                  }
+                  if ((processedPerResultRef.current[resultIdx] || 0) < tokenCount) {
+                    processedPerResultRef.current[resultIdx] = tokenCount;
+                    processWordsRef.current([trailingToken]);
+                  }
+                }, 450);
               }
             }
           }
         }
-      }
-      setLiveTranscript(fullTranscript.trim());
-    };
+        setLiveTranscript(fullTranscript.trim());
+      };
 
-    rec.onerror = (err) => {
-      if (err.error === 'no-speech' || err.error === 'aborted') {
-        return;
-      }
-      if (
-        err.error === 'network' ||
-        (typeof navigator !== 'undefined' && !navigator.onLine)
-      ) {
-        shouldKeepListeningRef.current = false;
-        setShowTypingBar(true);
-        setMicError(
-          'يرجى الاتصال بالإنترنت للتعرف التلقائي على الصوت، أو اكتب الآية أدناه للتصحيح.',
-        );
-        listeningRef.current = false;
-        setListening(false);
-      } else if (
-        err.error === 'not-allowed' ||
-        err.error === 'service-not-allowed'
-      ) {
-        shouldKeepListeningRef.current = false;
-        setMicPermissionState('denied');
-        setShowTypingBar(true);
-        setMicError('يرجى السماح بالميكروفون أو الكتابة أدناه للتصحيح.');
-        listeningRef.current = false;
-        setListening(false);
-      } else if (err.error === 'audio-capture') {
-        setMicError('تأكد من اتصال الميكروفون ثم اضغط مرة أخرى.');
-      }
-    };
-
-    // Keep continuous mic open even after pauses unless user clicked Stop
-    rec.onend = () => {
-      listeningRef.current = false;
-      setListening(false);
-      if (
-        shouldKeepListeningRef.current &&
-        !pausedByUserRef.current &&
-        stateRef.current.finishedScore === null
-      ) {
-        window.setTimeout(() => {
-          if (
-            shouldKeepListeningRef.current &&
-            !pausedByUserRef.current &&
-            stateRef.current.finishedScore === null &&
-            !listeningRef.current
-          ) {
-            try {
-              processedPerResultRef.current = {};
-              listeningRef.current = true;
-              setListening(true);
-              rec.start();
-            } catch {
-              listeningRef.current = false;
-              setListening(false);
-            }
+      rec.onerror = (err) => {
+        if (err.error === 'no-speech' || err.error === 'aborted') {
+          return;
+        }
+        if (
+          err.error === 'not-allowed' ||
+          err.error === 'service-not-allowed'
+        ) {
+          shouldKeepListeningRef.current = false;
+          setMicPermissionState('denied');
+          setShowTypingBar(true);
+          setMicError('يرجى السماح بالميكروفون أو الكتابة أدناه للتصحيح.');
+          listeningRef.current = false;
+          setListening(false);
+        } else if (err.error === 'network') {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            shouldKeepListeningRef.current = false;
+            setShowTypingBar(true);
+            setMicError(
+              'يرجى الاتصال بالإنترنت للتعرف التلقائي على الصوت، أو اكتب الآية أدناه.',
+            );
+            listeningRef.current = false;
+            setListening(false);
           }
-        }, 120);
+        }
+      };
+
+      // Always keep continuous mic open silently with fresh instance rollover — NEVER stops until user ends test
+      rec.onend = () => {
+        listeningRef.current = false;
+        if (
+          shouldKeepListeningRef.current &&
+          !pausedByUserRef.current &&
+          stateRef.current.finishedScore === null
+        ) {
+          window.setTimeout(() => {
+            if (
+              shouldKeepListeningRef.current &&
+              !pausedByUserRef.current &&
+              stateRef.current.finishedScore === null &&
+              !listeningRef.current
+            ) {
+              spawnAndStart();
+            }
+          }, 70);
+        } else {
+          setListening(false);
+        }
+      };
+
+      try {
+        processedPerResultRef.current = {};
+        recRef.current = rec;
+        listeningRef.current = true;
+        setListening(true);
+        setMicPermissionState('granted');
+        rec.start();
+      } catch {
+        listeningRef.current = false;
+        if (
+          shouldKeepListeningRef.current &&
+          !pausedByUserRef.current &&
+          stateRef.current.finishedScore === null
+        ) {
+          window.setTimeout(spawnAndStart, 250);
+        } else {
+          setListening(false);
+          setShowTypingBar(true);
+        }
       }
     };
 
-    try {
-      processedPerResultRef.current = {};
-      recRef.current = rec;
-      listeningRef.current = true;
-      setListening(true);
-      setMicPermissionState('granted');
-      rec.start();
-    } catch {
-      listeningRef.current = false;
-      setListening(false);
-      setShowTypingBar(true);
-    }
-  }, [preparedAyahs, processWords]);
+    spawnAndStart();
+  }, [clearInterimFlushTimer, ensureWarmMicStream]);
 
-  // Silent start: open continuous mic immediately
+  // Silent start: zero beep/sound, open continuous mic immediately
   const handleStartSilently = useCallback(() => {
     setMicError(null);
     setAudioErr(null);
@@ -999,21 +1198,41 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     });
   };
 
-  // Pronounces ONLY the specific wrong word in the Sheikh's real voice
+  // Pronounces ONLY the specific wrong word in the chosen Sheikh's real voice & marks it ready for user repair
   const playSingleCorrectWord = (
     ayahEntry: AyahEntry & {tokens: Array<{raw: string}>},
     targetWordIdx: number,
     expectedWord: string,
     hint?: string | null,
     spokenWord?: string,
+    ayahIdxOverride?: number,
   ) => {
     setAudioErr(null);
     audioRef.current?.pause();
+    if (echoReleaseTimerRef.current !== null) {
+      window.clearTimeout(echoReleaseTimerRef.current);
+      echoReleaseTimerRef.current = null;
+    }
     ignoreMicAudioRef.current = true;
+
+    const resolvedAyahIdx =
+      typeof ayahIdxOverride === 'number'
+        ? ayahIdxOverride
+        : preparedAyahs.findIndex((a) => a.ayah.n === ayahEntry.ayah.n);
+    if (resolvedAyahIdx >= 0) {
+      const repairCoord = {
+        ayahIdx: resolvedAyahIdx,
+        wordIdx: targetWordIdx,
+        key: `${resolvedAyahIdx}-${targetWordIdx}`,
+      };
+      setPendingRepairTarget(repairCoord);
+      lastWrongCoordRef.current = repairCoord;
+    }
+
     const activeObj = getReciterById(correctionSheikh);
     setIsPlayingCorrection(true);
     setCorrectingNotice(
-      `الشيخ ${activeObj.shortNameAr} ينطق الكلمة الصح: «${expectedWord}»`,
+      `الشيخ ${activeObj.shortNameAr} ينطق: «${expectedWord}» — كررها بعده لإصلاحها`,
     );
     setCorrectionDetail({
       ayahNumber: ayahEntry.ayah.n,
@@ -1021,14 +1240,17 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       spokenWord,
       hint:
         hint ||
-        'استمع لنطق الكلمة فقط بصوت الشيخ ثم كررها أو اضغط «تكملة».',
+        'استمع لنطق الكلمة فقط بصوت الشيخ ثم اقرأها بصوتك فتتحول للأخضر وتكمل القراءة.',
       sheikhNameAr: activeObj.shortNameAr,
     });
 
     const releaseWordMute = () => {
-      ignoreMicAudioRef.current = false;
       setIsPlayingCorrection(false);
       setCorrectingNotice(null);
+      echoReleaseTimerRef.current = window.setTimeout(() => {
+        echoReleaseTimerRef.current = null;
+        ignoreMicAudioRef.current = false;
+      }, 280);
     };
 
     void playSheikhSingleWord({
@@ -1055,14 +1277,15 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       latestMistake ||
       (mistakes.length > 0 ? mistakes[mistakes.length - 1] : null);
     if (targetMistake) {
+      const targetIdx = preparedAyahs.findIndex(
+        (a) =>
+          a.ayah.n ===
+          ('ayahEntry' in targetMistake
+            ? targetMistake.ayahEntry.ayah.n
+            : targetMistake.ayahNumber),
+      );
       const targetEntry =
-        preparedAyahs.find(
-          (a) =>
-            a.ayah.n ===
-            ('ayahEntry' in targetMistake
-              ? targetMistake.ayahEntry.ayah.n
-              : targetMistake.ayahNumber),
-        ) ||
+        (targetIdx >= 0 ? preparedAyahs[targetIdx] : null) ||
         currentAyah ||
         preparedAyahs[0];
       if (targetEntry) {
@@ -1073,14 +1296,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             targetMistake.expectedWord,
             targetMistake.hint,
             targetMistake.spokenWord,
+            targetIdx >= 0 ? targetIdx : undefined,
           );
-        } else {
-          playCorrectionAyah(
-            correctionSheikh,
+        } else if (lastWrongCoordRef.current) {
+          playSingleCorrectWord(
             targetEntry,
+            lastWrongCoordRef.current.wordIdx,
             targetMistake.expectedWord,
             targetMistake.hint,
             targetMistake.spokenWord,
+            lastWrongCoordRef.current.ayahIdx,
+          );
+        } else {
+          playSingleCorrectWord(
+            targetEntry,
+            Math.max(0, wordIdx - 1),
+            targetMistake.expectedWord,
+            targetMistake.hint,
+            targetMistake.spokenWord,
+            targetIdx >= 0 ? targetIdx : undefined,
           );
         }
         return;
@@ -1091,12 +1325,14 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     if (!fallbackEntry) return;
     const expectedToken =
       fallbackEntry.tokens[wordIdx] || fallbackEntry.tokens[0];
-    playCorrectionAyah(
-      correctionSheikh,
-      fallbackEntry,
-      expectedToken?.raw,
-      'ردد مع الشيخ بتأنٍّ مع مراعاة أحكام التجويد والهمزات والمدود.',
-    );
+    if (expectedToken) {
+      playSingleCorrectWord(
+        fallbackEntry,
+        fallbackEntry.tokens[wordIdx] ? wordIdx : 0,
+        expectedToken.raw,
+        'استمع لنطق الكلمة بصوت الشيخ المختار ثم واصل القراءة.',
+      );
+    }
   };
 
   const resetTest = () => {
@@ -1104,6 +1340,9 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     releaseMic();
     stopSheikhWordPlayback();
     audioRef.current?.pause();
+    revealDelayMapRef.current = {};
+    lastWrongCoordRef.current = null;
+    setPendingRepairTarget(null);
     setIsPlayingCorrection(false);
     setCorrectingNotice(null);
     setCorrectionDetail(null);
@@ -1142,7 +1381,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const activeSheikhObj = getReciterById(correctionSheikh);
   const coreFourSheikhs = useMemo(
     () =>
-      (['husary', 'minshawi', 'abdulbasit', 'muaiqly'] as ReciterId[]).map((id) =>
+      (['alafasy', 'husary', 'minshawi', 'abdulbasit', 'muaiqly'] as ReciterId[]).map((id) =>
         getReciterById(id),
       ),
     [],
@@ -1440,61 +1679,70 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             );
           })()
         ) : !tasmeeStarted ? (
-          /* PRE-START: BIG CENTER GOLD "ابدأ القراءة" BUTTON */
-          <div className="flex flex-1 flex-col items-center justify-between p-5 text-center">
-            <div className="w-full space-y-1.5 border-b border-[#C9A227]/30 pb-3">
-              <p className="font-quran text-2xl font-bold text-[#FCE38A]">
+          /* PRE-START: EMPTY MUSHAF BOX SHOWING ONLY GOLDEN AYAH NUMBER CIRCLES ① ② ③ + START BUTTON */
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#C9A227]/35 bg-[#0A0802] px-3.5 py-2.5">
+              <span className="font-quran text-lg font-bold text-[#FCE38A]">
                 {currentSurahObj?.name || 'سورة الفاتحة'}
-              </p>
-              <p className="text-xs font-semibold text-zinc-300">
-                اقرأ من الآية {toArabicDigits(startAyahNum)} باستمرار حتى تضغط
-                «انهاء الاختبار»
-              </p>
-              {!isOnline && (
-                <p className="mt-2 rounded-xl border border-[#C9A227]/55 bg-[#120E04] px-3 py-1.5 text-[11px] font-bold text-[#FCE38A]">
-                  ملاحظة أوفلاين: الميكروفون الصوتي يحتاج إنترنت — يمكنك بدء الاختبار واستخدام الكتابة والمراجعة اليدوية أو سماع التلاوات المحفوظة.
-                </p>
-              )}
+              </span>
+              <span className="text-[11px] font-bold text-[#C9A227]">
+                {toArabicDigits(preparedAyahs.length)} آية جاهزة للتسميع
+              </span>
             </div>
 
-            {/* HUGE CENTER GOLD "ابدأ القراءة" BUTTON */}
-            <div className="flex flex-1 flex-col items-center justify-center gap-4">
+            <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y p-4">
+              {!isOnline && (
+                <p className="mb-3 rounded-xl border border-[#C9A227]/55 bg-[#120E04] px-3 py-1.5 text-center text-[11px] font-bold text-[#FCE38A]">
+                  ملاحظة أوفلاين: الميكروفون الصوتي يحتاج إنترنت — يمكنك استخدام الكتابة أدناه للتصحيح.
+                </p>
+              )}
+
+              {/* Empty Mushaf slots with ONLY golden ayah number circles ① ② ③ ... */}
+              <div
+                dir="rtl"
+                className="flex flex-wrap items-center justify-start gap-x-3 gap-y-4 rounded-2xl border border-[#C9A227]/40 bg-[#080602] p-4"
+              >
+                {visibleMushafAyahs.map((group) => (
+                  <span
+                    key={`pre-circle-${group.ayahEntry.ayah.id}`}
+                    className="inline-flex items-center gap-2"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="inline-block h-4 w-12 rounded border-b border-dashed border-[#C9A227]/30"
+                    />
+                    <span
+                      aria-label={`الآية ${group.ayahEntry.ayah.n}`}
+                      className="font-mono-num inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#161103] text-xs font-extrabold text-[#FCE38A] shadow-[0_0_10px_rgba(201,162,39,0.22)]"
+                    >
+                      {toArabicDigits(group.ayahEntry.ayah.n)}
+                    </span>
+                  </span>
+                ))}
+                {preparedAyahs.length > visibleMushafAyahs.length && (
+                  <span className="text-xs font-bold text-[#C9A227]/75">
+                    ... ({toArabicDigits(preparedAyahs.length - visibleMushafAyahs.length)} آية أخرى)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 space-y-2 border-t border-[#C9A227]/45 bg-[#080602] px-4 py-3 text-center">
               <button
                 type="button"
                 onClick={handleStartSilently}
-                className="flex h-44 w-44 flex-col items-center justify-center gap-2 rounded-full border-4 border-[#FCE38A] bg-gradient-to-b from-[#FCE38A] via-[#C9A227] to-[#9A7415] text-black shadow-[0_0_45px_rgba(201,162,39,0.5)] active:scale-95"
+                className="flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-[#FCE38A] bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-5 text-base font-extrabold text-black shadow-[0_0_28px_rgba(201,162,39,0.45)] active:scale-[0.98]"
               >
-                <Mic className="h-12 w-12 stroke-[2.4]" />
-                <span className="text-2xl font-extrabold leading-none">
-                  ابدأ القراءة
-                </span>
-                <span className="text-[11px] font-bold text-black/85">
-                  الميكروفون يستمر معك بدون انقطاع
-                </span>
+                <Mic className="h-5 w-5 stroke-[2.5]" />
+                <span>ابدأ القراءة</span>
               </button>
-              <p className="max-w-[270px] text-xs font-semibold leading-relaxed text-zinc-300">
-                تظهر الآيات كلمة بكلمة مع صوتك، وإن أخطأت تتلون الكلمة بالأحمر
-                ويستمر الاختبار دون توقف
+              <p className="text-[11px] font-semibold text-zinc-400">
+                يفتح الميكروفون بصمت دون انقطاع وتظهر الكلمات كلمة بكلمة أثناء قراءتك
               </p>
-            </div>
-
-            <div className="flex w-full items-center justify-between border-t border-[#C9A227]/30 pt-3">
-              <button
-                type="button"
-                onClick={() => setSheikhModalOpen(true)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C9A227]/60 bg-black px-3 py-1.5 text-xs font-bold text-[#FCE38A]"
-              >
-                <UserCheck className="h-4 w-4 text-[#C9A227]" />
-                <span>الشيخ: {activeSheikhObj.shortNameAr}</span>
-              </button>
-
-              <span className="text-[11px] font-bold text-[#C9A227]">
-                دقة الهمزة والتجويد
-              </span>
             </div>
           </div>
         ) : (
-          /* ACTIVE CONTINUOUS RECITATION: MEDINAN MUSHAF CONTINUOUS FLOW + CENTER STOP/LISTEN/RESUME */
+          /* ACTIVE CONTINUOUS RECITATION: SLOW-MOTION WORD-BY-WORD IN GREEN/RED + INLINE 🔊 + GOLDEN CIRCLES ① ② ③ */
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Top Status Strip inside Box */}
             <div className="flex shrink-0 items-center justify-between border-b border-[#C9A227]/35 bg-[#0A0802] px-3.5 py-2 text-xs">
@@ -1502,12 +1750,16 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                 {isPaused ? (
                   <span className="flex items-center gap-1.5 text-[#FCE38A]">
                     <Pause className="h-4 w-4 text-[#C9A227]" />
-                    <span>إيقاف مؤقت — اسمع الآية صح أو اضغط كمل</span>
+                    <span>إيقاف مؤقت — اضغط كمل لمتابعة القراءة</span>
                   </span>
                 ) : listening ? (
                   <span className="flex items-center gap-1.5 text-emerald-400">
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                    </span>
                     <Mic className="h-4 w-4" />
-                    <span>أسمعك باستمرار — اقرأ متواصلاً</span>
+                    <span>المايك مفتوح باستمرار — اقرأ الآن</span>
                   </span>
                 ) : (
                   <button
@@ -1527,47 +1779,45 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               </span>
             </div>
 
-            {/* Medinan Mushaf Continuous Inline Stream */}
+            {/* Mushaf Continuous Inline Stream with Golden Circles ① ② ③ */}
             <div
               ref={wordsBoxScrollRef}
               className="min-h-0 flex-1 overflow-y-auto touch-pan-y p-3.5"
             >
-              {revealedAyahGroups.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center text-center">
-                  <p className="font-quran text-2xl font-bold text-[#FCE38A]">
-                    ابدأ القراءة الآن بصوت واضح
-                  </p>
-                  <p className="mt-2 max-w-[270px] text-xs leading-relaxed text-zinc-400">
-                    تظهر الآيات كلمة بكلمة مع صوتك؛ وإذا وقفت أو أخطأت يستمر
-                    الميكروفون مفتوحاً ويعلم الخطأ بالأحمر
-                  </p>
+              <div className="rounded-2xl border border-[#C9A227]/45 bg-[#080602] p-4 shadow-inner">
+                {/* Mushaf Surah Banner */}
+                <div className="mb-3 border-b border-[#C9A227]/30 pb-2 text-center">
+                  <span className="font-quran text-lg font-bold text-[#FCE38A]">
+                    {currentSurahObj?.name}
+                  </span>
                 </div>
-              ) : (
-                <div className="rounded-2xl border border-[#C9A227]/45 bg-[#080602] p-4 shadow-inner">
-                  {/* Mushaf Surah Banner */}
-                  <div className="mb-3 border-b border-[#C9A227]/30 pb-2 text-center">
-                    <span className="font-quran text-lg font-bold text-[#FCE38A]">
-                      {currentSurahObj?.name}
-                    </span>
-                  </div>
 
-                  {/* Continuous Justified Quranic Paragraph */}
-                  <p
-                    dir="rtl"
-                    className="font-quran text-justify text-[25px] leading-[2.45] tracking-normal text-white sm:text-[27px]"
-                  >
-                    {revealedAyahGroups.map((group) => (
-                      <span key={`ayah-grp-${group.ayahEntry.ayah.id}`}>
+                {/* Live Word-by-Word Slow Motion Flow + Remaining Golden Circles */}
+                <div
+                  dir="rtl"
+                  className="font-quran flex flex-wrap items-center gap-x-2 gap-y-3 text-[25px] leading-[2.1] text-white sm:text-[27px]"
+                >
+                  {visibleMushafAyahs.map((group) => {
+                    const isCurrentActiveAyah = group.ayahIdx === ayahIdx;
+                    const isRepairHere =
+                      pendingRepairTarget?.ayahIdx === group.ayahIdx;
+                    return (
+                      <React.Fragment key={`live-ayah-${group.ayahEntry.ayah.id}`}>
                         {group.words.map((w) => {
                           if (w.status === 'wrong') {
+                            const isSelectedRepair =
+                              pendingRepairTarget?.key === w.key;
                             return (
                               <span
                                 key={w.key}
-                                className="mx-0.5 inline-flex flex-wrap items-center gap-1 align-baseline"
+                                style={{animationDelay: `${w.delayMs}ms`}}
+                                className={`animate-word-slow inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-bold transition-all ${
+                                  isSelectedRepair
+                                    ? 'bg-rose-600/45 text-rose-300 ring-2 ring-[#FCE38A]'
+                                    : 'bg-rose-600/30 text-rose-400 ring-1 ring-rose-500/80'
+                                }`}
                               >
-                                <span className="inline-flex items-center gap-1 rounded-lg bg-rose-600/30 px-1.5 py-0.5 font-bold text-rose-400 ring-1 ring-rose-500/70">
-                                  <span>{w.raw}</span>
-                                </span>
+                                <span>{w.raw}</span>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1575,11 +1825,14 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                                       group.ayahEntry,
                                       w.wordIdx,
                                       w.raw,
+                                      undefined,
+                                      undefined,
+                                      group.ayahIdx,
                                     )
                                   }
-                                  title="نطق الكلمة الصح فقط بصوت الشيخ"
-                                  aria-label={`نطق كلمة ${w.raw} بصوت الشيخ`}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#FCE38A] bg-[#141004] text-[#FCE38A] shadow"
+                                  title={`نطق كلمة ${w.raw} فقط بصوت الشيخ ${activeSheikhObj.shortNameAr}`}
+                                  aria-label={`سماع نطق كلمة ${w.raw} بصوت الشيخ`}
+                                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#FCE38A] bg-[#161103] text-[#FCE38A] shadow active:scale-90"
                                 >
                                   <Volume2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1587,23 +1840,44 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                             );
                           }
                           return (
-                            <span key={w.key} className="text-emerald-300">
-                              {w.raw}{' '}
+                            <span
+                              key={w.key}
+                              style={{animationDelay: `${w.delayMs}ms`}}
+                              className="animate-word-slow font-bold text-emerald-400"
+                            >
+                              {w.raw}
                             </span>
                           );
                         })}
-                        {group.isAyahComplete && (
+
+                        {group.words.length === 0 && (
                           <span
-                            className="font-mono-num mx-1 inline-flex h-[1.45em] min-w-[1.45em] items-center justify-center rounded-full border border-[#C9A227] bg-[#161103] px-1 align-middle text-[0.55em] font-bold leading-none text-[#FCE38A]"
-                          >
-                            {toArabicDigits(group.ayahEntry.ayah.n)}
-                          </span>
-                        )}{' '}
-                      </span>
-                    ))}
-                  </p>
+                            aria-hidden="true"
+                            className={`inline-block h-4 rounded border-b border-dashed ${
+                              isCurrentActiveAyah
+                                ? 'w-12 border-[#FCE38A]/70'
+                                : 'w-8 border-[#C9A227]/25'
+                            }`}
+                          />
+                        )}
+
+                        <span
+                          ref={isCurrentActiveAyah || isRepairHere ? activeCircleRef : undefined}
+                          className={`font-mono-num inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold transition-all ${
+                            group.isAyahComplete
+                              ? 'border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_12px_rgba(201,162,39,0.45)]'
+                              : isCurrentActiveAyah
+                                ? 'border-2 border-[#FCE38A] bg-[#1C1504] text-[#FCE38A] shadow-[0_0_10px_rgba(252,227,138,0.35)]'
+                                : 'border border-[#C9A227]/55 bg-[#110D03] text-[#C9A227]/80'
+                          }`}
+                        >
+                          {toArabicDigits(group.ayahEntry.ayah.n)}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
 
               {completedAllSurah && (
                 <div className="mt-4 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-center text-xs font-bold text-[#FCE38A]">
@@ -1613,38 +1887,22 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               )}
             </div>
 
-            {/* CENTER TOGGLE CONTROL BAR: إيقاف مؤقت / Stop  <->  اسمع الاية صح + كمل */}
+            {/* CENTER TOGGLE CONTROL BAR: إيقاف مؤقت  <->  كمل */}
             <div className="shrink-0 space-y-2 border-t border-[#C9A227]/45 bg-[#080602] px-3.5 py-2.5">
               <div className="flex items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={handleTogglePauseResume}
-                  className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 px-4 text-sm font-extrabold transition-all active:scale-95 ${
+                  className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 px-4 text-sm font-extrabold transition-all active:scale-95 ${
                     isPaused
                       ? 'border-emerald-400 bg-emerald-600 text-white'
                       : 'border-[#C9A227] bg-[#161104] text-[#FCE38A]'
                   }`}
                 >
                   <span>
-                    {isPaused ? '▶️ كمل' : '⏸️ إيقاف مؤقت / Stop'}
+                    {isPaused ? '▶️ كمل القراءة' : '⏸️ إيقاف مؤقت'}
                   </span>
                 </button>
-
-                {isPaused && currentAyah && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      playCorrectionAyah(correctionSheikh, currentAyah)
-                    }
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-[#FCE38A] bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-3 text-xs font-extrabold text-black active:scale-95"
-                  >
-                    <span>
-                      {isPlayingCorrection
-                        ? '⏸️ إيقاف الصوت'
-                        : '🔊 اسمع الاية صح'}
-                    </span>
-                  </button>
-                )}
               </div>
 
               {correctionDetail && (

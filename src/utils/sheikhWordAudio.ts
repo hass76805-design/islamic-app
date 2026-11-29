@@ -3,9 +3,87 @@ import {ReciterId} from '../types';
 import {AUDIO_CACHE_NAME} from './offlineAudioCache';
 import {readAudioBlobFromIdb} from './offlineDb';
 
+// Official Quran.com v4 Recitation IDs with exact word-level millisecond segments
+const QURAN_COM_RECITATION_IDS: Partial<Record<ReciterId, number>> = {
+  abdulbasit: 2,
+  sudais: 3,
+  shatri: 4,
+  rifai: 5,
+  husary: 6,
+  alafasy: 7,
+  minshawi: 9,
+  shuraim: 10,
+  tablawi: 11,
+};
+
+interface AyahWordTimingCacheEntry {
+  audioUrl: string;
+  segments: Array<[number, number, number, number]>; // [0-based, 1-based, startMs, endMs]
+}
+
+const wordTimingCache = new Map<string, AyahWordTimingCacheEntry | null>();
+
+async function fetchQuranComWordTimings(
+  reciterId: ReciterId,
+  surahNumber: number,
+  ayahNumber: number,
+): Promise<AyahWordTimingCacheEntry | null> {
+  const qcomId = QURAN_COM_RECITATION_IDS[reciterId];
+  if (!qcomId) return null;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+
+  const cacheKey = `${qcomId}:${surahNumber}:${ayahNumber}`;
+  if (wordTimingCache.has(cacheKey)) {
+    return wordTimingCache.get(cacheKey) || null;
+  }
+
+  try {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller
+      ? window.setTimeout(() => controller.abort(), 3200)
+      : 0;
+    const res = await fetch(
+      `https://api.quran.com/api/v4/recitations/${qcomId}/by_ayah/${surahNumber}:${ayahNumber}?fields=segments`,
+      controller ? {signal: controller.signal} : undefined,
+    );
+    if (timer) window.clearTimeout(timer);
+    if (!res.ok) {
+      wordTimingCache.set(cacheKey, null);
+      return null;
+    }
+    const json = (await res.json()) as {
+      audio_files?: Array<{
+        url?: string;
+        segments?: Array<[number, number, number, number]>;
+      }>;
+    };
+    const file = json?.audio_files?.[0];
+    if (
+      !file?.url ||
+      !Array.isArray(file.segments) ||
+      file.segments.length === 0
+    ) {
+      wordTimingCache.set(cacheKey, null);
+      return null;
+    }
+    const cleanUrl = file.url.startsWith('http')
+      ? file.url
+      : `https://audio.qurancdn.com/${file.url}`;
+    const entry: AyahWordTimingCacheEntry = {
+      audioUrl: cleanUrl,
+      segments: file.segments,
+    };
+    wordTimingCache.set(cacheKey, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Computes phonological speech weight for an Arabic Quranic token so we can map
- * exact word index within an ayah recitation to its acoustic time slice.
+ * exact word index within an ayah recitation to its acoustic time slice when no API segments exist.
  */
 function getArabicTokenWeight(token: string): number {
   const letters = token.replace(/[\s\u06D6-\u06ED]/g, '');
@@ -40,8 +118,8 @@ function computeWordTimeRatios(
     before += weights[i];
   }
   const current = weights[targetWordIdx];
-  const padBefore = Math.min(0.035, 0.08 / tokens.length);
-  const padAfter = Math.min(0.05, 0.1 / tokens.length);
+  const padBefore = Math.min(0.03, 0.07 / tokens.length);
+  const padAfter = Math.min(0.045, 0.09 / tokens.length);
 
   return {
     startRatio: Math.max(0, before / total - padBefore),
@@ -61,7 +139,7 @@ function findWordSliceBoundsInBuffer(
   const data = buffer.getChannelData(0);
   const sr = buffer.sampleRate;
   const totalSec = buffer.duration;
-  const frameLen = Math.max(1, Math.floor(sr * 0.015)); // 15ms frames
+  const frameLen = Math.max(1, Math.floor(sr * 0.015));
   const frameCount = Math.floor(data.length / frameLen);
   if (frameCount < 8) {
     return {startSec: 0, endSec: totalSec};
@@ -107,7 +185,6 @@ function findWordSliceBoundsInBuffer(
   let rawStartSec = speechStartSec + startRatio * activeSpan;
   let rawEndSec = speechStartSec + endRatio * activeSpan;
 
-  // Snap to quietest local frame within +/- 0.16s window
   const snapSearchFrames = Math.ceil(0.16 / 0.015);
   const snapToValley = (targetSec: number): number => {
     const center = Math.round((targetSec * sr) / frameLen);
@@ -151,8 +228,10 @@ let activeWordSource: AudioBufferSourceNode | null = null;
 let activeWordAudioEl: HTMLAudioElement | null = null;
 let activeWordStopTimer: number | null = null;
 let activeBlobUrl: string | null = null;
+let activeSessionId = 0;
 
 export function stopSheikhWordPlayback(): void {
+  activeSessionId++;
   if (activeWordStopTimer !== null) {
     window.clearTimeout(activeWordStopTimer);
     activeWordStopTimer = null;
@@ -180,7 +259,6 @@ export function stopSheikhWordPlayback(): void {
 }
 
 async function loadDecodableAudioBytes(url: string): Promise<ArrayBuffer | null> {
-  // 1. Check IndexedDB audio blobs (works 100% offline)
   try {
     const idbBlob = await readAudioBlobFromIdb(url);
     if (idbBlob && idbBlob.size > 0) {
@@ -190,7 +268,6 @@ async function loadDecodableAudioBytes(url: string): Promise<ArrayBuffer | null>
     // continue
   }
 
-  // 2. Check CacheStorage (non-opaque cached responses)
   if (typeof caches !== 'undefined') {
     try {
       const cache = await caches.open(AUDIO_CACHE_NAME);
@@ -203,7 +280,6 @@ async function loadDecodableAudioBytes(url: string): Promise<ArrayBuffer | null>
     }
   }
 
-  // 3. Try CORS fetch online
   if (typeof navigator === 'undefined' || navigator.onLine) {
     try {
       const res = await fetch(url, {mode: 'cors'});
@@ -219,8 +295,9 @@ async function loadDecodableAudioBytes(url: string): Promise<ArrayBuffer | null>
 }
 
 /**
- * Pronounces ONLY the specific target word from the real Sheikh's ayah recitation MP3
- * (never plays the entire surah or whole ayah, and works offline via IndexedDB/CacheStorage).
+ * Pronounces ONLY the specific target word in the selected Sheikh's real voice:
+ * 1) Uses exact millisecond word-level segments from Quran.com v4 recitations API when available
+ * 2) Falls back to acoustic energy-valley slicing of the Sheikh's offline/online EveryAyah MP3
  */
 export async function playSheikhSingleWord(opts: {
   reciterId: ReciterId;
@@ -233,6 +310,7 @@ export async function playSheikhSingleWord(opts: {
   onError?: () => void;
 }): Promise<void> {
   stopSheikhWordPlayback();
+  const mySession = activeSessionId;
 
   const {
     reciterId,
@@ -245,13 +323,47 @@ export async function playSheikhSingleWord(opts: {
     onError,
   } = opts;
 
-  const url = getAyahAudioUrl(reciterId, surahNumber, ayahNumber);
+  onStart?.();
+
+  // Check for exact millisecond segments in the chosen Sheikh's recitation
+  const timingInfo = await fetchQuranComWordTimings(
+    reciterId,
+    surahNumber,
+    ayahNumber,
+  );
+  if (mySession !== activeSessionId) return;
+
+  let exactStartSec: number | null = null;
+  let exactEndSec: number | null = null;
+  let primaryUrl = getAyahAudioUrl(reciterId, surahNumber, ayahNumber);
+
+  if (timingInfo && timingInfo.segments.length > 0) {
+    primaryUrl = timingInfo.audioUrl;
+    const segs = timingInfo.segments;
+    const mappedIdx =
+      segs.length === ayahTokens.length
+        ? targetWordIdx
+        : Math.min(
+            segs.length - 1,
+            Math.max(
+              0,
+              Math.round(
+                (targetWordIdx / Math.max(1, ayahTokens.length - 1)) *
+                  (segs.length - 1),
+              ),
+            ),
+          );
+    const seg = segs[mappedIdx];
+    if (seg && seg.length >= 4 && typeof seg[2] === 'number' && typeof seg[3] === 'number') {
+      exactStartSec = Math.max(0, (seg[2] - 35) / 1000);
+      exactEndSec = Math.max(exactStartSec + 0.32, (seg[3] + 55) / 1000);
+    }
+  }
+
   const {startRatio, endRatio} = computeWordTimeRatios(
     ayahTokens,
     targetWordIdx,
   );
-
-  onStart?.();
 
   // Attempt precision Web Audio buffer word slicing first
   const AudioCtx =
@@ -262,18 +374,37 @@ export async function playSheikhSingleWord(opts: {
       : undefined;
 
   if (AudioCtx) {
-    const bytes = await loadDecodableAudioBytes(url);
+    let bytes = await loadDecodableAudioBytes(primaryUrl);
+    if (!bytes && primaryUrl !== getAyahAudioUrl(reciterId, surahNumber, ayahNumber)) {
+      bytes = await loadDecodableAudioBytes(
+        getAyahAudioUrl(reciterId, surahNumber, ayahNumber),
+      );
+      exactStartSec = null;
+      exactEndSec = null;
+    }
+    if (mySession !== activeSessionId) return;
+
     if (bytes) {
       try {
         const ctx = new AudioCtx();
         activeWordCtx = ctx;
         const decoded = await ctx.decodeAudioData(bytes.slice(0));
-        const {startSec, endSec} = findWordSliceBoundsInBuffer(
-          decoded,
-          startRatio,
-          endRatio,
-        );
-        const playDuration = Math.max(0.45, endSec - startSec);
+        if (mySession !== activeSessionId) {
+          ctx.close().catch(() => {});
+          return;
+        }
+
+        const bounds =
+          exactStartSec !== null &&
+          exactEndSec !== null &&
+          exactEndSec <= decoded.duration + 0.25
+            ? {
+                startSec: Math.min(decoded.duration - 0.1, exactStartSec),
+                endSec: Math.min(decoded.duration, exactEndSec),
+              }
+            : findWordSliceBoundsInBuffer(decoded, startRatio, endRatio);
+
+        const playDuration = Math.max(0.35, bounds.endSec - bounds.startSec);
         const rate = 0.92;
 
         const gainNode = ctx.createGain();
@@ -281,7 +412,10 @@ export async function playSheikhSingleWord(opts: {
         const realDur = playDuration / rate;
         gainNode.gain.setValueAtTime(0.001, now);
         gainNode.gain.linearRampToValueAtTime(1.0, now + 0.02);
-        gainNode.gain.setValueAtTime(1.0, Math.max(now + 0.03, now + realDur - 0.04));
+        gainNode.gain.setValueAtTime(
+          1.0,
+          Math.max(now + 0.03, now + realDur - 0.04),
+        );
         gainNode.gain.linearRampToValueAtTime(0.001, now + realDur);
 
         const src = ctx.createBufferSource();
@@ -298,7 +432,7 @@ export async function playSheikhSingleWord(opts: {
           onEnd?.();
         };
 
-        src.start(0, startSec, playDuration);
+        src.start(0, bounds.startSec, playDuration);
         return;
       } catch {
         activeWordCtx?.close().catch(() => {});
@@ -307,10 +441,11 @@ export async function playSheikhSingleWord(opts: {
     }
   }
 
-  // Fallback to <audio> element (also checks IndexedDB blob URL first for offline safety)
+  // Strictly-bounded <audio> fallback (only plays the exact word span, never the full ayah)
   try {
-    let playSrc = url;
-    const idbBlob = await readAudioBlobFromIdb(url);
+    const fallbackUrl = getAyahAudioUrl(reciterId, surahNumber, ayahNumber);
+    let playSrc = primaryUrl;
+    const idbBlob = await readAudioBlobFromIdb(fallbackUrl);
     if (idbBlob && idbBlob.size > 0) {
       activeBlobUrl = URL.createObjectURL(idbBlob);
       playSrc = activeBlobUrl;
@@ -321,7 +456,7 @@ export async function playSheikhSingleWord(opts: {
     }
     const audio = activeWordAudioEl;
     audio.src = playSrc;
-    audio.playbackRate = 0.9;
+    audio.playbackRate = 0.92;
 
     const cleanup = () => {
       if (activeWordStopTimer !== null) {
@@ -335,23 +470,30 @@ export async function playSheikhSingleWord(opts: {
 
     audio.onloadedmetadata = () => {
       const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
-      if (dur > 0.6 && ayahTokens.length > 1) {
-        const usableStart = Math.min(0.25, dur * 0.08);
-        const usableEnd = Math.max(usableStart + 0.4, dur - Math.min(0.3, dur * 0.08));
+      let startSec = 0;
+      let sliceDur = 0.9;
+
+      if (exactStartSec !== null && exactEndSec !== null && (dur === 0 || exactEndSec <= dur + 0.3)) {
+        startSec = exactStartSec;
+        sliceDur = Math.max(0.38, exactEndSec - exactStartSec);
+      } else if (dur > 0.6 && ayahTokens.length > 1) {
+        const usableStart = Math.min(0.2, dur * 0.06);
+        const usableEnd = Math.max(usableStart + 0.4, dur - Math.min(0.25, dur * 0.06));
         const span = usableEnd - usableStart;
-        const startSec = usableStart + startRatio * span;
-        const sliceDur = Math.max(0.6, (endRatio - startRatio) * span + 0.15);
-        try {
-          audio.currentTime = startSec;
-        } catch {
-          // ignore seek errors on streaming responses
-        }
-        activeWordStopTimer = window.setTimeout(() => {
-          audio.pause();
-          cleanup();
-          onEnd?.();
-        }, (sliceDur / 0.9) * 1000);
+        startSec = usableStart + startRatio * span;
+        sliceDur = Math.max(0.55, (endRatio - startRatio) * span + 0.12);
       }
+
+      try {
+        audio.currentTime = startSec;
+      } catch {
+        // ignore seek errors on streaming
+      }
+      activeWordStopTimer = window.setTimeout(() => {
+        audio.pause();
+        cleanup();
+        onEnd?.();
+      }, (sliceDur / 0.92) * 1000);
     };
 
     audio.onended = () => {

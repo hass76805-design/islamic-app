@@ -169,7 +169,6 @@ export function compareArabicWords(
   const spokenNorm = normalizeQuranWord(spokenRaw);
   if (!spokenNorm) return {isMatch: false, wrongLetterHint: null};
 
-  // Strict Hamza + Uthmani standard-orthography match
   const candidates =
     expectedAltVariants && expectedAltVariants.length > 0
       ? expectedAltVariants
@@ -177,44 +176,26 @@ export function compareArabicWords(
       ? [expectedHamzaNorm]
       : [];
 
-  if (candidates.length > 0) {
-    if (candidates.includes(spokenHamza)) {
-      return {isMatch: true, wrongLetterHint: null};
-    }
-    // Check if consonants match ignoring hamza -> flag specific Hamza error!
-    for (const cand of candidates) {
-      const candLoose = cand
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ؤ/g, 'و')
-        .replace(/ئ/g, 'ي')
-        .replace(/ى/g, 'ي')
-        .replace(/ة/g, 'ه');
-      if (spokenNorm === candLoose) {
-        const maxH = Math.max(spokenHamza.length, cand.length);
-        for (let i = 0; i < maxH; i++) {
-          const sc = spokenHamza[i] || '';
-          const ec = cand[i] || '';
-          if (sc !== ec && (HAMZA_SET.has(ec) || HAMZA_SET.has(sc))) {
-            return {
-              isMatch: false,
-              wrongLetterHint: `خطأ في الهمزة: نُطِق «${sc || 'بدون همزة'}» والصحيح «${ec}»`,
-            };
-          }
-        }
-      }
-    }
-  } else if (spokenNorm === expectedNorm) {
+  // Exact Hamza/Uthmani match OR standard STT-normalized match (handles Google STT omitting أ/إ/ة)
+  if (spokenNorm === expectedNorm) {
     return {isMatch: true, wrongLetterHint: null};
   }
 
-  // Classify exact Tajweed / Madd / Makharij / Letter mistake against best candidate
-  const compareTarget = candidates[0] || expectedHamzaNorm || expectedNorm;
-  const compareSpoken =
-    candidates.length > 0 || expectedHamzaNorm ? spokenHamza : spokenNorm;
+  for (const cand of candidates) {
+    if (spokenHamza === cand) {
+      return {isMatch: true, wrongLetterHint: null};
+    }
+    const candNorm = normalizeQuranWord(cand);
+    if (spokenNorm === candNorm) {
+      return {isMatch: true, wrongLetterHint: null};
+    }
+  }
 
-  const maxLen = Math.max(compareSpoken.length, compareTarget.length);
+  // Common small STT spacing/prefixed waw tolerance when spoken word matches core stem
+  const compareTarget = expectedNorm || normalizeQuranWord(candidates[0] || '');
+  const maxLen = Math.max(spokenNorm.length, compareTarget.length);
   for (let i = 0; i < maxLen; i++) {
-    const sc = compareSpoken[i] || '—';
+    const sc = spokenNorm[i] || '—';
     const ec = compareTarget[i] || '—';
     if (sc !== ec) {
       return {
