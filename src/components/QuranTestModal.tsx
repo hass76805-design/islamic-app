@@ -394,6 +394,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const pausedByUserRef = useRef(false);
   const shouldKeepListeningRef = useRef(false);
   const processedPerResultRef = useRef<Record<number, number>>({});
+  const segmentTokensHistoryRef = useRef<Record<number, string[]>>({});
   const interimFlushTimerRef = useRef<number | null>(null);
   const echoReleaseTimerRef = useRef<number | null>(null);
   const revealDelayMapRef = useRef<Record<string, number>>({});
@@ -534,6 +535,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       echoReleaseTimerRef.current = null;
     }
     setListening(false);
+    processedPerResultRef.current = {};
+    segmentTokensHistoryRef.current = {};
     try {
       recRef.current?.stop();
     } catch {
@@ -694,6 +697,23 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         }
       }
 
+      const recentCorrectWords: Array<(typeof preparedAyahs)[number]['tokens'][number]> = [];
+      let probePrevA = aIdx;
+      let probePrevW = wIdx;
+      for (let back = 0; back < 4; back++) {
+        probePrevW--;
+        while (probePrevA > 0 && probePrevW < 0) {
+          probePrevA--;
+          probePrevW = preparedAyahs[probePrevA].tokens.length - 1;
+        }
+        if (probePrevA < 0 || probePrevW < 0) break;
+        const backKey = `${probePrevA}-${probePrevW}`;
+        if (nextMap[backKey] === 'correct' || sheikhIntroKeys[backKey]) {
+          const backTok = preparedAyahs[probePrevA]?.tokens[probePrevW];
+          if (backTok) recentCorrectWords.push(backTok);
+        }
+      }
+
       for (let tIdx = 0; tIdx < tokensToProcess.length; tIdx++) {
         const spoken = tokensToProcess[tIdx];
         while (
@@ -704,7 +724,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           wIdx = 0;
         }
 
-        // 1) Check explicit tapped repair word (or immediate self-correction of last wrong word)
+        // 1) Check explicit tapped repair word (when user clicked 🔊 on an earlier red word)
         const repairCoord = activeRepair || lastWrongCoordRef.current;
         if (repairCoord && nextMap[repairCoord.key] === 'wrong') {
           const repairAyah = preparedAyahs[repairCoord.ayahIdx];
@@ -718,12 +738,12 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
 
             if (
               repairCheck.isMatch &&
-              (Boolean(activeRepair) || !matchesCurrentCursor)
+              (Boolean(activeRepair) || !matchesCurrentCursor || repairCoord.key === `${aIdx}-${wIdx}`)
             ) {
               nextMap[repairCoord.key] = 'correct';
               revealDelayMapRef.current[repairCoord.key] = Math.min(
-                revealBatchIdx * 150,
-                600,
+                revealBatchIdx * 90,
+                360,
               );
               revealBatchIdx++;
               nextMistakes = nextMistakes.filter(
@@ -733,6 +753,9 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                     m.expectedWord === repairTok.raw
                   ),
               );
+              if (repairCoord.ayahIdx === aIdx && repairCoord.wordIdx === wIdx) {
+                advanceCursor();
+              }
               activeRepair = null;
               lastWrongCoordRef.current = null;
               lastErr = null;
@@ -780,64 +803,54 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
 
         if (check.isMatch) {
           nextMap[key] = 'correct';
-          revealDelayMapRef.current[key] = Math.min(revealBatchIdx * 150, 600);
+          revealDelayMapRef.current[key] = Math.min(revealBatchIdx * 90, 360);
           revealBatchIdx++;
+          recentCorrectWords.unshift(expected);
+          if (recentCorrectWords.length > 4) recentCorrectWords.pop();
           activeRepair = null;
           lastWrongCoordRef.current = null;
           lastErr = null;
           if (extraTokensConsumed > 0) tIdx += extraTokensConsumed;
           advanceCursor();
         } else {
-          // Look ahead up to 2 words in case user skipped a word
+          // Check next 1 word ahead ONLY if user skipped the current word and already pronounced the next word
           let lookaheadMatched = false;
           let probeA = aIdx;
-          let probeW = wIdx;
-          const skippedCoords: Array<{a: number; w: number}> = [];
-
-          for (let step = 1; step <= 2; step++) {
-            probeW++;
-            while (
-              probeA < preparedAyahs.length &&
-              probeW >= preparedAyahs[probeA].tokens.length
-            ) {
-              probeA++;
-              probeW = 0;
-            }
-            if (probeA >= preparedAyahs.length) break;
-
-            const prevA = step === 1 ? aIdx : skippedCoords[step - 2]?.a ?? aIdx;
-            const prevW = step === 1 ? wIdx : skippedCoords[step - 2]?.w ?? wIdx;
-            skippedCoords.push({a: prevA, w: prevW});
-
+          let probeW = wIdx + 1;
+          while (
+            probeA < preparedAyahs.length &&
+            probeW >= preparedAyahs[probeA].tokens.length
+          ) {
+            probeA++;
+            probeW = 0;
+          }
+          if (probeA < preparedAyahs.length) {
             const aheadToken = preparedAyahs[probeA].tokens[probeW];
             const aheadCheck = checkWordMatch(spoken, aheadToken);
             if (aheadCheck.isMatch && aheadToken.norm.length >= 2) {
-              for (const sc of skippedCoords) {
-                const sAyah = preparedAyahs[sc.a];
-                const sTok = sAyah?.tokens[sc.w];
-                const sKey = `${sc.a}-${sc.w}`;
-                if (sAyah && sTok && !nextMap[sKey]) {
-                  nextMap[sKey] = 'wrong';
-                  revealDelayMapRef.current[sKey] = Math.min(
-                    revealBatchIdx * 150,
-                    600,
-                  );
-                  revealBatchIdx++;
-                  nextMistakes.push({
-                    ayahNumber: sAyah.ayah.n,
-                    expectedWord: sTok.raw,
-                    spokenWord: '—',
-                    hint: 'سقطت الكلمة أثناء القراءة',
-                  });
-                }
+              if (!nextMap[key]) {
+                nextMap[key] = 'wrong';
+                revealDelayMapRef.current[key] = Math.min(
+                  revealBatchIdx * 90,
+                  360,
+                );
+                revealBatchIdx++;
+                nextMistakes.push({
+                  ayahNumber: targetAyah.ayah.n,
+                  expectedWord: expected.raw,
+                  spokenWord: '—',
+                  hint: 'سقطت الكلمة أثناء القراءة',
+                });
               }
               const matchedKey = `${probeA}-${probeW}`;
               nextMap[matchedKey] = 'correct';
               revealDelayMapRef.current[matchedKey] = Math.min(
-                revealBatchIdx * 150,
-                600,
+                revealBatchIdx * 90,
+                360,
               );
               revealBatchIdx++;
+              recentCorrectWords.unshift(aheadToken);
+              if (recentCorrectWords.length > 4) recentCorrectWords.pop();
               aIdx = probeA;
               wIdx = probeW;
               advanceCursor();
@@ -845,29 +858,33 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               lastWrongCoordRef.current = null;
               lastErr = null;
               lookaheadMatched = true;
-              break;
             }
           }
 
           if (!lookaheadMatched) {
-            // Mark ONLY this single word red and keep moving uninterrupted
-            nextMap[key] = 'wrong';
-            revealDelayMapRef.current[key] = Math.min(
-              revealBatchIdx * 150,
-              600,
+            // Ignore STT echo/duplicate of recently spoken correct words so it NEVER turns upcoming words red
+            const isRecentEcho = recentCorrectWords.some(
+              (prevTok) => checkWordMatch(spoken, prevTok).isMatch,
             );
-            revealBatchIdx++;
-            const errItem: MistakeLog = {
-              ayahNumber: targetAyah.ayah.n,
-              expectedWord: expected.raw,
-              spokenWord: spoken,
-              hint: check.wrongLetterHint,
-            };
-            nextMistakes.push(errItem);
-            lastErr = errItem;
+            if (isRecentEcho) {
+              continue;
+            }
+
+            // Highlight ONLY this 1 single word red and WAIT here (NEVER cascade down the rest of the Surah!)
+            if (nextMap[key] !== 'wrong') {
+              nextMap[key] = 'wrong';
+              revealDelayMapRef.current[key] = 0;
+              const errItem: MistakeLog = {
+                ayahNumber: targetAyah.ayah.n,
+                expectedWord: expected.raw,
+                spokenWord: spoken,
+                hint: check.wrongLetterHint,
+              };
+              nextMistakes.push(errItem);
+              lastErr = errItem;
+            }
             lastWrongCoordRef.current = {ayahIdx: aIdx, wordIdx: wIdx, key};
-            activeRepair = null;
-            advanceCursor();
+            activeRepair = {ayahIdx: aIdx, wordIdx: wIdx, key};
           }
         }
       }
@@ -890,7 +907,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         setCompletedAllSurah(true);
       }
     },
-    [preparedAyahs],
+    [preparedAyahs, sheikhIntroKeys],
   );
 
   const processWordsRef = useRef(processWords);
@@ -898,7 +915,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const preparedAyahsRef = useRef(preparedAyahs);
   preparedAyahsRef.current = preparedAyahs;
 
-  // Pure exclusive SpeechRecognition with zero competing getUserMedia stream (prevents mic conflict & chime loop)
+  // Single persistent SpeechRecognition instance (continuous=true, interimResults=true, zero stop/start churn)
   const startContinuousRecognition = useCallback(() => {
     setMicError(null);
     pausedByUserRef.current = false;
@@ -923,7 +940,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       return;
     }
 
-    const spawnAndStart = () => {
+    const attachAndStartSingleRec = (existingRec?: SpeechRecLike | null) => {
       if (
         !shouldKeepListeningRef.current ||
         pausedByUserRef.current ||
@@ -932,7 +949,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         return;
       }
 
-      const rec = new SpeechRec();
+      const rec = existingRec || new SpeechRec();
       rec.lang = 'ar-SA';
       rec.continuous = true;
       rec.interimResults = true;
@@ -955,7 +972,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           }
           if (i < e.resultIndex) continue;
 
-          // Pick the best alternative transcript (e.g. if alt[1] matches expected Quranic word cleanly)
+          // Pick best alternative transcript matching current expected Quran word
           const snap = stateRef.current;
           const list = preparedAyahsRef.current;
           const targetAyah = list[snap.ayahIdx];
@@ -985,6 +1002,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           }
 
           const tokens = chosenText.trim().split(/\s+/).filter(Boolean);
+
+          // Deduplicate Android Chrome cumulative e.results bug (where segment i repeats segment i-1's words)
+          if (processedPerResultRef.current[i] === undefined && i > 0) {
+            const prevTokens = segmentTokensHistoryRef.current[i - 1];
+            if (prevTokens && prevTokens.length > 0 && tokens.length >= prevTokens.length) {
+              let samePrefix = true;
+              for (let p = 0; p < prevTokens.length; p++) {
+                if (normalizeQuranWord(tokens[p]) !== normalizeQuranWord(prevTokens[p])) {
+                  samePrefix = false;
+                  break;
+                }
+              }
+              if (samePrefix) {
+                processedPerResultRef.current[i] = prevTokens.length;
+              }
+            }
+          }
+          segmentTokensHistoryRef.current[i] = tokens;
+
           const already = processedPerResultRef.current[i] || 0;
 
           if (ignoreMicAudioRef.current || pausedByUserRef.current) {
@@ -1009,7 +1045,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               processWordsRef.current(tokens.slice(already, already + fullMuqattaatLen));
               processedPerResultRef.current[i] = already + fullMuqattaatLen;
             } else if (!waitingForMuqattaat && tokens.length - 1 > already) {
-              // Commit stable non-trailing words immediately so words appear live as you speak
+              // Commit stable non-trailing words immediately so words appear LIVE word-by-word
               processWordsRef.current(tokens.slice(already, tokens.length - 1));
               processedPerResultRef.current[i] = tokens.length - 1;
             }
@@ -1050,7 +1086,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                 processWordsRef.current([trailingToken]);
                 processedPerResultRef.current[i] = tokens.length;
               } else {
-                // 800ms settle window: avoids marking mid-Madd or Muqatta'at syllables red early, yet catches true mistakes live
+                // Short 550ms settle window before marking the single current word red if user stops on a wrong word
                 const resultIdx = i;
                 const tokenCount = tokens.length;
                 interimFlushTimerRef.current = window.setTimeout(() => {
@@ -1067,7 +1103,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                     processedPerResultRef.current[resultIdx] = tokenCount;
                     processWordsRef.current(pendingSlice);
                   }
-                }, 800);
+                }, 550);
               }
             }
           }
@@ -1102,11 +1138,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         }
       };
 
-      // Always keep continuous mic open silently until user presses "انهاء الاختبار"
+      // Keep the SAME single continuous instance alive (only re-arm gently if OS ends it after long silence)
       rec.onend = () => {
         listeningRef.current = false;
         const now = Date.now();
-        const rapidRestart = now - lastRecEndAtRef.current < 1200;
+        const rapidRestart = now - lastRecEndAtRef.current < 2500;
         lastRecEndAtRef.current = now;
 
         if (
@@ -1117,15 +1153,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           window.setTimeout(
             () => {
               if (
-                shouldKeepListeningRef.current &&
-                !pausedByUserRef.current &&
-                stateRef.current.finishedScore === null &&
-                !listeningRef.current
+                !shouldKeepListeningRef.current ||
+                pausedByUserRef.current ||
+                stateRef.current.finishedScore !== null ||
+                listeningRef.current
               ) {
-                spawnAndStart();
+                return;
+              }
+              try {
+                processedPerResultRef.current = {};
+                segmentTokensHistoryRef.current = {};
+                listeningRef.current = true;
+                setListening(true);
+                rec.start();
+              } catch {
+                listeningRef.current = false;
+                attachAndStartSingleRec(null);
               }
             },
-            rapidRestart ? 550 : 120,
+            rapidRestart ? 900 : 250,
           );
         } else {
           setListening(false);
@@ -1134,6 +1180,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
 
       try {
         processedPerResultRef.current = {};
+        segmentTokensHistoryRef.current = {};
         recRef.current = rec;
         listeningRef.current = true;
         setListening(true);
@@ -1141,20 +1188,12 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         rec.start();
       } catch {
         listeningRef.current = false;
-        if (
-          shouldKeepListeningRef.current &&
-          !pausedByUserRef.current &&
-          stateRef.current.finishedScore === null
-        ) {
-          window.setTimeout(spawnAndStart, 350);
-        } else {
-          setListening(false);
-          setShowTypingBar(true);
-        }
+        setListening(false);
+        setShowTypingBar(true);
       }
     };
 
-    spawnAndStart();
+    attachAndStartSingleRec(null);
   }, [clearInterimFlushTimer]);
 
   // 1) Play chosen Sheikh's REAL MP3 "بسم الله الرحمن الرحيم" ONCE at the start

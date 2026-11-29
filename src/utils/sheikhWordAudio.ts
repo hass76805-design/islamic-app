@@ -365,9 +365,11 @@ export async function playSheikhSingleWord(opts: {
     targetWordIdx,
   );
 
-  // Attempt precision Web Audio buffer word slicing first
+  // Attempt precision Web Audio buffer word slicing only when no exact Quran.com timestamps exist
+  // (avoids AudioContext grabbing audio focus from active SpeechRecognition when HTML5 Audio seek suffices)
   const AudioCtx =
-    typeof window !== 'undefined'
+    typeof window !== 'undefined' &&
+    (exactStartSec === null || exactEndSec === null)
       ? window.AudioContext ||
         (window as unknown as {webkitAudioContext?: typeof AudioContext})
           .webkitAudioContext
