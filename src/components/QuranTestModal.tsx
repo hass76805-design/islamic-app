@@ -394,7 +394,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
   const tarteelMicRef = useRef<TarteelMicController | null>(null);
-  const speechRecRef = useRef<any>(null);
   const basmalahAudioRef = useRef<HTMLAudioElement | null>(null);
   const basmalahPlayedRef = useRef(false);
   const basmalahDelayTimerRef = useRef<number | null>(null);
@@ -608,13 +607,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     if (tarteelMicRef.current) {
       tarteelMicRef.current.stop();
       tarteelMicRef.current = null;
-    }
-    if (speechRecRef.current) {
-      try {
-        speechRecRef.current.onend = null;
-        speechRecRef.current.stop();
-      } catch {}
-      speechRecRef.current = null;
     }
     setListening(false);
     setVoiceLevel(0);
