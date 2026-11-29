@@ -29,6 +29,9 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {
   compareArabicWords,
+  isPartialMuqattaatPrefix,
+  matchSpelledMuqattaatTokens,
+  normalizeQuranWord,
   tokenizeArabicAyah,
 } from '../utils/recitationMatcher';
 import {
@@ -80,6 +83,7 @@ interface SpeechRecLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
   onaudiostart?: (() => void) | null;
   onsoundstart?: (() => void) | null;
   onspeechstart?: (() => void) | null;
@@ -87,7 +91,11 @@ interface SpeechRecLike {
   onresult:
     | ((e: {
         resultIndex: number;
-        results: ArrayLike<{isFinal: boolean; 0: {transcript: string}}>;
+        results: ArrayLike<{
+          isFinal: boolean;
+          length: number;
+          [altIdx: number]: {transcript: string};
+        }>;
       }) => void)
     | null;
   onerror: ((e: {error: string}) => void) | null;
@@ -337,12 +345,18 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   }, [activeEntries]);
 
   const [tasmeeStarted, setTasmeeStarted] = useState(false);
+  const [basmalahPhase, setBasmalahPhase] = useState<
+    'idle' | 'playing' | 'waiting' | 'done'
+  >('idle');
   const [isPaused, setIsPaused] = useState(false);
   const [ayahIdx, setAyahIdx] = useState(0);
   const [wordIdx, setWordIdx] = useState(0);
   const [revealedMap, setRevealedMap] = useState<
     Record<string, 'correct' | 'hint' | 'wrong'>
   >({});
+  const [sheikhIntroKeys, setSheikhIntroKeys] = useState<Record<string, boolean>>(
+    {},
+  );
   const [mistakes, setMistakes] = useState<MistakeLog[]>([]);
   const [latestMistake, setLatestMistake] = useState<MistakeLog | null>(null);
   const [haltedMistake, setHaltedMistake] =
@@ -372,7 +386,10 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
   const recRef = useRef<SpeechRecLike | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
+  const basmalahAudioRef = useRef<HTMLAudioElement | null>(null);
+  const basmalahPlayedRef = useRef(false);
+  const basmalahDelayTimerRef = useRef<number | null>(null);
+  const lastRecEndAtRef = useRef(0);
   const listeningRef = useRef(false);
   const pausedByUserRef = useRef(false);
   const shouldKeepListeningRef = useRef(false);
@@ -433,11 +450,21 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         key: string;
         wordIdx: number;
         raw: string;
-        status: 'correct' | 'hint' | 'wrong';
+        status: 'correct' | 'hint' | 'wrong' | 'sheikh';
         delayMs: number;
       }> = [];
       for (let w = 0; w < entry.tokens.length; w++) {
         const key = `${idx}-${w}`;
+        if (sheikhIntroKeys[key]) {
+          words.push({
+            key,
+            wordIdx: w,
+            raw: entry.tokens[w].raw,
+            status: 'sheikh',
+            delayMs: w * 140,
+          });
+          continue;
+        }
         const st = revealedMap[key];
         if (!st) continue;
         words.push({
@@ -457,7 +484,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         isAyahComplete,
       };
     });
-  }, [ayahIdx, preparedAyahs, revealedMap]);
+  }, [ayahIdx, preparedAyahs, revealedMap, sheikhIntroKeys]);
 
   // Keep active ayah / newest word comfortably visible inside Mushaf box
   useEffect(() => {
@@ -474,7 +501,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       wordsBoxScrollRef.current.scrollTop =
         wordsBoxScrollRef.current.scrollHeight;
     }
-  }, [revealedCount, ayahIdx]);
+  }, [revealedCount, ayahIdx, sheikhIntroKeys]);
 
   const clearInterimFlushTimer = useCallback(() => {
     if (interimFlushTimerRef.current !== null) {
@@ -483,11 +510,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     }
   }, []);
 
+  const stopBasmalahPlayback = useCallback(() => {
+    if (basmalahDelayTimerRef.current !== null) {
+      window.clearTimeout(basmalahDelayTimerRef.current);
+      basmalahDelayTimerRef.current = null;
+    }
+    if (basmalahAudioRef.current) {
+      basmalahAudioRef.current.onended = null;
+      basmalahAudioRef.current.onerror = null;
+      basmalahAudioRef.current.pause();
+      basmalahAudioRef.current.currentTime = 0;
+    }
+  }, []);
+
   const releaseMic = useCallback(() => {
     shouldKeepListeningRef.current = false;
     listeningRef.current = false;
     ignoreMicAudioRef.current = false;
     clearInterimFlushTimer();
+    stopBasmalahPlayback();
     if (echoReleaseTimerRef.current !== null) {
       window.clearTimeout(echoReleaseTimerRef.current);
       echoReleaseTimerRef.current = null;
@@ -499,31 +540,26 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       // ignore
     }
     recRef.current = null;
-    if (micStreamRef.current) {
-      for (const track of micStreamRef.current.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      }
-      micStreamRef.current = null;
-    }
-  }, [clearInterimFlushTimer]);
+  }, [clearInterimFlushTimer, stopBasmalahPlayback]);
 
   useEffect(() => {
-    if (!tasmeeStarted || isPaused || finishedScore !== null) return;
+    if (!tasmeeStarted || isPaused || finishedScore !== null || basmalahPhase !== 'done') {
+      return;
+    }
     const id = window.setInterval(() => {
       setElapsedSec((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [tasmeeStarted, isPaused, finishedScore]);
+  }, [tasmeeStarted, isPaused, finishedScore, basmalahPhase]);
 
   useEffect(() => {
     pausedByUserRef.current = false;
     releaseMic();
+    basmalahPlayedRef.current = false;
     revealDelayMapRef.current = {};
     lastWrongCoordRef.current = null;
+    setBasmalahPhase('idle');
+    setSheikhIntroKeys({});
     setPendingRepairTarget(null);
     setTasmeeStarted(false);
     setIsPaused(false);
@@ -641,8 +677,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           targetTok.altVariants,
         );
 
-      for (let tIdx = 0; tIdx < spokenTokens.length; tIdx++) {
-        const spoken = spokenTokens[tIdx];
+      let tokensToProcess = spokenTokens;
+
+      // If user repeats Basmalah right before their very first word (since Sheikh already recited it), skip it cleanly
+      if (
+        Object.keys(nextMap).length === 0 &&
+        tokensToProcess.length >= 4 &&
+        normalizeQuranWord(tokensToProcess[0]) === 'بسم' &&
+        normalizeQuranWord(tokensToProcess[1]) === 'الله' &&
+        normalizeQuranWord(tokensToProcess[2]) === 'الرحمن' &&
+        normalizeQuranWord(tokensToProcess[3]) === 'الرحيم'
+      ) {
+        const curNorm = preparedAyahs[aIdx]?.tokens[wIdx]?.norm;
+        if (curNorm !== 'بسم') {
+          tokensToProcess = tokensToProcess.slice(4);
+        }
+      }
+
+      for (let tIdx = 0; tIdx < tokensToProcess.length; tIdx++) {
+        const spoken = tokensToProcess[tIdx];
         while (
           aIdx < preparedAyahs.length &&
           wIdx >= preparedAyahs[aIdx].tokens.length
@@ -696,17 +749,30 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         const targetAyah = preparedAyahs[aIdx];
         const expected = targetAyah.tokens[wIdx];
         let check = checkWordMatch(spoken, expected);
-        let consumedExtraToken = false;
+        let extraTokensConsumed = 0;
+
+        // Handle spelled-out Muqatta'at (e.g. "ألف لام ميم" -> الٓمٓ in Al-Baqarah, "يا سين" -> يس)
+        if (!check.isMatch) {
+          const muqattaatCount = matchSpelledMuqattaatTokens(
+            tokensToProcess,
+            tIdx,
+            expected.norm,
+          );
+          if (muqattaatCount > 0) {
+            check = {isMatch: true, wrongLetterHint: null};
+            extraTokensConsumed = muqattaatCount - 1;
+          }
+        }
 
         // Handle Uthmani joined tokens like يَٰٓأَيُّهَا when SpeechRecognition emits "يا أيها" as 2 words
-        if (!check.isMatch && tIdx + 1 < spokenTokens.length) {
+        if (!check.isMatch && tIdx + 1 < tokensToProcess.length) {
           const joinedCheck = checkWordMatch(
-            `${spoken}${spokenTokens[tIdx + 1]}`,
+            `${spoken}${tokensToProcess[tIdx + 1]}`,
             expected,
           );
           if (joinedCheck.isMatch) {
             check = joinedCheck;
-            consumedExtraToken = true;
+            extraTokensConsumed = 1;
           }
         }
 
@@ -719,7 +785,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           activeRepair = null;
           lastWrongCoordRef.current = null;
           lastErr = null;
-          if (consumedExtraToken) tIdx++;
+          if (extraTokensConsumed > 0) tIdx += extraTokensConsumed;
           advanceCursor();
         } else {
           // Look ahead up to 2 words in case user skipped a word
@@ -832,32 +898,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const preparedAyahsRef = useRef(preparedAyahs);
   preparedAyahsRef.current = preparedAyahs;
 
-  const ensureWarmMicStream = useCallback(async () => {
-    if (
-      micStreamRef.current ||
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices?.getUserMedia
-    ) {
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      if (!shouldKeepListeningRef.current) {
-        for (const track of stream.getTracks()) track.stop();
-        return;
-      }
-      micStreamRef.current = stream;
-    } catch {
-      // SpeechRecognition will still prompt/run on browsers that handle permission directly
-    }
-  }, []);
-
+  // Pure exclusive SpeechRecognition with zero competing getUserMedia stream (prevents mic conflict & chime loop)
   const startContinuousRecognition = useCallback(() => {
     setMicError(null);
     pausedByUserRef.current = false;
@@ -882,8 +923,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       return;
     }
 
-    void ensureWarmMicStream();
-
     const spawnAndStart = () => {
       if (
         !shouldKeepListeningRef.current ||
@@ -897,6 +936,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       rec.lang = 'ar-SA';
       rec.continuous = true;
       rec.interimResults = true;
+      rec.maxAlternatives = 3;
 
       rec.onaudiostart = () => {
         setMicPermissionState('granted');
@@ -909,13 +949,42 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         let fullTranscript = '';
         for (let i = 0; i < e.results.length; i++) {
           const segment = e.results[i];
-          const segText = segment[0]?.transcript || '';
-          if (segText) {
-            fullTranscript += (fullTranscript ? ' ' : '') + segText;
+          const primaryText = segment[0]?.transcript || '';
+          if (primaryText) {
+            fullTranscript += (fullTranscript ? ' ' : '') + primaryText;
           }
           if (i < e.resultIndex) continue;
 
-          const tokens = segText.trim().split(/\s+/).filter(Boolean);
+          // Pick the best alternative transcript (e.g. if alt[1] matches expected Quranic word cleanly)
+          const snap = stateRef.current;
+          const list = preparedAyahsRef.current;
+          const targetAyah = list[snap.ayahIdx];
+          const expected = targetAyah?.tokens[snap.wordIdx];
+
+          let chosenText = primaryText;
+          const altCount = Math.min(segment.length || 1, 3);
+          if (expected && altCount > 1) {
+            const alreadyTmp = processedPerResultRef.current[i] || 0;
+            for (let altIdx = 0; altIdx < altCount; altIdx++) {
+              const altTranscript = segment[altIdx]?.transcript || '';
+              const altTokens = altTranscript.trim().split(/\s+/).filter(Boolean);
+              const candidateTok = altTokens[alreadyTmp];
+              if (
+                candidateTok &&
+                compareArabicWords(
+                  candidateTok,
+                  expected.norm,
+                  expected.hamzaNorm,
+                  expected.altVariants,
+                ).isMatch
+              ) {
+                chosenText = altTranscript;
+                break;
+              }
+            }
+          }
+
+          const tokens = chosenText.trim().split(/\s+/).filter(Boolean);
           const already = processedPerResultRef.current[i] || 0;
 
           if (ignoreMicAudioRef.current || pausedByUserRef.current) {
@@ -929,24 +998,30 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
               processedPerResultRef.current[i] = tokens.length;
             }
           } else if (tokens.length > already) {
-            // Immediately evaluate every stable non-trailing word so words appear live without waiting
-            if (tokens.length - 1 > already) {
+            // If user is mid-way spelling out a Muqatta'at word like "ألف لام ميم" -> الٓمٓ, wait briefly for full letters
+            const waitingForMuqattaat =
+              expected && isPartialMuqattaatPrefix(tokens, already, expected.norm);
+
+            const fullMuqattaatLen =
+              expected ? matchSpelledMuqattaatTokens(tokens, already, expected.norm) : 0;
+
+            if (fullMuqattaatLen > 0) {
+              processWordsRef.current(tokens.slice(already, already + fullMuqattaatLen));
+              processedPerResultRef.current[i] = already + fullMuqattaatLen;
+            } else if (!waitingForMuqattaat && tokens.length - 1 > already) {
+              // Commit stable non-trailing words immediately so words appear live as you speak
               processWordsRef.current(tokens.slice(already, tokens.length - 1));
               processedPerResultRef.current[i] = tokens.length - 1;
             }
 
-            const snap = stateRef.current;
             const currentAlready = processedPerResultRef.current[i] || 0;
             if (
               tokens.length > currentAlready &&
               snap.finishedScore === null &&
               !snap.isPaused
             ) {
+              const pendingSlice = tokens.slice(currentAlready);
               const trailingToken = tokens[tokens.length - 1];
-              const list = preparedAyahsRef.current;
-              const targetAyah = list[snap.ayahIdx];
-              const expected = targetAyah?.tokens[snap.wordIdx];
-
               const repairCoord =
                 snap.pendingRepairTarget || lastWrongCoordRef.current;
               const repairTok = repairCoord
@@ -971,11 +1046,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                   ).isMatch
                 : false;
 
-              if (matchesExpected || matchesRepair) {
+              if (!waitingForMuqattaat && (matchesExpected || matchesRepair)) {
                 processWordsRef.current([trailingToken]);
                 processedPerResultRef.current[i] = tokens.length;
               } else {
-                // Short 450ms settle window: if user pauses or finishes saying a wrong word, reveal it red right away
+                // 800ms settle window: avoids marking mid-Madd or Muqatta'at syllables red early, yet catches true mistakes live
                 const resultIdx = i;
                 const tokenCount = tokens.length;
                 interimFlushTimerRef.current = window.setTimeout(() => {
@@ -990,9 +1065,9 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                   }
                   if ((processedPerResultRef.current[resultIdx] || 0) < tokenCount) {
                     processedPerResultRef.current[resultIdx] = tokenCount;
-                    processWordsRef.current([trailingToken]);
+                    processWordsRef.current(pendingSlice);
                   }
-                }, 450);
+                }, 800);
               }
             }
           }
@@ -1027,24 +1102,31 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         }
       };
 
-      // Always keep continuous mic open silently with fresh instance rollover — NEVER stops until user ends test
+      // Always keep continuous mic open silently until user presses "انهاء الاختبار"
       rec.onend = () => {
         listeningRef.current = false;
+        const now = Date.now();
+        const rapidRestart = now - lastRecEndAtRef.current < 1200;
+        lastRecEndAtRef.current = now;
+
         if (
           shouldKeepListeningRef.current &&
           !pausedByUserRef.current &&
           stateRef.current.finishedScore === null
         ) {
-          window.setTimeout(() => {
-            if (
-              shouldKeepListeningRef.current &&
-              !pausedByUserRef.current &&
-              stateRef.current.finishedScore === null &&
-              !listeningRef.current
-            ) {
-              spawnAndStart();
-            }
-          }, 70);
+          window.setTimeout(
+            () => {
+              if (
+                shouldKeepListeningRef.current &&
+                !pausedByUserRef.current &&
+                stateRef.current.finishedScore === null &&
+                !listeningRef.current
+              ) {
+                spawnAndStart();
+              }
+            },
+            rapidRestart ? 550 : 120,
+          );
         } else {
           setListening(false);
         }
@@ -1064,7 +1146,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           !pausedByUserRef.current &&
           stateRef.current.finishedScore === null
         ) {
-          window.setTimeout(spawnAndStart, 250);
+          window.setTimeout(spawnAndStart, 350);
         } else {
           setListening(false);
           setShowTypingBar(true);
@@ -1073,32 +1155,105 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     };
 
     spawnAndStart();
-  }, [clearInterimFlushTimer, ensureWarmMicStream]);
+  }, [clearInterimFlushTimer]);
 
-  // Silent start: zero beep/sound, open continuous mic immediately
+  // 1) Play chosen Sheikh's REAL MP3 "بسم الله الرحمن الرحيم" ONCE at the start
+  // 2) Wait 1 second after Basmalah ends, then silently open continuous mic
   const handleStartSilently = useCallback(() => {
     setMicError(null);
     setAudioErr(null);
     setIsPaused(false);
     pausedByUserRef.current = false;
+    stopSheikhWordPlayback();
+    audioRef.current?.pause();
+    stopBasmalahPlayback();
     setTasmeeStarted(true);
-    startContinuousRecognition();
-  }, [startContinuousRecognition]);
+
+    const openMicAfterDelay = (delayMs: number) => {
+      setBasmalahPhase('waiting');
+      basmalahDelayTimerRef.current = window.setTimeout(() => {
+        basmalahDelayTimerRef.current = null;
+        if (pausedByUserRef.current || stateRef.current.finishedScore !== null) {
+          return;
+        }
+        setBasmalahPhase('done');
+        startContinuousRecognition();
+      }, delayMs);
+    };
+
+    if (basmalahPlayedRef.current) {
+      setBasmalahPhase('done');
+      startContinuousRecognition();
+      return;
+    }
+
+    basmalahPlayedRef.current = true;
+    setBasmalahPhase('playing');
+
+    // On Al-Fatiha starting from Ayah 1, the Sheikh recites Ayah 1 (Basmalah) so user continues from "الحمد لله رب العالمين"
+    if (selectedSurahNum === 1 && startAyahNum === 1 && preparedAyahs.length > 1) {
+      const a1 = preparedAyahs[0];
+      const introMap: Record<string, boolean> = {};
+      for (let w = 0; w < a1.tokens.length; w++) {
+        introMap[`0-${w}`] = true;
+      }
+      setSheikhIntroKeys(introMap);
+      setAyahIdx(1);
+      setWordIdx(0);
+    }
+
+    if (!basmalahAudioRef.current) {
+      basmalahAudioRef.current = new Audio();
+    }
+    const basmalahAudio = basmalahAudioRef.current;
+    const basmalahUrl = getAyahAudioUrl(correctionSheikh, 1, 1);
+
+    void resolveOfflinePlayableUrl(basmalahUrl).then((playableUrl) => {
+      if (pausedByUserRef.current || stateRef.current.finishedScore !== null) {
+        return;
+      }
+      basmalahAudio.src = playableUrl;
+      basmalahAudio.onended = () => {
+        basmalahAudio.onended = null;
+        basmalahAudio.onerror = null;
+        openMicAfterDelay(1000);
+      };
+      basmalahAudio.onerror = () => {
+        basmalahAudio.onended = null;
+        basmalahAudio.onerror = null;
+        openMicAfterDelay(350);
+      };
+      basmalahAudio.play().catch(() => {
+        basmalahAudio.onended = null;
+        basmalahAudio.onerror = null;
+        openMicAfterDelay(350);
+      });
+    });
+  }, [
+    correctionSheikh,
+    preparedAyahs,
+    selectedSurahNum,
+    startAyahNum,
+    startContinuousRecognition,
+    stopBasmalahPlayback,
+  ]);
 
   const handleTogglePauseResume = useCallback(() => {
     if (!stateRef.current.isPaused) {
       // Switch to Stop / Paused
       pausedByUserRef.current = true;
       shouldKeepListeningRef.current = false;
+      setBasmalahPhase('done');
       setIsPaused(true);
       releaseMic();
     } else {
-      // Stop any correction audio and resume from exact paused position
+      // Stop any correction audio and resume silently from exact paused position (never replay Basmalah)
       stopSheikhWordPlayback();
       audioRef.current?.pause();
       ignoreMicAudioRef.current = false;
       setIsPlayingCorrection(false);
       setCorrectingNotice(null);
+      setBasmalahPhase('done');
       pausedByUserRef.current = false;
       setIsPaused(false);
       startContinuousRecognition();
@@ -1340,8 +1495,11 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     releaseMic();
     stopSheikhWordPlayback();
     audioRef.current?.pause();
+    basmalahPlayedRef.current = false;
     revealDelayMapRef.current = {};
     lastWrongCoordRef.current = null;
+    setBasmalahPhase('idle');
+    setSheikhIntroKeys({});
     setPendingRepairTarget(null);
     setIsPlayingCorrection(false);
     setCorrectingNotice(null);
@@ -1747,7 +1905,19 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             {/* Top Status Strip inside Box */}
             <div className="flex shrink-0 items-center justify-between border-b border-[#C9A227]/35 bg-[#0A0802] px-3.5 py-2 text-xs">
               <div className="flex items-center gap-2 font-bold">
-                {isPaused ? (
+                {basmalahPhase === 'playing' ? (
+                  <span className="flex items-center gap-1.5 text-[#FCE38A]">
+                    <Volume2 className="h-4 w-4 animate-pulse text-[#C9A227]" />
+                    <span>
+                      الشيخ {activeSheikhObj.shortNameAr} يقرأ: بسم الله الرحمن الرحيم...
+                    </span>
+                  </span>
+                ) : basmalahPhase === 'waiting' ? (
+                  <span className="flex items-center gap-1.5 text-[#FCE38A]">
+                    <Clock className="h-4 w-4 text-[#C9A227]" />
+                    <span>يفتح الميكروفون بصمت بعد لحظة...</span>
+                  </span>
+                ) : isPaused ? (
                   <span className="flex items-center gap-1.5 text-[#FCE38A]">
                     <Pause className="h-4 w-4 text-[#C9A227]" />
                     <span>إيقاف مؤقت — اضغط كمل لمتابعة القراءة</span>
@@ -1836,6 +2006,17 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                                 >
                                   <Volume2 className="h-3.5 w-3.5" />
                                 </button>
+                              </span>
+                            );
+                          }
+                          if (w.status === 'sheikh') {
+                            return (
+                              <span
+                                key={w.key}
+                                style={{animationDelay: `${w.delayMs}ms`}}
+                                className="animate-word-slow font-bold text-[#FCE38A]"
+                              >
+                                {w.raw}
                               </span>
                             );
                           }

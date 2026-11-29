@@ -210,3 +210,77 @@ export function compareArabicWords(
     wrongLetterHint: `نطقت «${spokenRaw}»`,
   };
 }
+
+const SPELLED_MUQATTAAT_MAP: Record<string, string[][]> = {
+  الم: [
+    ['الف', 'لام', 'ميم'],
+    ['الف', 'لم', 'ميم'],
+    ['الميم'],
+  ],
+  المص: [['الف', 'لام', 'ميم', 'صاد']],
+  الر: [['الف', 'لام', 'را']],
+  المر: [['الف', 'لام', 'ميم', 'را']],
+  كهيعص: [['كاف', 'ها', 'يا', 'عين', 'صاد']],
+  طه: [['طا', 'ها']],
+  طسم: [['طا', 'سين', 'ميم']],
+  طس: [['طا', 'سين']],
+  يس: [['يا', 'سين'], ['ياسين']],
+  ص: [['صاد']],
+  حم: [['حا', 'ميم']],
+  عسق: [['عين', 'سين', 'قاف']],
+  ق: [['قاف']],
+  ن: [['نون']],
+};
+
+export function matchSpelledMuqattaatTokens(
+  spokenTokens: string[],
+  startIdx: number,
+  expectedNorm: string,
+): number {
+  const candidates = SPELLED_MUQATTAAT_MAP[expectedNorm];
+  if (!candidates) return 0;
+
+  for (const seq of candidates) {
+    if (startIdx + seq.length > spokenTokens.length) continue;
+    let allOk = true;
+    for (let k = 0; k < seq.length; k++) {
+      const sNorm = normalizeQuranWord(spokenTokens[startIdx + k] || '')
+        .replace(/ء/g, '');
+      if (sNorm !== seq[k]) {
+        allOk = false;
+        break;
+      }
+    }
+    if (allOk) return seq.length;
+  }
+  return 0;
+}
+
+export function isPartialMuqattaatPrefix(
+  spokenTokens: string[],
+  startIdx: number,
+  expectedNorm: string,
+): boolean {
+  const candidates = SPELLED_MUQATTAAT_MAP[expectedNorm];
+  if (!candidates || startIdx >= spokenTokens.length) return false;
+  const remainingCount = spokenTokens.length - startIdx;
+
+  for (const seq of candidates) {
+    if (remainingCount >= seq.length) continue;
+    let prefixOk = true;
+    for (let k = 0; k < remainingCount; k++) {
+      const sNorm = normalizeQuranWord(spokenTokens[startIdx + k] || '').replace(
+        /ء/g,
+        '',
+      );
+      if (sNorm !== seq[k]) {
+        prefixOk = false;
+        break;
+      }
+    }
+    if (prefixOk) return true;
+  }
+  return false;
+}
+
+
