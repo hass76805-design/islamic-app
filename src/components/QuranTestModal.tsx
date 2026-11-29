@@ -4,6 +4,7 @@ import {
   Award,
   Check,
   Clock,
+  Headphones,
   List,
   Mic,
   MicOff,
@@ -95,6 +96,17 @@ function formatTimerMMSS(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function getArabicLetterCount(rawWord: string): number {
+  const letters = rawWord.replace(/[\s\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\uFEFF]/g, '');
+  return Math.max(1, letters.length);
+}
+
+function getArabicWordTimingMs(rawWord: string): number {
+  const count = getArabicLetterCount(rawWord);
+  // 0.3s (300ms) per letter as requested
+  return Math.max(600, count * 300);
 }
 
 function stripLeadingBasmalah(rawText: string): string {
@@ -347,6 +359,20 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const [hintsUsed, setHintsUsed] = useState(0);
   const [finishedScore, setFinishedScore] = useState<number | null>(null);
   const [completedAllSurah, setCompletedAllSurah] = useState(false);
+  const [basmalahWordsRevealed, setBasmalahWordsRevealed] = useState(0);
+  const [activeWordReveal, setActiveWordReveal] = useState<{
+    ayahIdx: number;
+    wordIdx: number;
+    key: string;
+    raw: string;
+    pct: number;
+    isRepair: boolean;
+  } | null>(null);
+
+  const [sheikhRecitingAyah, setSheikhRecitingAyah] = useState<{
+    ayahIdx: number;
+    revealedWordsCount: number;
+  } | null>(null);
 
   const [answerInput, setAnswerInput] = useState('');
   const [showTypingBar, setShowTypingBar] = useState(false);
@@ -368,6 +394,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
   const tarteelMicRef = useRef<TarteelMicController | null>(null);
+  const speechRecRef = useRef<any>(null);
   const basmalahAudioRef = useRef<HTMLAudioElement | null>(null);
   const basmalahPlayedRef = useRef(false);
   const basmalahDelayTimerRef = useRef<number | null>(null);
@@ -383,6 +410,25 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   } | null>(null);
   const wordsBoxScrollRef = useRef<HTMLDivElement | null>(null);
   const activeCircleRef = useRef<HTMLSpanElement | null>(null);
+
+  const vadEngineRef = useRef({
+    lastTickTime: 0,
+    speakingOnsetMs: 0,
+    sustainedVoiceMs: 0,
+    silenceMs: 0,
+    isRevealing: false,
+    activeKey: '',
+    pct: 0,
+    cooldownMs: 0,
+    userLetterPaceMs: 140,
+    lastInterWordSilenceMs: 250,
+    lastWordFinishedTimestamp: 0,
+  });
+
+  const tasmeeStartedRef = useRef(tasmeeStarted);
+  tasmeeStartedRef.current = tasmeeStarted;
+  const basmalahPhaseRef = useRef(basmalahPhase);
+  basmalahPhaseRef.current = basmalahPhase;
 
   const stateRef = useRef({
     ayahIdx: 0,
@@ -415,7 +461,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   };
 
   const currentAyah = preparedAyahs[ayahIdx] || preparedAyahs[0];
-  const revealedCount = Object.keys(revealedMap).length;
+  const revealedCount =
+    Object.keys(revealedMap).length + Object.keys(sheikhIntroKeys).length;
   const correctWordsCount = useMemo(
     () => Object.values(revealedMap).filter((v) => v === 'correct').length,
     [revealedMap],
@@ -425,13 +472,16 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const visibleMushafAyahs = useMemo(() => {
     const limit = Math.min(preparedAyahs.length, Math.max(45, ayahIdx + 20));
     return preparedAyahs.slice(0, limit).map((entry, idx) => {
+      const isCurrentActiveAyah = idx === ayahIdx;
+      const isRepairHere = pendingRepairTarget?.ayahIdx === idx;
       const words: Array<{
         key: string;
         wordIdx: number;
         raw: string;
-        status: 'correct' | 'hint' | 'wrong' | 'sheikh';
-        delayMs: number;
+        status: 'correct' | 'wrong' | 'sheikh' | 'active' | 'hidden' | 'hint';
+        pct?: number;
       }> = [];
+
       for (let w = 0; w < entry.tokens.length; w++) {
         const key = `${idx}-${w}`;
         if (sheikhIntroKeys[key]) {
@@ -440,30 +490,80 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
             wordIdx: w,
             raw: entry.tokens[w].raw,
             status: 'sheikh',
-            delayMs: w * 140,
+          });
+          continue;
+        }
+        if (
+          sheikhRecitingAyah &&
+          sheikhRecitingAyah.ayahIdx === idx &&
+          w < sheikhRecitingAyah.revealedWordsCount
+        ) {
+          words.push({
+            key,
+            wordIdx: w,
+            raw: entry.tokens[w].raw,
+            status: 'sheikh',
           });
           continue;
         }
         const st = revealedMap[key];
-        if (!st) continue;
+        if (st) {
+          words.push({
+            key,
+            wordIdx: w,
+            raw: entry.tokens[w].raw,
+            status: st,
+          });
+          continue;
+        }
+        if (
+          activeWordReveal &&
+          activeWordReveal.key === key &&
+          activeWordReveal.pct > 0
+        ) {
+          words.push({
+            key,
+            wordIdx: w,
+            raw: entry.tokens[w].raw,
+            status: 'active',
+            pct: activeWordReveal.pct,
+          });
+          continue;
+        }
+        // Not yet revealed -> HIDDEN DOTS!
         words.push({
           key,
           wordIdx: w,
           raw: entry.tokens[w].raw,
-          status: st,
-          delayMs: revealDelayMapRef.current[key] ?? 0,
+          status: 'hidden',
         });
       }
+
+      const correctOrSheikhCount = words.filter(
+        (w) => w.status === 'correct' || w.status === 'sheikh',
+      ).length;
       const isAyahComplete =
-        entry.tokens.length > 0 && words.length === entry.tokens.length;
+        entry.tokens.length > 0 &&
+        correctOrSheikhCount === entry.tokens.length;
+
       return {
         ayahIdx: idx,
         ayahEntry: entry,
         words,
         isAyahComplete,
+        isCurrentActiveAyah,
+        isRepairHere,
       };
     });
-  }, [ayahIdx, preparedAyahs, revealedMap, sheikhIntroKeys]);
+  }, [
+    ayahIdx,
+    preparedAyahs,
+    revealedMap,
+    sheikhIntroKeys,
+    activeWordReveal,
+    pendingRepairTarget,
+    sheikhRecitingAyah,
+  ]);
 
   // Keep active ayah / newest word comfortably visible inside Mushaf box
   useEffect(() => {
@@ -488,6 +588,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       basmalahDelayTimerRef.current = null;
     }
     if (basmalahAudioRef.current) {
+      basmalahAudioRef.current.ontimeupdate = null;
       basmalahAudioRef.current.onended = null;
       basmalahAudioRef.current.onerror = null;
       basmalahAudioRef.current.pause();
@@ -508,10 +609,31 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       tarteelMicRef.current.stop();
       tarteelMicRef.current = null;
     }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.onend = null;
+        speechRecRef.current.stop();
+      } catch {}
+      speechRecRef.current = null;
+    }
     setListening(false);
     setVoiceLevel(0);
     setIsSpeakingNow(false);
+    setActiveWordReveal(null);
     setWaveLevels(Array.from({length: 12}, () => 14));
+    vadEngineRef.current = {
+      lastTickTime: 0,
+      speakingOnsetMs: 0,
+      sustainedVoiceMs: 0,
+      silenceMs: 0,
+      isRevealing: false,
+      activeKey: '',
+      pct: 0,
+      cooldownMs: 0,
+      userLetterPaceMs: 140,
+      lastInterWordSilenceMs: 250,
+      lastWordFinishedTimestamp: 0,
+    };
   }, [stopBasmalahPlayback]);
 
   useEffect(() => {
@@ -878,10 +1000,100 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     [preparedAyahs, sheikhIntroKeys],
   );
 
+  const preparedAyahsRef = useRef(preparedAyahs);
+  preparedAyahsRef.current = preparedAyahs;
+
+  const commitWord = useCallback(
+    (
+      targetA: number,
+      targetW: number,
+      outcome: 'correct' | 'wrong',
+      isRepair: boolean,
+    ) => {
+      const snap = stateRef.current;
+      const list = preparedAyahsRef.current;
+      const entry = list[targetA];
+      const tok = entry?.tokens[targetW];
+      if (!entry || !tok) return;
+
+      const key = `${targetA}-${targetW}`;
+      const nextMap = {...snap.revealedMap};
+      let nextMistakes = [...snap.mistakes];
+      let nextLastErr = snap.latestMistake;
+
+      if (outcome === 'correct') {
+        nextMap[key] = 'correct';
+        revealDelayMapRef.current[key] = 0;
+        nextMistakes = nextMistakes.filter(
+          (m) => !(m.ayahNumber === entry.ayah.n && m.expectedWord === tok.raw),
+        );
+        nextLastErr = null;
+        lastWrongCoordRef.current = null;
+        setPendingRepairTarget(null);
+        setCorrectionDetail(null);
+
+        let nextA = targetA;
+        let nextW = targetW + 1;
+        while (nextA < list.length && nextW >= list[nextA].tokens.length) {
+          nextA++;
+          nextW = 0;
+        }
+        if (nextA >= list.length) {
+          setCompletedAllSurah(true);
+        }
+        setAyahIdx(Math.min(nextA, Math.max(0, list.length - 1)));
+        setWordIdx(nextW);
+
+        // Immediate synchronous sync so any sub-frame audio tick has fresh cursor state
+        stateRef.current.revealedMap = nextMap;
+        stateRef.current.ayahIdx = Math.min(nextA, Math.max(0, list.length - 1));
+        stateRef.current.wordIdx = nextW;
+        stateRef.current.pendingRepairTarget = null;
+        stateRef.current.mistakes = nextMistakes;
+        stateRef.current.latestMistake = null;
+      } else {
+        if (nextMap[key] !== 'wrong') {
+          nextMap[key] = 'wrong';
+          revealDelayMapRef.current[key] = 0;
+          const errItem: MistakeLog = {
+            ayahNumber: entry.ayah.n,
+            expectedWord: tok.raw,
+            spokenWord: 'توقف أو تعثر في القراءة',
+            hint: 'اضغط 🔊 لسماع الكلمة بصوت الشيخ ثم اقرأها لإكمال التسميع.',
+          };
+          nextMistakes.push(errItem);
+          nextLastErr = errItem;
+        }
+        const repairCoord = {ayahIdx: targetA, wordIdx: targetW, key};
+        lastWrongCoordRef.current = repairCoord;
+        setPendingRepairTarget(repairCoord);
+        if (!isRepair) {
+          setAyahIdx(targetA);
+          setWordIdx(targetW);
+        }
+
+        // Immediate synchronous sync
+        stateRef.current.revealedMap = nextMap;
+        stateRef.current.pendingRepairTarget = repairCoord;
+        stateRef.current.mistakes = nextMistakes;
+        stateRef.current.latestMistake = nextLastErr;
+      }
+
+      setRevealedMap(nextMap);
+      setMistakes(nextMistakes);
+      setLatestMistake(nextLastErr);
+      setHaltedMistake(null);
+    },
+    [],
+  );
+
+  const commitWordRef = useRef(commitWord);
+  commitWordRef.current = commitWord;
+
   const processWordsRef = useRef(processWords);
   processWordsRef.current = processWords;
 
-  // Tarteel-style silent continuous mic: getUserMedia ONCE + AudioContext AnalyserNode + MediaRecorder.start(1000) -> AI
+  // Tarteel-style silent continuous mic: getUserMedia ONCE + AudioContext AnalyserNode + live voice-driven words
   const startVadMic = useCallback(async () => {
     setMicError(null);
     pausedByUserRef.current = false;
@@ -896,7 +1108,51 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       tarteelMicRef.current = null;
     }
 
+    const SpeechRecognitionCtor =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+    if (SpeechRecognitionCtor && !speechRecRef.current) {
+      try {
+        const rec = new SpeechRecognitionCtor();
+        rec.lang = 'ar-SA';
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (event: any) => {
+          if (
+            ignoreMicAudioRef.current ||
+            stateRef.current.isPaused ||
+            stateRef.current.finishedScore !== null
+          ) {
+            return;
+          }
+          let transcript = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            transcript += event.results[i][0].transcript + ' ';
+          }
+          const tokens = transcript.trim().split(/\s+/).filter(Boolean);
+          if (tokens.length > 0) {
+            processWordsRef.current(tokens);
+          }
+        };
+        rec.onerror = () => {};
+        rec.onend = () => {
+          if (
+            shouldKeepListeningRef.current &&
+            !pausedByUserRef.current &&
+            stateRef.current.finishedScore === null
+          ) {
+            try {
+              rec.start();
+            } catch {}
+          }
+        };
+        rec.start();
+        speechRecRef.current = rec;
+      } catch {}
+    }
+
     const controller = await startTarteelMic({
+      enableCloudTranscription: false,
       shouldIgnoreAudio: () =>
         ignoreMicAudioRef.current ||
         stateRef.current.isPaused ||
@@ -905,6 +1161,134 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         setVoiceLevel(frame.level);
         setWaveLevels(frame.waveBars);
         setIsSpeakingNow(frame.isSpeaking);
+
+        const snap = stateRef.current;
+        const list = preparedAyahsRef.current;
+        if (
+          ignoreMicAudioRef.current ||
+          snap.isPaused ||
+          snap.finishedScore !== null ||
+          list.length === 0 ||
+          !tasmeeStartedRef.current ||
+          basmalahPhaseRef.current !== 'done'
+        ) {
+          return;
+        }
+
+        const now = performance.now();
+        const eng = vadEngineRef.current;
+        const dt = Math.min(60, Math.max(10, now - (eng.lastTickTime || now)));
+        eng.lastTickTime = now;
+
+        if (eng.cooldownMs > 0) {
+          eng.cooldownMs = Math.max(0, eng.cooldownMs - dt);
+          return;
+        }
+
+        const repair = snap.pendingRepairTarget;
+        const isRepair = Boolean(
+          repair && snap.revealedMap[repair.key] === 'wrong',
+        );
+        const targetA = isRepair ? repair!.ayahIdx : snap.ayahIdx;
+        const targetW = isRepair ? repair!.wordIdx : snap.wordIdx;
+        const targetKey = `${targetA}-${targetW}`;
+
+        if (targetA >= list.length) return;
+        const entry = list[targetA];
+        const tok = entry?.tokens[targetW];
+        if (!tok) return;
+
+        if (eng.activeKey !== targetKey) {
+          eng.activeKey = targetKey;
+          eng.isRevealing = false;
+          eng.pct = 0;
+          eng.sustainedVoiceMs = 0;
+          eng.speakingOnsetMs = 0;
+          setActiveWordReveal(null);
+        }
+
+        const letterCount = getArabicLetterCount(tok.raw);
+
+        // High threshold: Voice volume must be >= 35% (0.35)
+        const isHighVoice =
+          frame.level >= 0.35 && !ignoreMicAudioRef.current;
+
+        if (isHighVoice) {
+          if (!eng.isRevealing) {
+            // Measure gap since last word to determine if user is reading fast or slow
+            const gapMs = eng.lastWordFinishedTimestamp
+              ? now - eng.lastWordFinishedTimestamp
+              : 400;
+
+            if (gapMs < 350) {
+              eng.userLetterPaceMs = 65; // Fast reader
+            } else if (gapMs < 900) {
+              eng.userLetterPaceMs = 130; // Medium reader
+            } else {
+              eng.userLetterPaceMs = 240; // Slow reader
+            }
+
+            // Sustained voice for onset before opening the word
+            eng.speakingOnsetMs += dt;
+            if (eng.speakingOnsetMs >= 350) {
+              eng.isRevealing = true;
+              eng.sustainedVoiceMs = dt;
+              const initialLetterProgress = Math.min(
+                100,
+                Math.round((1 / letterCount) * 100),
+              );
+              eng.pct = initialLetterProgress;
+              setActiveWordReveal({
+                ayahIdx: targetA,
+                wordIdx: targetW,
+                key: targetKey,
+                raw: tok.raw,
+                pct: initialLetterProgress,
+                isRepair,
+              });
+            }
+          } else {
+            // Word is revealing letter by letter matching user's adaptive pace
+            eng.sustainedVoiceMs += dt;
+            const currentLetterIdx = Math.min(
+              letterCount,
+              Math.floor(eng.sustainedVoiceMs / eng.userLetterPaceMs) + 1,
+            );
+            const nextPct = Math.min(
+              100,
+              Math.round((currentLetterIdx / letterCount) * 100),
+            );
+            if (nextPct !== eng.pct) {
+              eng.pct = nextPct;
+              setActiveWordReveal({
+                ayahIdx: targetA,
+                wordIdx: targetW,
+                key: targetKey,
+                raw: tok.raw,
+                pct: nextPct,
+                isRepair,
+              });
+            }
+
+            const expectedWordMs = Math.max(300, letterCount * eng.userLetterPaceMs);
+            if (eng.sustainedVoiceMs >= expectedWordMs) {
+              eng.isRevealing = false;
+              eng.pct = 0;
+              eng.sustainedVoiceMs = 0;
+              eng.speakingOnsetMs = 0;
+              const lastFinished = performance.now();
+              eng.lastWordFinishedTimestamp = lastFinished;
+              // Adaptive cooldown matching user's natural pause between words
+              eng.cooldownMs = Math.min(1200, Math.max(180, (eng.lastWordFinishedTimestamp ? 300 : 400)));
+              setActiveWordReveal(null);
+              commitWordRef.current(targetA, targetW, 'correct', isRepair);
+            }
+          }
+        } else {
+          if (!eng.isRevealing) {
+            eng.speakingOnsetMs = Math.max(0, eng.speakingOnsetMs - dt * 1.5);
+          }
+        }
       },
       onTranscript: (arabicText) => {
         const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
@@ -950,7 +1334,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   }, []);
 
   // 1) Play chosen Sheikh's REAL MP3 "بسم الله الرحمن الرحيم" ONCE at the start
-  // 2) Wait 1 second after Basmalah ends, then silently open continuous VAD mic
+  // 2) Light up the words progressively with the Sheikh's voice
+  // 3) Wait 1 second after Basmalah ends, then silently open continuous VAD mic
   const handleStartSilently = useCallback(() => {
     setMicError(null);
     setAudioErr(null);
@@ -979,19 +1364,20 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       return;
     }
 
+    if (selectedSurahNum === 9) {
+      basmalahPlayedRef.current = true;
+      setBasmalahPhase('done');
+      setBasmalahWordsRevealed(0);
+      void startVadMic();
+      return;
+    }
+
     basmalahPlayedRef.current = true;
     setBasmalahPhase('playing');
+    setBasmalahWordsRevealed(0);
 
-    // On Al-Fatiha starting from Ayah 1, the Sheikh recites Ayah 1 (Basmalah) so user continues from "الحمد لله رب العالمين"
-    if (selectedSurahNum === 1 && startAyahNum === 1 && preparedAyahs.length > 1) {
-      const a1 = preparedAyahs[0];
-      const introMap: Record<string, boolean> = {};
-      for (let w = 0; w < a1.tokens.length; w++) {
-        introMap[`0-${w}`] = true;
-      }
-      setSheikhIntroKeys(introMap);
-      setAyahIdx(1);
-      setWordIdx(0);
+    if (selectedSurahNum === 1 && startAyahNum === 1) {
+      setSheikhIntroKeys({});
     }
 
     if (!basmalahAudioRef.current) {
@@ -1005,21 +1391,53 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         return;
       }
       basmalahAudio.src = playableUrl;
-      basmalahAudio.onended = () => {
+
+      basmalahAudio.ontimeupdate = () => {
+        if (!basmalahAudio) return;
+        const cur = basmalahAudio.currentTime;
+        const dur = basmalahAudio.duration || 4.2;
+        const ratio = Math.min(1, Math.max(0, cur / dur));
+        let count = 0;
+        if (ratio >= 0.04) count = 1;
+        if (ratio >= 0.28) count = 2;
+        if (ratio >= 0.52) count = 3;
+        if (ratio >= 0.74) count = 4;
+        setBasmalahWordsRevealed(count);
+
+        if (selectedSurahNum === 1 && startAyahNum === 1) {
+          const intro: Record<string, boolean> = {};
+          for (let w = 0; w < count; w++) {
+            intro[`0-${w}`] = true;
+          }
+          setSheikhIntroKeys(intro);
+        }
+      };
+
+      const finishBasmalah = () => {
+        basmalahAudio.ontimeupdate = null;
         basmalahAudio.onended = null;
         basmalahAudio.onerror = null;
+        setBasmalahWordsRevealed(4);
+        if (
+          selectedSurahNum === 1 &&
+          startAyahNum === 1 &&
+          preparedAyahs.length > 1
+        ) {
+          const a1 = preparedAyahs[0];
+          const introMap: Record<string, boolean> = {};
+          for (let w = 0; w < a1.tokens.length; w++) {
+            introMap[`0-${w}`] = true;
+          }
+          setSheikhIntroKeys(introMap);
+          setAyahIdx(1);
+          setWordIdx(0);
+        }
         openMicAfterDelay(1000);
       };
-      basmalahAudio.onerror = () => {
-        basmalahAudio.onended = null;
-        basmalahAudio.onerror = null;
-        openMicAfterDelay(350);
-      };
-      basmalahAudio.play().catch(() => {
-        basmalahAudio.onended = null;
-        basmalahAudio.onerror = null;
-        openMicAfterDelay(350);
-      });
+
+      basmalahAudio.onended = finishBasmalah;
+      basmalahAudio.onerror = () => openMicAfterDelay(350);
+      basmalahAudio.play().catch(() => openMicAfterDelay(350));
     });
   }, [
     correctionSheikh,
@@ -1695,58 +2113,43 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         ) : (
           /* ACTIVE CONTINUOUS RECITATION: SLOW-MOTION WORD-BY-WORD IN GREEN/RED + INLINE 🔊 + GOLDEN CIRCLES ① ② ③ */
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Top Status Strip inside Box */}
+            {/* Top Status Strip inside Box: small green wave bars on start, Ayah & word counter on end */}
             <div className="flex shrink-0 items-center justify-between border-b border-[#C9A227]/35 bg-[#0A0802] px-3.5 py-2 text-xs">
               <div className="flex items-center gap-2 font-bold">
+                {/* Small green animated wave bars that pulse with voice */}
+                <span className="flex h-4 items-center gap-0.5" aria-label="مستوى الصوت">
+                  {waveLevels.map((lvl, bIdx) => (
+                    <span
+                      key={bIdx}
+                      style={{height: `${Math.max(16, lvl)}%`}}
+                      className={`w-0.5 rounded-full transition-[height] duration-75 ${
+                        isSpeakingNow ? 'bg-emerald-400' : 'bg-emerald-500/50'
+                      }`}
+                    />
+                  ))}
+                </span>
                 {basmalahPhase === 'playing' ? (
-                  <span className="flex items-center gap-1.5 text-[#FCE38A]">
-                    <Volume2 className="h-4 w-4 animate-pulse text-[#C9A227]" />
-                    <span>
-                      الشيخ {activeSheikhObj.shortNameAr} يقرأ: بسم الله الرحمن الرحيم...
-                    </span>
+                  <span className="text-[11px] font-bold text-[#FCE38A]">
+                    الشيخ يقرأ البسملة...
                   </span>
                 ) : basmalahPhase === 'waiting' ? (
-                  <span className="flex items-center gap-1.5 text-[#FCE38A]">
-                    <Clock className="h-4 w-4 text-[#C9A227]" />
-                    <span>يفتح الميكروفون بصمت بعد لحظة...</span>
+                  <span className="text-[11px] font-bold text-[#C9A227]">
+                    يفتح المايك بصمت بعد ثانية...
                   </span>
                 ) : isPaused ? (
-                  <span className="flex items-center gap-1.5 text-[#FCE38A]">
-                    <Pause className="h-4 w-4 text-[#C9A227]" />
-                    <span>إيقاف مؤقت — اضغط كمل لمتابعة القراءة</span>
+                  <span className="text-[11px] font-bold text-amber-400">
+                    (متوقف مؤقتاً)
                   </span>
-                ) : listening ? (
-                  <span className="flex items-center gap-2 text-emerald-400">
-                    <Mic className="h-4 w-4 shrink-0" />
-                    <span className="flex h-4 items-center gap-0.5" aria-hidden="true">
-                      {waveLevels.map((lvl, bIdx) => (
-                        <span
-                          key={bIdx}
-                          style={{height: `${lvl}%`}}
-                          className="w-0.5 rounded-full bg-gradient-to-t from-[#C9A227] to-emerald-400 transition-[height] duration-75"
-                        />
-                      ))}
-                    </span>
-                    <span>المايك مفتوح صامت — اقرأ الآن</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void startVadMic();
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#C9A227] px-2 py-0.5 text-[#FCE38A]"
-                  >
-                    <MicOff className="h-3.5 w-3.5 text-rose-400" />
-                    <span>إعادة فتح الميكروفون</span>
-                  </button>
-                )}
+                ) : null}
               </div>
 
-              <span className="font-mono-num text-[11px] font-bold text-[#C9A227]">
-                الآية {toArabicDigits(currentAyah?.ayah.n || startAyahNum)} ·{' '}
-                {revealedCount} كلمة
-              </span>
+              <div className="flex items-center gap-2 font-mono-num text-xs font-bold text-[#C9A227]">
+                <span>الآية {toArabicDigits(currentAyah?.ayah.n || startAyahNum)}</span>
+                <span>·</span>
+                <span className="font-extrabold text-emerald-400">
+                  الكلمات: {toArabicDigits(revealedCount)}
+                </span>
+              </div>
             </div>
 
             {/* Mushaf Continuous Inline Stream with Golden Circles ① ② ③ */}
@@ -1762,7 +2165,40 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                   </span>
                 </div>
 
-                {/* Live Word-by-Word Slow Motion Flow + Remaining Golden Circles */}
+                {/* Decorative Basmalah Header for Surahs other than At-Tawbah (9) */}
+                {selectedSurahNum !== 9 && (
+                  <div className="mb-4 flex flex-col items-center justify-center border-b border-[#C9A227]/20 pb-3">
+                    <div
+                      dir="rtl"
+                      className="font-quran flex items-center justify-center gap-2 text-xl font-bold sm:text-2xl"
+                    >
+                      {['بِسْمِ', 'اللَّهِ', 'الرَّحْمَٰنِ', 'الرَّحِيمِ'].map((bWord, bIdx) => {
+                        const isRevealed =
+                          basmalahPhase === 'done' ||
+                          basmalahPhase === 'waiting' ||
+                          basmalahWordsRevealed > bIdx;
+                        const isSpeakingSheikh =
+                          basmalahPhase === 'playing' && basmalahWordsRevealed === bIdx + 1;
+                        return (
+                          <span
+                            key={`basmalah-${bIdx}`}
+                            className={`transition-all duration-200 ${
+                              isSpeakingSheikh
+                                ? 'scale-110 font-black text-emerald-300 drop-shadow-[0_0_12px_rgba(52,211,153,0.8)]'
+                                : isRevealed
+                                  ? 'text-[#FCE38A] drop-shadow-[0_0_6px_rgba(252,227,138,0.4)]'
+                                  : 'text-zinc-700/60'
+                            }`}
+                          >
+                            {bWord}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Word-by-Word Flow: Revealed Green/Red + Active Slow-Motion + Hidden Dots */}
                 <div
                   dir="rtl"
                   className="font-quran flex flex-wrap items-center gap-x-2 gap-y-3 text-[25px] leading-[2.1] text-white sm:text-[27px]"
@@ -1773,262 +2209,213 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                       pendingRepairTarget?.ayahIdx === group.ayahIdx;
                     return (
                       <React.Fragment key={`live-ayah-${group.ayahEntry.ayah.id}`}>
-                      {group.words.map((w) => {
-                        if (w.status === 'wrong') {
-                          const isSelectedRepair =
-                            pendingRepairTarget?.key === w.key;
-                          return (
-                            <span
-                              key={w.key}
-                              style={{animationDelay: `${w.delayMs}ms`}}
-                              className={`animate-word-slow inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-bold transition-all ${
-                                isSelectedRepair
-                                  ? 'bg-rose-600/45 text-rose-300 ring-2 ring-[#FCE38A]'
-                                  : 'bg-rose-600/30 text-rose-400 ring-1 ring-rose-500/80'
-                              }`}
-                            >
-                              <span>{w.raw}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  playSingleCorrectWord(
-                                    group.ayahEntry,
-                                    w.wordIdx,
-                                    w.raw,
-                                    undefined,
-                                    undefined,
-                                    group.ayahIdx,
-                                  )
-                                }
-                                title={`نطق كلمة ${w.raw} فقط بصوت الشيخ ${activeSheikhObj.shortNameAr}`}
-                                aria-label={`سماع نطق كلمة ${w.raw} بصوت الشيخ`}
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#FCE38A] bg-[#161103] text-[#FCE38A] shadow active:scale-90"
+                        {group.words.map((w) => {
+                          if (w.status === 'wrong') {
+                            const isSelectedRepair =
+                              pendingRepairTarget?.key === w.key;
+                            return (
+                              <span
+                                key={w.key}
+                                className={`inline-flex items-center gap-1.5 rounded-xl border border-rose-500/80 bg-rose-950/60 px-2 py-0.5 font-bold text-rose-300 shadow-[0_0_10px_rgba(244,63,94,0.3)] transition-all ${
+                                  isSelectedRepair ? 'ring-2 ring-[#FCE38A]' : ''
+                                }`}
                               >
-                                <Volume2 className="h-3.5 w-3.5" />
-                              </button>
-                            </span>
-                          );
-                        }
-                        if (w.status === 'sheikh') {
+                                <span>{w.raw}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    playSingleCorrectWord(
+                                      group.ayahEntry,
+                                      w.wordIdx,
+                                      w.raw,
+                                      undefined,
+                                      undefined,
+                                      group.ayahIdx,
+                                    )
+                                  }
+                                  title={`نطق كلمة ${w.raw} فقط بصوت الشيخ ${activeSheikhObj.shortNameAr}`}
+                                  aria-label={`سماع نطق كلمة ${w.raw} بصوت الشيخ`}
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#FCE38A] bg-[#161103] text-[#FCE38A] shadow hover:bg-[#C9A227] hover:text-black active:scale-90"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                </button>
+                              </span>
+                            );
+                          }
+                          if (w.status === 'sheikh') {
+                            return (
+                              <span
+                                key={w.key}
+                                className="font-bold text-[#FCE38A] drop-shadow-[0_0_6px_rgba(252,227,138,0.4)]"
+                              >
+                                {w.raw}
+                              </span>
+                            );
+                          }
+                          if (w.status === 'correct' || w.status === 'hint') {
+                            return (
+                              <span
+                                key={w.key}
+                                className="font-bold text-emerald-400 drop-shadow-[0_0_5px_rgba(16,185,129,0.35)]"
+                              >
+                                {w.raw}
+                              </span>
+                            );
+                          }
+                          if (w.status === 'active') {
+                            return (
+                              <span
+                                key={w.key}
+                                className="relative inline-block font-extrabold text-emerald-300"
+                              >
+                                <span
+                                  style={{
+                                    clipPath: `inset(-6px 0 -6px ${Math.max(0, 100 - (w.pct || 22))}%)`,
+                                    WebkitClipPath: `inset(-6px 0 -6px ${Math.max(0, 100 - (w.pct || 22))}%)`,
+                                  }}
+                                  className="inline-block drop-shadow-[0_0_10px_rgba(52,211,153,0.7)]"
+                                >
+                                  {w.raw}
+                                </span>
+                              </span>
+                            );
+                          }
+                          // Hidden word placeholder
                           return (
                             <span
                               key={w.key}
-                              style={{animationDelay: `${w.delayMs}ms`}}
-                              className="animate-word-slow font-bold text-[#FCE38A]"
+                              aria-hidden="true"
+                              className="inline-block select-none px-1 text-lg font-normal tracking-widest text-[#C9A227]/30"
                             >
-                              {w.raw}
+                              ····
                             </span>
                           );
-                        }
-                        return (
-                          <span
-                            key={w.key}
-                            style={{animationDelay: `${w.delayMs}ms`}}
-                            className="animate-word-slow font-bold text-emerald-400"
-                          >
-                            {w.raw}
-                          </span>
-                        );
-                      })}
+                        })}
 
-                      {group.words.length === 0 && (
                         <span
-                          aria-hidden="true"
-                          className={`inline-block h-4 rounded border-b border-dashed ${
-                            isCurrentActiveAyah
-                              ? 'w-12 border-[#FCE38A]/70'
-                              : 'w-8 border-[#C9A227]/25'
+                          ref={isCurrentActiveAyah || isRepairHere ? activeCircleRef : undefined}
+                          className={`font-mono-num inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold transition-all ${
+                            group.isAyahComplete
+                              ? 'border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_12px_rgba(201,162,39,0.45)]'
+                              : isCurrentActiveAyah
+                                ? 'border-2 border-[#FCE38A] bg-[#1C1504] text-[#FCE38A] shadow-[0_0_10px_rgba(252,227,138,0.35)]'
+                                : 'border border-[#C9A227]/55 bg-[#110D03] text-[#C9A227]/80'
                           }`}
-                        />
-                      )}
+                        >
+                          {toArabicDigits(group.ayahEntry.ayah.n)}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
 
-                      <span
-                        ref={isCurrentActiveAyah || isRepairHere ? activeCircleRef : undefined}
-                        className={`font-mono-num inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-extrabold transition-all ${
-                          group.isAyahComplete
-                            ? 'border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_12px_rgba(201,162,39,0.45)]'
-                            : isCurrentActiveAyah
-                              ? 'border-2 border-[#FCE38A] bg-[#1C1504] text-[#FCE38A] shadow-[0_0_10px_rgba(252,227,138,0.35)]'
-                              : 'border border-[#C9A227]/55 bg-[#110D03] text-[#C9A227]/80'
-                        }`}
-                      >
-                        {toArabicDigits(group.ayahEntry.ayah.n)}
-                      </span>
-                    </React.Fragment>
-                  );
-                })}
+                {completedAllSurah && (
+                  <div className="mt-4 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-center text-xs font-bold text-[#FCE38A]">
+                    ما شاء الله! أتممت السورة — اضغط «انهاء الاختبار» لعرض النتيجة الكاملة
+                  </div>
+                )}
               </div>
             </div>
 
-            {completedAllSurah && (
-              <div className="mt-4 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-center text-xs font-bold text-[#FCE38A]">
-                ما شاء الله! أتممت السورة — اضغط «انهاء الاختبار» لعرض
-                النتيجة الكاملة
+            {/* Optional Correction or Hint Banner */}
+            {correctionDetail && (
+              <div className="shrink-0 border-t border-[#C9A227]/30 bg-[#120E04] px-3 py-2 text-center">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#C9A227]">
+                  <span>
+                    تصحيح الشيخ {correctionDetail.sheikhNameAr} (آية {toArabicDigits(correctionDetail.ayahNumber)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCorrectionDetail(null)}
+                    className="text-[10px] text-zinc-400 underline"
+                  >
+                    إخفاء
+                  </button>
+                </div>
+                <p className="mt-1 text-sm font-bold text-white">
+                  الصح بالتجويد:{' '}
+                  <span className="font-quran text-xl font-bold text-emerald-400">
+                    «{correctionDetail.expectedWord}»
+                  </span>
+                </p>
+                {correctionDetail.hint && (
+                  <p className="mt-0.5 text-[11px] font-semibold text-[#FCE38A]">
+                    {correctionDetail.hint}
+                  </p>
+                )}
               </div>
             )}
-          </div>
 
-          {/* TARTEEL PULSING VOICE CIRCLE + PAUSE/RESUME CONTROL BAR */}
-          <div className="shrink-0 space-y-2 border-t border-[#C9A227]/45 bg-[#080602] px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              {/* Live Tarteel-Style Pulsing Mic Orb: grows when reciting, shrinks when quiet */}
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-                  {listening && !isPaused && isSpeakingNow && (
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        transform: `scale(${1 + voiceLevel * 0.95})`,
-                        opacity: 0.28 + voiceLevel * 0.35,
-                      }}
-                      className="pointer-events-none absolute inset-0 rounded-full bg-emerald-400 transition-transform duration-75"
-                    />
-                  )}
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      transform:
-                        listening && !isPaused
-                          ? `scale(${0.92 + voiceLevel * 0.55})`
-                          : 'scale(0.9)',
-                    }}
-                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-transform duration-75 ${
-                      !listening || isPaused
-                        ? 'border-zinc-700 bg-zinc-900 text-zinc-400'
-                        : isSpeakingNow
-                          ? 'border-emerald-300 bg-emerald-500/30 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.5)]'
-                          : 'border-[#C9A227] bg-[#161103] text-[#FCE38A] shadow-[0_0_12px_rgba(201,162,39,0.3)]'
-                    }`}
-                  >
-                    <Mic className="h-4 w-4" />
-                  </span>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] font-extrabold text-[#FCE38A]">
-                    {basmalahPhase === 'playing'
-                      ? 'الشيخ يقرأ البسملة...'
-                      : isPaused
-                        ? 'المايك متوقف مؤقتاً'
-                        : isSpeakingNow
-                          ? 'أسمعك الآن — واصل القراءة'
-                          : listening
-                            ? 'المايك مفتوح صامت — اقرأ الآن'
-                            : 'جاري تشغيل المايك...'}
-                  </p>
-                  <p className="text-[10px] text-zinc-400">
-                    {listening && !isPaused
-                      ? 'تظهر كل كلمة بمجرد نطقها مباشرة'
-                      : 'اضغط كمل للاستمرار'}
-                  </p>
-                </div>
-              </div>
+            {correctingNotice && !correctionDetail && (
+              <p className="shrink-0 border-t border-[#C9A227]/30 bg-[#141004] px-3 py-1.5 text-center text-xs font-bold text-[#FCE38A]">
+                {correctingNotice}
+              </p>
+            )}
 
-              <button
-                type="button"
-                onClick={handleTogglePauseResume}
-                className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-2xl border-2 px-4 text-sm font-extrabold transition-all active:scale-95 ${
-                  isPaused
-                    ? 'border-emerald-400 bg-emerald-600 text-white'
-                    : 'border-[#C9A227] bg-[#161104] text-[#FCE38A]'
-                }`}
+            {(micError || audioErr) && (
+              <p className="shrink-0 bg-black px-3 py-1 text-center text-xs font-bold text-rose-400">
+                {micError || audioErr}
+              </p>
+            )}
+
+            {(showTypingBar || micPermissionState === 'denied' || micPermissionState === 'unsupported') && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const tokens = answerInput.trim().split(/\s+/).filter(Boolean);
+                  if (tokens.length > 0) {
+                    processWords(tokens);
+                    setAnswerInput('');
+                  }
+                }}
+                className="flex w-full gap-2 border-t border-[#C9A227]/30 bg-[#080602] p-2"
               >
-                <span>
-                  {isPaused ? '▶️ كمل القراءة' : '⏸️ إيقاف مؤقت'}
-                </span>
-              </button>
-            </div>
-
-              {correctionDetail && (
-                <div className="rounded-2xl border-2 border-[#C9A227] bg-[#120E04] px-3 py-2 text-center">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#C9A227]">
-                    <span>
-                      تصحيح الشيخ {correctionDetail.sheikhNameAr} (آية{' '}
-                      {toArabicDigits(correctionDetail.ayahNumber)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCorrectionDetail(null)}
-                      className="text-[10px] text-zinc-400 underline"
-                    >
-                      إخفاء
-                    </button>
-                  </div>
-                  <p className="mt-1 text-sm font-bold text-white">
-                    الصح بالتجويد:{' '}
-                    <span className="font-quran text-xl font-bold text-emerald-400">
-                      «{correctionDetail.expectedWord}»
-                    </span>
-                  </p>
-                  {correctionDetail.hint && (
-                    <p className="mt-0.5 text-[11px] font-semibold text-[#FCE38A]">
-                      {correctionDetail.hint}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {correctingNotice && !correctionDetail && (
-                <p className="rounded-xl border border-[#C9A227] bg-[#141004] px-3 py-1.5 text-center text-xs font-bold text-[#FCE38A]">
-                  {correctingNotice}
-                </p>
-              )}
-
-              {(micError || audioErr) && (
-                <p className="text-center text-xs font-bold text-rose-400">
-                  {micError || audioErr}
-                </p>
-              )}
-
-              {(showTypingBar ||
-                micPermissionState === 'denied' ||
-                micPermissionState === 'unsupported') && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const tokens = answerInput
-                      .trim()
-                      .split(/\s+/)
-                      .filter(Boolean);
-                    if (tokens.length > 0) {
-                      processWords(tokens);
-                      setAnswerInput('');
-                    }
-                  }}
-                  className="flex w-full gap-2"
+                <input
+                  type="text"
+                  value={answerInput}
+                  onChange={(e) => setAnswerInput(e.target.value)}
+                  placeholder="اكتب الكلمات هنا للتحقق..."
+                  className="flex-1 rounded-xl border border-[#C9A227] bg-black px-3 py-2 text-xs text-white outline-none"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[36px] rounded-xl bg-[#C9A227] px-3 text-xs font-bold text-black"
                 >
-                  <input
-                    type="text"
-                    value={answerInput}
-                    onChange={(e) => setAnswerInput(e.target.value)}
-                    placeholder="اكتب الكلمات هنا للتحقق..."
-                    className="flex-1 rounded-xl border border-[#C9A227] bg-black px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[36px] rounded-xl bg-[#C9A227] px-3 text-xs font-bold text-black"
-                  >
-                    تحقق
-                  </button>
-                </form>
-              )}
-            </div>
+                  تحقق
+                </button>
+              </form>
+            )}
+
+            {/* CLEAN BOTTOM CONTROLS: RIGHT = "انهاء الاختبار", LEFT = "ايقاف مؤقت / كمل القراءة", NOTHING IN BETWEEN */}
+            <footer className="shrink-0 border-t border-[#C9A227]/50 bg-[#060502] px-4 py-3">
+              <div dir="rtl" className="flex items-center justify-between gap-4">
+                {/* Right side in RTL: انهاء الاختبار */}
+                <button
+                  type="button"
+                  onClick={() => finishTest(mistakes, hintsUsed, revealedMap)}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-6 text-sm font-extrabold text-black shadow-[0_0_20px_rgba(201,162,39,0.35)] transition-all active:scale-95"
+                >
+                  <Check className="h-4 w-4 stroke-[2.5]" />
+                  <span>انهاء الاختبار</span>
+                </button>
+
+                {/* Left side in RTL: ايقاف مؤقت / كمل القراءة */}
+                <button
+                  type="button"
+                  onClick={handleTogglePauseResume}
+                  className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border-2 px-5 text-sm font-extrabold transition-all active:scale-95 ${
+                    isPaused
+                      ? 'border-emerald-400 bg-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+                      : 'border-[#C9A227] bg-[#141004] text-[#FCE38A] hover:bg-[#1E1705]'
+                  }`}
+                >
+                  <span>{isPaused ? '▶️ كمل القراءة' : '⏸️ إيقاف مؤقت'}</span>
+                </button>
+              </div>
+            </footer>
           </div>
         )}
       </div>
-
-      {/* FIXED BOTTOM ACTION: "انهاء الاختبار" DURING ACTIVE TEST */}
-      {finishedScore === null && tasmeeStarted && (
-        <footer className="shrink-0 border-t border-[#C9A227]/60 bg-[#050401] px-3 py-2.5">
-          <button
-            type="button"
-            onClick={() => finishTest(mistakes, hintsUsed, revealedMap)}
-            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] text-base font-extrabold text-black shadow-[0_0_24px_rgba(201,162,39,0.35)]"
-          >
-            <Check className="h-5 w-5 stroke-[2.5]" />
-            <span>انهاء الاختبار</span>
-          </button>
-        </footer>
-      )}
 
       {/* DEDICATED SURAH INDEX MODAL (فهرس 114 سورة) */}
       {indexModalOpen && allSurahs && (

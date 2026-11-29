@@ -10,6 +10,8 @@ export interface TarteelVoiceFrame {
 export interface TarteelMicOptions {
   /** Called at ~30fps with smooth live voice level & wave bars */
   onVoiceFrame?: (frame: TarteelVoiceFrame) => void;
+  /** Whether to stream audio to cloud Whisper API (defaults to false for 100% local, zero-quota recitation) */
+  enableCloudTranscription?: boolean;
   /** Called immediately whenever AI returns spoken Arabic words for a 1s chunk */
   onTranscript?: (arabicText: string) => void;
   /** Optional check: when true, discard captured audio (e.g., while Sheikh MP3 plays) */
@@ -259,7 +261,11 @@ export async function startTarteelMic(
   };
 
   const dispatchAudioSlice = (fallbackBlob: Blob) => {
-    if (closedByUser || options.shouldIgnoreAudio?.()) {
+    if (
+      closedByUser ||
+      options.shouldIgnoreAudio?.() ||
+      !options.enableCloudTranscription
+    ) {
       hadVoiceInWindow = false;
       voiceFramesInWindow = 0;
       lastDispatchedSample = totalWrittenSamples;
@@ -447,10 +453,10 @@ export async function startTarteelMic(
       if (noiseSamples.length < 18) {
         noiseSamples.push(rms);
         const avg = noiseSamples.reduce((a, b) => a + b, 0) / noiseSamples.length;
-        noiseFloor = Math.max(0.007, Math.min(0.028, avg));
+        noiseFloor = Math.max(0.005, Math.min(0.024, avg));
       }
 
-      const speechThreshold = Math.max(0.017, noiseFloor * 2.05);
+      const speechThreshold = Math.max(0.011, noiseFloor * 1.55);
       const isSpeaking =
         rms >= speechThreshold && !options.shouldIgnoreAudio?.();
 
