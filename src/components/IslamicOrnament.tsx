@@ -25,22 +25,59 @@ export const RubElHizbIcon: React.FC<{className?: string}> = ({className = 'w-6 
   </svg>
 );
 
+export interface SurahHeaderStyleProps {
+  backgroundColor?: string;
+  borderColor?: string;
+  titleColor?: string;
+  subtitleColor?: string;
+  iconColor?: string;
+  fontFamily?: string;
+}
+
 export const SurahHeaderFrame: React.FC<{
   title: string;
   subtitle?: string;
-}> = ({title, subtitle}) => (
-  <div className="relative my-4 flex items-center justify-between overflow-hidden rounded-2xl border-2 border-[#C9A227] bg-[#FBF6E6] px-5 py-3 text-[#5C4308] shadow-sm dark:bg-[#0D0A02] dark:text-[#F3D56B]">
-    <RubElHizbIcon className="h-7 w-7 shrink-0 text-[#C9A227]" />
-    <div className="text-center">
-      <h3 className="font-quran text-2xl font-bold tracking-wide text-[#7A5908] dark:text-[#F3D56B]">
+  styleProps?: SurahHeaderStyleProps;
+}> = ({title, subtitle, styleProps}) => (
+  <div
+    className="relative my-4 flex items-center justify-between overflow-hidden rounded-2xl border-2 border-[#C9A227] bg-[#FBF6E6] px-5 py-3 text-[#5C4308] shadow-sm dark:bg-[#0D0A02] dark:text-[#F3D56B]"
+    style={
+      styleProps
+        ? {
+            backgroundColor: styleProps.backgroundColor,
+            borderColor: styleProps.borderColor,
+          }
+        : undefined
+    }
+  >
+    <RubElHizbIcon
+      className={`h-7 w-7 shrink-0 ${styleProps?.iconColor ? '' : 'text-[#C9A227]'}`}
+    />
+    <div className="min-w-0 px-2 text-center">
+      <h3
+        className="font-quran truncate text-2xl font-bold tracking-wide text-[#7A5908] dark:text-[#F3D56B]"
+        style={
+          styleProps
+            ? {
+                color: styleProps.titleColor,
+                fontFamily: styleProps.fontFamily,
+              }
+            : undefined
+        }
+      >
         {title}
       </h3>
       {subtitle && (
-        <p className="mt-0.5 text-xs font-semibold text-[#9A7415] dark:text-zinc-300">
+        <p
+          className="mt-0.5 text-xs font-semibold text-[#9A7415] dark:text-zinc-300"
+          style={styleProps?.subtitleColor ? {color: styleProps.subtitleColor} : undefined}
+        >
           {subtitle}
         </p>
       )}
     </div>
-    <RubElHizbIcon className="h-7 w-7 shrink-0 text-[#C9A227]" />
+    <RubElHizbIcon
+      className={`h-7 w-7 shrink-0 ${styleProps?.iconColor ? '' : 'text-[#C9A227]'}`}
+    />
   </div>
 );

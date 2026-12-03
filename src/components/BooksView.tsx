@@ -1,22 +1,58 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   BookMarked,
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Heart,
+  Loader2,
   Search,
   Sparkles,
 } from 'lucide-react';
 import {
   BUKHARI_BOOKS,
   BUKHARI_HADITHS,
+  BukhariHadith,
   CLASSIC_BOOKS,
+  CompactBukhariRaw,
+  hydrateBukhariEntry,
 } from '../data/bukhariData';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 import {useSectionScrollResume} from '../hooks/useSectionResume';
+import {loadOfflineJson} from '../utils/offlineAudioCache';
 
 type BooksTab = 'bukhari' | 'nawawi' | 'riyad';
+
+const PAGE_SIZE = 25;
+
+const LEGACY_BOOK_ID_MAP: Record<string, string> = {
+  wahi: 'book-1',
+  iman: 'book-2',
+  ilm: 'book-3',
+  wudu: 'book-4',
+  salah: 'book-8',
+  juma: 'book-11',
+  zakah: 'book-24',
+  sawm: 'book-30',
+  hajj: 'book-25',
+  buyu: 'book-34',
+  jihad: 'book-56',
+  anbiya: 'book-60',
+  manaqib: 'book-61',
+  tafseer: 'book-65',
+  nikah: 'book-67',
+  atima: 'book-70',
+  tibb: 'book-76',
+  adab: 'book-78',
+  daawat: 'book-80',
+  riqaq: 'book-81',
+  qadar: 'book-82',
+  tawheed: 'book-97',
+};
+
+let cachedFullBukhari: BukhariHadith[] | null = null;
 
 function normalizeAr(text: string): string {
   return text
@@ -36,19 +72,64 @@ export const BooksView: React.FC = () => {
     'alzahabi_books_tab_v1',
     'bukhari',
   );
-  const [selectedBookId, setSelectedBookId] = useLocalStorage<string>(
+  const [rawSelectedBookId, setSelectedBookId] = useLocalStorage<string>(
     'alzahabi_books_filter_v1',
     'all',
   );
+  const selectedBookId =
+    LEGACY_BOOK_ID_MAP[rawSelectedBookId] || rawSelectedBookId;
+
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fullBukhari, setFullBukhari] = useState<BukhariHadith[]>(
+    () => cachedFullBukhari || BUKHARI_HADITHS,
+  );
+  const [loadingFull, setLoadingFull] = useState(!cachedFullBukhari);
   useSectionScrollResume(`alzahabi_books_scroll_${activeTab}_v1`);
   const [favorites, setFavorites] = useLocalStorage<string[]>(
     'alzahabi_bukhari_favs_v1',
     [],
   );
 
+  useEffect(() => {
+    let active = true;
+    if (cachedFullBukhari) {
+      setFullBukhari(cachedFullBukhari);
+      setLoadingFull(false);
+      return;
+    }
+    loadOfflineJson<CompactBukhariRaw[]>('/data/bukhari.json')
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const hydrated = rows.map(hydrateBukhariEntry);
+        cachedFullBukhari = hydrated;
+        if (active) {
+          setFullBukhari(hydrated);
+          setLoadingFull(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoadingFull(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedBookId, query, activeTab]);
+
   const favSet = useMemo(() => new Set(favorites), [favorites]);
+
+  const countsByBookId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const h of fullBukhari) {
+      map.set(h.bookId, (map.get(h.bookId) || 0) + 1);
+    }
+    return map;
+  }, [fullBukhari]);
 
   const toggleFav = (id: string) => {
     setFavorites((prev) =>
@@ -72,7 +153,7 @@ export const BooksView: React.FC = () => {
     const numQuery = parseInt(qRaw, 10);
     const isNumSearch = !Number.isNaN(numQuery) && String(numQuery) === qRaw;
 
-    return BUKHARI_HADITHS.filter((h) => {
+    return fullBukhari.filter((h) => {
       if (selectedBookId === 'favs' && !favSet.has(h.id)) return false;
       if (
         selectedBookId !== 'all' &&
@@ -88,11 +169,17 @@ export const BooksView: React.FC = () => {
         normalizeAr(h.textAr).includes(qNorm) ||
         normalizeAr(h.bookNameAr).includes(qNorm) ||
         normalizeAr(h.chapterAr).includes(qNorm) ||
-        normalizeAr(h.narratorAr).includes(qNorm) ||
-        normalizeAr(h.benefitAr).includes(qNorm)
+        normalizeAr(h.narratorAr).includes(qNorm)
       );
     });
-  }, [selectedBookId, query, favSet]);
+  }, [fullBukhari, selectedBookId, query, favSet]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBukhari.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedBukhari = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredBukhari.slice(start, start + PAGE_SIZE);
+  }, [filteredBukhari, safePage]);
 
   const activeClassicBook = useMemo(() => {
     if (activeTab === 'bukhari') return null;
@@ -121,10 +208,11 @@ export const BooksView: React.FC = () => {
           </span>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              صحيح البخاري والكتب الإسلامية
+              صحيح البخاري كاملًا والكتب الإسلامية
             </h2>
             <p className="text-[11px] text-[#9A7415] dark:text-[#C9A227]">
-              مرتب حسب أبواب صحيح البخاري مع البحث والمفضلة بدون نت
+              صحيح البخاري كامل ({toArabicDigits(BUKHARI_BOOKS.length)} كتابًا ·{' '}
+              {toArabicDigits(fullBukhari.length)} حديثًا بالنص الكامل)
             </p>
           </div>
         </div>
@@ -161,7 +249,7 @@ export const BooksView: React.FC = () => {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               activeTab === 'bukhari'
-                ? 'ابحث بكلمة من الحديث، الراوي، الباب، أو رقم الحديث...'
+                ? 'ابحث في 7580 حديثًا (نص الحديث، اسم الكتاب، أو رقم الحديث مثل 1 أو 7563)...'
                 : 'ابحث في أحاديث الكتاب...'
             }
             className="min-h-[42px] w-full rounded-xl border border-[#C9A227]/65 bg-slate-50 py-2 pr-9 pl-3 text-xs font-bold text-slate-900 outline-none focus:border-[#C9A227] dark:bg-[#0B0B0B] dark:text-white"
@@ -171,34 +259,45 @@ export const BooksView: React.FC = () => {
 
       {activeTab === 'bukhari' ? (
         <>
-          {/* 22 Bukhari Books Horizontal Filter & Select */}
+          {/* All 97 Bukhari Books Selector & Pills */}
           <div className="space-y-2.5 rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 dark:bg-[#050505]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#9A7415] dark:text-[#FCE38A]">
                 فهرس كتب صحيح البخاري ({toArabicDigits(BUKHARI_BOOKS.length)} كتابًا)
               </span>
-              <span className="font-mono-num text-[11px] font-bold text-[#C9A227]">
-                النتائج: {toArabicDigits(filteredBukhari.length)}
-              </span>
+              <div className="flex items-center gap-2">
+                {loadingFull && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C9A227]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    جاري تحميل الصحيح كاملًا...
+                  </span>
+                )}
+                <span className="font-mono-num text-[11px] font-bold text-[#C9A227]">
+                  النتائج: {toArabicDigits(filteredBukhari.length)}
+                </span>
+              </div>
             </div>
 
             <select
               aria-label="تصفية حسب كتاب من صحيح البخاري"
               value={selectedBookId}
               onChange={(e) => setSelectedBookId(e.target.value)}
-              className="min-h-[40px] w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 px-3 text-xs font-bold text-slate-900 outline-none dark:bg-[#0B0B0B] dark:text-white"
+              className="min-h-[42px] w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 px-3 text-xs font-bold text-slate-900 outline-none dark:bg-[#0B0B0B] dark:text-white"
             >
               <option value="all">
-                جميع الكتب والأبواب ({BUKHARI_HADITHS.length} حديثًا مختارًا)
+                جميع كتب صحيح البخاري الـ 97 ({fullBukhari.length} حديثًا كاملًا)
               </option>
               <option value="favs">
                 الأحاديث المحفوظة في المفضلة ({favorites.length})
               </option>
-              {BUKHARI_BOOKS.map((book) => (
-                <option key={book.id} value={book.id}>
-                  {book.order}. {book.titleAr} — {book.subtitleAr}
-                </option>
-              ))}
+              {BUKHARI_BOOKS.map((book) => {
+                const cnt = countsByBookId.get(book.id) || 0;
+                return (
+                  <option key={book.id} value={book.id}>
+                    {book.order}. {book.titleAr} ({cnt} حديث) — {book.subtitleAr}
+                  </option>
+                );
+              })}
             </select>
 
             <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -211,7 +310,7 @@ export const BooksView: React.FC = () => {
                     : 'border-[#C9A227]/40 text-slate-700 dark:text-zinc-200'
                 }`}
               >
-                الكل
+                الكل ({toArabicDigits(fullBukhari.length)})
               </button>
               <button
                 type="button"
@@ -235,7 +334,7 @@ export const BooksView: React.FC = () => {
                       : 'border-[#C9A227]/40 text-slate-700 dark:text-zinc-200'
                   }`}
                 >
-                  {book.titleAr}
+                  {toArabicDigits(book.order)}. {book.titleAr}
                 </button>
               ))}
             </div>
@@ -251,10 +350,10 @@ export const BooksView: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-3">
-              {filteredBukhari.map((hadith) => {
+              {pagedBukhari.map((hadith) => {
                 const isFav = favSet.has(hadith.id);
                 const isCopied = copiedId === hadith.id;
-                const copyText = `${hadith.bookNameAr} — حديث رقم ${hadith.hadithNumber}\nعن ${hadith.narratorAr}:\n${hadith.textAr}\nالفائدة: ${hadith.benefitAr}`;
+                const copyText = `صحيح البخاري — ${hadith.bookNameAr} — حديث رقم ${hadith.hadithNumber}\n${hadith.textAr}`;
 
                 return (
                   <article
@@ -264,7 +363,7 @@ export const BooksView: React.FC = () => {
                     <div className="flex items-start justify-between gap-2 border-b border-[#C9A227]/25 pb-2.5">
                       <div className="min-w-0">
                         <span className="inline-block rounded-lg border border-[#C9A227]/60 bg-[#C9A227]/15 px-2 py-0.5 text-[10px] font-bold text-[#9A7415] dark:text-[#FCE38A]">
-                          {hadith.bookNameAr}
+                          {toArabicDigits(hadith.bookOrder)}. {hadith.bookNameAr}
                         </span>
                         <p className="mt-1 text-xs font-bold text-slate-700 dark:text-zinc-300">
                           {hadith.chapterAr}
@@ -276,7 +375,7 @@ export const BooksView: React.FC = () => {
                     </div>
 
                     <p className="text-[11px] font-bold text-[#9A7415] dark:text-[#C9A227]">
-                      عن {hadith.narratorAr}:
+                      {hadith.narratorAr}:
                     </p>
 
                     <p className="font-quran rounded-2xl border border-[#C9A227]/35 bg-slate-50/70 p-3.5 text-lg leading-[2.1] text-slate-900 dark:bg-[#0A0904] dark:text-[#FCE38A]">
@@ -323,6 +422,45 @@ export const BooksView: React.FC = () => {
                   </article>
                 );
               })}
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#C9A227] bg-white p-3 dark:bg-[#050505]">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      setPage((p) => Math.max(1, p - 1));
+                      document
+                        .getElementById('app-main-scroll')
+                        ?.scrollTo({top: 0, behavior: 'smooth'});
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#C9A227]/60 px-3 text-xs font-bold text-slate-900 disabled:opacity-40 dark:text-[#FCE38A]"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                    <span>السابق</span>
+                  </button>
+
+                  <span className="font-mono-num text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
+                    صفحة {toArabicDigits(safePage)} من {toArabicDigits(totalPages)}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      setPage((p) => Math.min(totalPages, p + 1));
+                      document
+                        .getElementById('app-main-scroll')
+                        ?.scrollTo({top: 0, behavior: 'smooth'});
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-[#C9A227] px-3 text-xs font-bold text-black disabled:opacity-40"
+                  >
+                    <span>التالي</span>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -368,7 +506,7 @@ export const BooksView: React.FC = () => {
                     </button>
                   </div>
                   <p className="text-[11px] font-bold text-[#C9A227]">
-                    عن {entry.narratorAr}:
+                    {entry.narratorAr}:
                   </p>
                   <p className="font-quran rounded-2xl border border-[#C9A227]/35 bg-slate-50/70 p-3.5 text-lg leading-[2.1] text-slate-900 dark:bg-[#0A0904] dark:text-[#FCE38A]">
                     {entry.textAr}

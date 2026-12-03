@@ -32,10 +32,7 @@ import {
   getRuntimePlatformLabelAr,
   importAllLocalStorageBackup,
 } from '../utils/nativeBridge';
-import {
-  ADHAN_VOICES_30,
-  RECITERS_30,
-} from '../data/reciters';
+import {RECITERS_30} from '../data/reciters';
 import {
   AppSettings,
   DailyPrayerLog,
@@ -58,8 +55,6 @@ import {
   subscribePermissionChanges,
 } from '../utils/permissions';
 import {CALCULATION_METHODS} from '../utils/prayerTimes';
-import {AdhanMuezzinView} from './AdhanMuezzinView';
-import {AudioLibraryView} from './AudioLibraryView';
 import {BooksView} from './BooksView';
 import {DreamsView} from './DreamsView';
 import {DuasView} from './DuasView';
@@ -216,7 +211,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
   if (subPage !== 'menu') {
     const activeItem = SUB_ITEMS.find((i) => i.id === subPage);
     const forceBlackGold =
-      subPage === 'adhan' ||
       subPage === 'prayer_guide' ||
       subPage === 'books' ||
       subPage === 'rafiqi' ||
@@ -267,18 +261,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
           </h2>
         </div>
 
-        {subPage === 'adhan' && (
-          <AdhanMuezzinView
-            now={now}
-            location={location}
-            onSelectLocation={onSelectLocation}
-            onRequestGps={onRequestGps}
-            gpsLoading={gpsLoading}
-            settings={settings}
-            onUpdateSettings={onUpdateSettings}
-            onActivateAdhanEngine={onActivateAdhanEngine}
-          />
-        )}
         {subPage === 'books' && <BooksView />}
         {subPage === 'rafiqi' && (
           <RafiqiView preferredReciter={settings.preferredReciter} />
@@ -299,18 +281,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
         {subPage === 'stories' && <StoriesView initialCategory={storyCategory} />}
         {subPage === 'who_is_allah' && <WhoIsAllahView />}
         {subPage === 'scholars' && <ScholarsView />}
-        {subPage === 'audio_library' && (
-          <AudioLibraryView
-            preferredReciter={settings.preferredReciter}
-            onChangePreferredReciter={(id) =>
-              onUpdateSettings((s) => ({...s, preferredReciter: id}))
-            }
-            preferredAdhan={settings.preferredAdhan}
-            onChangePreferredAdhan={(id) =>
-              onUpdateSettings((s) => ({...s, preferredAdhan: id}))
-            }
-          />
-        )}
         {subPage === 'duas' && <DuasView />}
         {subPage === 'tasbih' && <TasbihView />}
         {subPage === 'calendar' && <HijriCalendarView />}
@@ -606,28 +576,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </div>
             </div>
 
-            {/* Preferred Adhan */}
-            <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                صوت الأذان المفضل (30 مؤذنًا)
-              </h3>
-              <select
-                value={settings.preferredAdhan}
-                onChange={(e) =>
-                  onUpdateSettings((s) => ({
-                    ...s,
-                    preferredAdhan: e.target.value,
-                  }))
-                }
-                className="mt-2.5 min-h-[46px] w-full rounded-2xl border border-[#C9A227]/60 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 outline-none dark:bg-[#0B0B0B] dark:text-white"
-              >
-                {ADHAN_VOICES_30.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nameAr} — {a.muezzinAr}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* 30 Reciters Selector */}
 
             {/* Background Theme */}
             <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
@@ -722,7 +671,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <PWAInstallButton />
             </div>
 
-            {/* Quick Open All Islamic Library Sections */}
+            {/* Quick Open All Islamic Sections */}
             <button
               type="button"
               onClick={() => onSelectSubPage('menu')}
@@ -731,7 +680,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <div className="flex items-center gap-2.5">
                 <Sparkles className="h-5 w-5 text-[#C9A227]" />
                 <span className="text-sm font-extrabold">
-                  فتح جميع الأقسام والمكتبة الإسلامية ({SUB_ITEMS.length - 1} قسمًا)
+                  فتح جميع الأقسام الإسلامية ({SUB_ITEMS.length - 1} قسمًا)
                 </span>
               </div>
               <ChevronLeft className="h-4 w-4 shrink-0 text-[#C9A227]" />
@@ -747,10 +696,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
       <div className="flex items-center justify-between gap-2 rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-            المكتبة والأقسام الإسلامية
+            الأقسام الإسلامية الشاملة
           </h2>
           <p className="mt-0.5 text-[11px] text-[#9A7415] dark:text-[#C9A227]">
-            المؤذن · التعليم · الفقه · القصص · الإعدادات
+            الكتب · التعليم · الفقه · القصص · الإعدادات
           </p>
         </div>
         <button
@@ -769,19 +718,19 @@ export const MoreView: React.FC<MoreViewProps> = ({
             key={item.id}
             type="button"
             onClick={() => onSelectSubPage(item.id)}
-            className="flex min-h-[118px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
+            className="flex min-h-[124px] w-full min-w-0 flex-col justify-between overflow-hidden rounded-3xl border-2 border-[#C9A227] bg-white p-3 text-right transition active:scale-[0.97] dark:bg-[#050505]"
           >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
+            <div className="flex w-full min-w-0 items-center justify-between gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
                 {item.icon}
               </div>
               <ChevronLeft className="h-4 w-4 shrink-0 text-[#C9A227]" />
             </div>
-            <div className="min-w-0 pt-2">
-              <h3 className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
+            <div className="w-full min-w-0 overflow-hidden pt-2">
+              <h3 className="line-clamp-2 break-words text-[13.5px] font-extrabold leading-snug text-slate-900 dark:text-white">
                 {item.titleAr}
               </h3>
-              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
+              <p className="mt-0.5 line-clamp-2 break-words text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
                 {item.descAr}
               </p>
             </div>

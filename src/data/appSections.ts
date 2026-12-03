@@ -1,16 +1,8 @@
 import {AZKAR_CATEGORIES} from './azkar';
 import {
-  ADHAN_VOICES_30,
-  FAMOUS_SURAHS_30,
-  FRIDAY_KAHF_VOICES_3,
   getAyahAudioUrl,
   getSurahAudioUrl,
-  IQAMAH_VOICES_10,
-  MUEZZIN_POPUP_VOICES_5,
-  POST_ADHAN_DUA,
-  POST_ADHAN_DUA_VOICES_10,
   POST_PRAYER_AZKAR_AUDIO_URLS,
-  PRE_ADHAN_VOICES_10,
   RECITERS_30,
   SALAWAT_AUDIO_TRACKS,
 } from './reciters';
@@ -227,27 +219,6 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
       return urls;
     },
   },
-  adhan: {
-    id: 'adhan',
-    labelAr: 'المؤذن الإلكتروني والأذان',
-    descAr: '30 مؤذنًا، الإقامة، دعاء بعد الأذان، وتنبيهات قبل الصلاة',
-    moreDescAr: '30 مؤذنًا وتنبيهات قبل الصلاة وقيام الليل والإقامة ودعاء بعد الأذان',
-    iconKey: 'bell_ring',
-    inMoreMenu: true,
-    estimatedMb: 65,
-    estimatedMinutes: 2,
-    getOfflineUrls: () => [
-      ...MUEZZIN_POPUP_VOICES_5.map((a) => a.url),
-      ...ADHAN_VOICES_30.map((a) => a.url),
-      ...IQAMAH_VOICES_10.map((i) => i.url),
-      ...PRE_ADHAN_VOICES_10.map((p) => p.url),
-      POST_ADHAN_DUA.audioUrl,
-      ...POST_ADHAN_DUA_VOICES_10.flatMap((d) =>
-        d.fallbackUrl ? [d.url, d.fallbackUrl] : [d.url],
-      ),
-      ...FRIDAY_KAHF_VOICES_3.map((k) => k.url),
-    ],
-  },
   azkar: {
     id: 'azkar',
     labelAr: 'أذكار الصباح والمساء وجميع الأذكار',
@@ -265,22 +236,6 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
       ),
     ],
   },
-  audio_library: {
-    id: 'audio_library',
-    labelAr: 'مكتبة 30 سورة مشهورة',
-    descAr: 'تلاوة 30 سورة مشهورة بـ 30 قارئًا ومكتبة الـ 30 مؤذنًا',
-    moreDescAr: 'تلاوة 30 سورة مشهورة بـ 30 قارئًا ومكتبة الـ 30 مؤذنًا',
-    iconKey: 'radio',
-    inMoreMenu: true,
-    estimatedMb: 55,
-    estimatedMinutes: 2,
-    getOfflineUrls: (preferredReciter) => [
-      ...FAMOUS_SURAHS_30.map((s) =>
-        getSurahAudioUrl(preferredReciter, s.number),
-      ),
-      ...ADHAN_VOICES_30.map((a) => a.url),
-    ],
-  },
   salawat: {
     id: 'salawat',
     labelAr: 'صلِّ على النبي ﷺ',
@@ -294,11 +249,12 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   books: {
     id: 'books',
     labelAr: 'صحيح البخاري والكتب الإسلامية',
-    descAr: 'صحيح البخاري كاملًا ومنظمًا بالبحث مع الأربعين النووية ورياض الصالحين',
+    descAr: 'صحيح البخاري كاملًا (97 كتابًا و7580 حديثًا) مع الأربعين النووية كاملة ورياض الصالحين',
     iconKey: 'book_open_text',
     inMoreMenu: true,
-    estimatedMb: 6,
+    estimatedMb: 12,
     estimatedMinutes: 1,
+    getOfflineUrls: () => ['/data/bukhari.json'],
   },
   seerah: {
     id: 'seerah',
@@ -445,10 +401,8 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
   'hifz',
   'voice_test',
   'rafiqi',
-  'adhan',
   'electronic_rug',
   'azkar',
-  'audio_library',
   'downloads',
   'salawat',
   'books',
@@ -469,7 +423,6 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
 
 const MORE_MENU_ORDER: MoreMenuSectionId[] = [
   'electronic_rug',
-  'adhan',
   'permissions',
   'books',
   'rafiqi',
@@ -482,7 +435,6 @@ const MORE_MENU_ORDER: MoreMenuSectionId[] = [
   'stories',
   'who_is_allah',
   'scholars',
-  'audio_library',
   'duas',
   'tasbih',
   'calendar',

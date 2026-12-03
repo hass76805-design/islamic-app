@@ -1,7 +1,6 @@
 export type TabId =
   | 'home'
   | 'quran'
-  | 'prayer'
   | 'azkar'
   | 'qibla'
   | 'settings'
@@ -9,14 +8,12 @@ export type TabId =
 
 export type MoreSubPageId =
   | 'menu'
-  | 'adhan'
   | 'books'
   | 'rafiqi'
   | 'salawat'
   | 'seerah'
   | 'voice_test'
   | 'prayer_guide'
-  | 'audio_library'
   | 'fiqh'
   | 'duas'
   | 'dreams'
@@ -102,7 +99,18 @@ export interface MemorizationTestResult {
   date: string;
 }
 
-export type FiqhCategoryId = 'wudu' | 'prayer' | 'zakat' | 'fasting' | 'hajj' | 'manners';
+export type FiqhCategoryId =
+  | 'wudu'
+  | 'prayer'
+  | 'zakat'
+  | 'fasting'
+  | 'hajj'
+  | 'transactions'
+  | 'family'
+  | 'foods'
+  | 'oaths'
+  | 'judiciary'
+  | 'manners';
 
 export interface FiqhQAItem {
   id: string;
@@ -156,6 +164,10 @@ export interface StoryEntry {
   summaryAr: string;
   storyTextAr: string;
   lessonAr: string;
+  audioSurahNumber?: number;
+  audioAyahStart?: number;
+  audioAyahEnd?: number;
+  audioReferenceAr?: string;
 }
 
 export interface ScholarVideo {

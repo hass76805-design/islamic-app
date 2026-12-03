@@ -16,12 +16,17 @@ import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {FiqhCategoryId} from '../types';
 
 const FIQH_TABS: Array<{id: FiqhCategoryId; labelAr: string}> = [
-  {id: 'wudu', labelAr: 'الوضوء والطهارة'},
-  {id: 'prayer', labelAr: 'أحكام الصلاة'},
-  {id: 'zakat', labelAr: 'أحكام الزكاة'},
-  {id: 'fasting', labelAr: 'أحكام الصيام'},
-  {id: 'hajj', labelAr: 'الحج والعمرة'},
-  {id: 'manners', labelAr: 'المعاملات والآداب'},
+  {id: 'wudu', labelAr: 'الطهارة والوضوء والغسل'},
+  {id: 'prayer', labelAr: 'أحكام الصلاة والجنائز'},
+  {id: 'zakat', labelAr: 'الزكاة والصدقات'},
+  {id: 'fasting', labelAr: 'الصيام والاعتكاف'},
+  {id: 'hajj', labelAr: 'الحج والعمرة والأضاحي'},
+  {id: 'transactions', labelAr: 'البيوع والمعاملات والمواريث'},
+  {id: 'family', labelAr: 'النكاح والطلاق والأسرة'},
+  {id: 'foods', labelAr: 'الأطعمة والذبائح واللباس'},
+  {id: 'oaths', labelAr: 'الأيمان والنذور والكفارات'},
+  {id: 'judiciary', labelAr: 'القضاء والحدود والديات'},
+  {id: 'manners', labelAr: 'الآداب الشرعية والرقية'},
 ];
 
 export const FiqhView: React.FC = () => {
@@ -43,22 +48,34 @@ export const FiqhView: React.FC = () => {
 
   // Quiz state persisted locally
   const [quizIndex, setQuizIndex] = useLocalStorage<number>(
-    'alzahabi_fiqh_quiz_idx_v1',
+    'alzahabi_fiqh_quiz_idx_v2',
     0,
   );
   const [selectedAnswers, setSelectedAnswers] = useLocalStorage<
     Record<string, number>
-  >('alzahabi_fiqh_quiz_ans_v1', {});
+  >('alzahabi_fiqh_quiz_ans_v2', {});
   const [quizFinished, setQuizFinished] = useLocalStorage<boolean>(
-    'alzahabi_fiqh_quiz_done_v1',
+    'alzahabi_fiqh_quiz_done_v2',
     false,
   );
+
+  const countByCat = useMemo(() => {
+    const map = new Map<FiqhCategoryId, number>();
+    for (const item of FIQH_FULL_QA) {
+      map.set(item.category, (map.get(item.category) || 0) + 1);
+    }
+    return map;
+  }, []);
 
   const items = useMemo(() => {
     const q = search.trim();
     return FIQH_FULL_QA.filter((item) => {
       if (q) {
-        return item.questionAr.includes(q) || item.answerAr.includes(q);
+        return (
+          item.questionAr.includes(q) ||
+          item.answerAr.includes(q) ||
+          item.evidenceAr.includes(q)
+        );
       }
       return item.category === activeCat;
     });
@@ -74,8 +91,11 @@ export const FiqhView: React.FC = () => {
     }
   };
 
-  const currentQuestion = FIQH_QUIZ_QUESTIONS[quizIndex];
-  const chosenForCurrent = currentQuestion ? selectedAnswers[currentQuestion.id] : undefined;
+  const safeQuizIdx = Math.min(quizIndex, FIQH_QUIZ_QUESTIONS.length - 1);
+  const currentQuestion = FIQH_QUIZ_QUESTIONS[safeQuizIdx];
+  const chosenForCurrent = currentQuestion
+    ? selectedAnswers[currentQuestion.id]
+    : undefined;
 
   const correctCount = useMemo(() => {
     return FIQH_QUIZ_QUESTIONS.filter(
@@ -83,7 +103,9 @@ export const FiqhView: React.FC = () => {
     ).length;
   }, [selectedAnswers]);
 
-  const quizScore = Math.round((correctCount / FIQH_QUIZ_QUESTIONS.length) * 100);
+  const quizScore = Math.round(
+    (correctCount / FIQH_QUIZ_QUESTIONS.length) * 100,
+  );
 
   const resetQuiz = () => {
     setQuizIndex(0);
@@ -96,16 +118,16 @@ export const FiqhView: React.FC = () => {
       {/* Header & Mode Switcher */}
       <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-5 dark:bg-[#050505]">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              الفقه الإسلامي الشامل + مسابقة أسئلة الفقه
+              موسوعة الفقه الإسلامي الكاملة + مسابقة الفقه
             </h2>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-zinc-300">
-              جميع مسائل الطهارة والصلاة والزكاة والصيام والحج والمعاملات مع اختبار تفاعلي
+              جميع أبواب الفقه الـ 11 كاملةً ومفصلةً بالأدلة ({FIQH_FULL_QA.length} مسألة شاملة + {FIQH_QUIZ_QUESTIONS.length} سؤال اختبار)
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setMode('qa')}
@@ -116,7 +138,7 @@ export const FiqhView: React.FC = () => {
               }`}
             >
               <BookOpen className="h-4 w-4" />
-              <span>المسائل الفقهية</span>
+              <span>أقسام الفقه ({FIQH_TABS.length})</span>
             </button>
             <button
               type="button"
@@ -128,46 +150,69 @@ export const FiqhView: React.FC = () => {
               }`}
             >
               <Award className="h-4 w-4" />
-              <span>مسابقة أسئلة الفقه</span>
+              <span>مسابقة الفقه ({FIQH_QUIZ_QUESTIONS.length})</span>
             </button>
           </div>
         </div>
 
         {mode === 'qa' && (
-          <>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-2">
-                {FIQH_TABS.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setSearch('');
-                      setActiveCat(tab.id);
-                    }}
-                    className={`min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                      activeCat === tab.id && !search.trim()
-                        ? 'border-[#C9A227] bg-[#C9A227] text-black'
-                        : 'border-[#C9A227]/40 text-slate-700 hover:border-[#C9A227] dark:text-zinc-200'
-                    }`}
-                  >
-                    {tab.labelAr}
-                  </button>
-                ))}
-              </div>
+          <div className="mt-4 space-y-3">
+            <select
+              aria-label="اختيار قسم الفقه"
+              value={activeCat}
+              onChange={(e) => {
+                setSearch('');
+                const nextCat = e.target.value as FiqhCategoryId;
+                setActiveCat(nextCat);
+                const firstItem = FIQH_FULL_QA.find(
+                  (x) => x.category === nextCat,
+                );
+                if (firstItem) setOpenId(firstItem.id);
+              }}
+              className="min-h-[42px] w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 px-3 text-xs font-bold text-slate-900 outline-none dark:bg-[#0D0D0D] dark:text-white"
+            >
+              {FIQH_TABS.map((tab, i) => (
+                <option key={tab.id} value={tab.id}>
+                  {i + 1}. {tab.labelAr} ({countByCat.get(tab.id) || 0} مسائل مفصلة)
+                </option>
+              ))}
+            </select>
 
-              <div className="relative w-full">
-                <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="ابحث في المسائل الفقهية..."
-                  className="w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 py-2.5 pr-9 pl-4 text-sm text-slate-900 outline-none focus:border-[#C9A227] dark:bg-[#0D0D0D] dark:text-white"
-                />
-              </div>
+            <div className="flex flex-wrap gap-1.5">
+              {FIQH_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setActiveCat(tab.id);
+                    const firstItem = FIQH_FULL_QA.find(
+                      (x) => x.category === tab.id,
+                    );
+                    if (firstItem) setOpenId(firstItem.id);
+                  }}
+                  className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                    activeCat === tab.id && !search.trim()
+                      ? 'border-[#C9A227] bg-[#C9A227] text-black'
+                      : 'border-[#C9A227]/40 text-slate-700 hover:border-[#C9A227] dark:text-zinc-200'
+                  }`}
+                >
+                  {tab.labelAr} ({countByCat.get(tab.id) || 0})
+                </button>
+              ))}
             </div>
-          </>
+
+            <div className="relative w-full">
+              <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث في جميع أبواب الفقه الـ 11 (الشروط، الأركان، الطلاق، الربا، الحج، المواريث...)..."
+                className="w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 py-2.5 pr-9 pl-4 text-sm text-slate-900 outline-none focus:border-[#C9A227] dark:bg-[#0D0D0D] dark:text-white"
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -197,12 +242,14 @@ export const FiqhView: React.FC = () => {
 
                 {isOpen && (
                   <div className="border-t border-[#C9A227]/25 px-5 pt-4 pb-5">
-                    <p className="text-sm leading-loose text-slate-700 dark:text-zinc-200">
-                      {item.answerAr}
-                    </p>
+                    <div className="space-y-3 text-sm leading-loose text-slate-700 dark:text-zinc-200">
+                      {item.answerAr.split('\n\n').map((para, idx) => (
+                        <p key={idx}>{para}</p>
+                      ))}
+                    </div>
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
-                        الدليل: {item.evidenceAr}
+                        الدليل الشرعي: {item.evidenceAr}
                       </span>
                       <button
                         type="button"
@@ -235,13 +282,14 @@ export const FiqhView: React.FC = () => {
         <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-6 text-center dark:bg-[#050505]">
           <Award className="mx-auto h-14 w-14 text-[#C9A227]" />
           <p className="mt-2 text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
-            النتيجة النهائية لمسابقة الفقه
+            النتيجة النهائية لمسابقة الفقه الشاملة
           </p>
           <p className="font-mono-num mt-2 text-5xl font-bold text-slate-900 dark:text-[#F3D56B]">
             {quizScore} / 100
           </p>
           <p className="mt-2 text-sm text-slate-600 dark:text-zinc-300">
-            أجبت بشكل صحيح عن {correctCount} من أصل {FIQH_QUIZ_QUESTIONS.length} أسئلة
+            أجبت بشكل صحيح عن {correctCount} من أصل{' '}
+            {FIQH_QUIZ_QUESTIONS.length} أسئلة
           </p>
 
           <button
@@ -286,7 +334,7 @@ export const FiqhView: React.FC = () => {
           <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-6 dark:bg-[#050505]">
             <div className="flex items-center justify-between border-b border-[#C9A227]/25 pb-3 text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
               <span>
-                السؤال {quizIndex + 1} من {FIQH_QUIZ_QUESTIONS.length}
+                السؤال {safeQuizIdx + 1} من {FIQH_QUIZ_QUESTIONS.length}
               </span>
               <span className="font-mono-num">
                 إجابات صحيحة: {correctCount}
@@ -353,7 +401,7 @@ export const FiqhView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (quizIndex < FIQH_QUIZ_QUESTIONS.length - 1) {
+                      if (safeQuizIdx < FIQH_QUIZ_QUESTIONS.length - 1) {
                         setQuizIndex((i) => i + 1);
                       } else {
                         setQuizFinished(true);
@@ -361,7 +409,7 @@ export const FiqhView: React.FC = () => {
                     }}
                     className="min-h-[42px] rounded-xl bg-[#C9A227] px-5 py-2 text-xs font-bold text-black hover:opacity-90"
                   >
-                    {quizIndex < FIQH_QUIZ_QUESTIONS.length - 1
+                    {safeQuizIdx < FIQH_QUIZ_QUESTIONS.length - 1
                       ? 'السؤال التالي'
                       : 'عرض النتيجة النهائية'}
                   </button>

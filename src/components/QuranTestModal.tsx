@@ -327,25 +327,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
           words.push({key, wordIdx: w, raw: entry.tokens[w].raw, status: st});
           continue;
         }
-        if (activeWordReveal) {
-          const vA = ayahIdx;
-          const vW = wordIdx;
-          const lA = activeWordReveal.ayahIdx;
-          const lW = activeWordReveal.wordIdx;
-          const afterVerified = idx > vA || (idx === vA && w >= vW);
-          const beforeLead = idx < lA || (idx === lA && w < lW);
-          const atLead = idx === lA && w === lW;
-          if (afterVerified && (beforeLead || atLead)) {
-            words.push({
-              key,
-              wordIdx: w,
-              raw: entry.tokens[w].raw,
-              status: 'active',
-              pct: atLead ? activeWordReveal.pct : 100,
-            });
-            continue;
-          }
-        }
         words.push({key, wordIdx: w, raw: entry.tokens[w].raw, status: 'hidden'});
       }
 
@@ -360,7 +341,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         isCurrentActiveAyah,
       };
     });
-  }, [ayahIdx, wordIdx, preparedAyahs, revealedMap, activeWordReveal]);
+  }, [ayahIdx, wordIdx, preparedAyahs, revealedMap]);
 
   const releaseMic = useCallback(() => {
     shouldKeepListeningRef.current = false;
@@ -690,97 +671,6 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         setVoiceLevel(frame.level);
         setWaveLevels(frame.waveBars);
         setIsSpeakingNow(frame.isSpeaking);
-
-        if (
-          ignoreMicAudioRef.current ||
-          stateRef.current.isPaused ||
-          stateRef.current.finishedScore !== null
-        ) {
-          if (liveLeadRef.current) liveLeadRef.current.lastTickAt = 0;
-          return;
-        }
-
-        const list = preparedAyahs;
-        const vCur = verifyCursorRef.current;
-        if (vCur.ayahIdx >= list.length) {
-          if (liveLeadRef.current) {
-            liveLeadRef.current = null;
-            setActiveWordReveal(null);
-          }
-          return;
-        }
-
-        const now = performance.now();
-        let lead = liveLeadRef.current;
-        const isBehind =
-          !lead ||
-          lead.ayahIdx < vCur.ayahIdx ||
-          (lead.ayahIdx === vCur.ayahIdx && lead.wordIdx < vCur.wordIdx);
-
-        if (frame.isSpeaking) {
-          if (!lead || isBehind) {
-            lead = {
-              ayahIdx: vCur.ayahIdx,
-              wordIdx: vCur.wordIdx,
-              pct: 44,
-              lastTickAt: now,
-              silenceMs: 0,
-              adaptiveWordMs: lead?.adaptiveWordMs || 215,
-              lastVerifyAt: lead?.lastVerifyAt || 0,
-              lastBucket: '',
-            };
-            liveLeadRef.current = lead;
-          } else {
-            const dt = Math.min(80, lead.lastTickAt > 0 ? now - lead.lastTickAt : 32);
-            lead.lastTickAt = now;
-            lead.silenceMs = 0;
-
-            const curTok = list[lead.ayahIdx]?.tokens[lead.wordIdx];
-            const tokLen = Math.max(2, curTok?.norm.length || 4);
-            const durForTok = lead.adaptiveWordMs * Math.min(1.35, Math.max(0.72, tokLen / 4.5));
-            lead.pct += (dt / durForTok) * 100;
-
-            if (lead.pct >= 100) {
-              let nA = lead.ayahIdx;
-              let nW = lead.wordIdx + 1;
-              while (nA < list.length && nW >= list[nA].tokens.length) {
-                nA++;
-                nW = 0;
-              }
-              if (nA < list.length) {
-                lead.ayahIdx = nA;
-                lead.wordIdx = nW;
-                lead.pct = 40;
-              } else {
-                lead.pct = 100;
-              }
-            }
-          }
-
-          const leadTok = list[lead.ayahIdx]?.tokens[lead.wordIdx];
-          if (leadTok) {
-            const clampedPct = Math.min(100, Math.max(38, Math.round(lead.pct)));
-            const bucket = `${lead.ayahIdx}-${lead.wordIdx}-${Math.round(clampedPct / 6)}`;
-            if (bucket !== lead.lastBucket) {
-              lead.lastBucket = bucket;
-              setActiveWordReveal({
-                ayahIdx: lead.ayahIdx,
-                wordIdx: lead.wordIdx,
-                key: `${lead.ayahIdx}-${lead.wordIdx}`,
-                raw: leadTok.raw,
-                pct: clampedPct,
-              });
-            }
-          }
-        } else if (lead) {
-          const dt = Math.min(90, lead.lastTickAt > 0 ? now - lead.lastTickAt : 32);
-          lead.lastTickAt = now;
-          lead.silenceMs += dt;
-          if (lead.silenceMs >= 1050) {
-            liveLeadRef.current = null;
-            setActiveWordReveal(null);
-          }
-        }
       },
       onStateChange: (active) => {
         listeningRef.current = active;

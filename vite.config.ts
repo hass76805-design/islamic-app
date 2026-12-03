@@ -70,13 +70,15 @@ export default defineConfig(({command}) => {
           runtimeCaching: [
             {
               urlPattern: ({url}) =>
+                url.origin === 'https://fonts.googleapis.com' ||
+                url.origin === 'https://fonts.gstatic.com' ||
                 url.pathname.startsWith('/fonts/') ||
                 /\.(?:woff|woff2|ttf|otf)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'alzahabi-fonts-v1',
                 expiration: {
-                  maxEntries: 60,
+                  maxEntries: 120,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {

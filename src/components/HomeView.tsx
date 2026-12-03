@@ -2,7 +2,6 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {
   AudioLines,
   Award,
-  BellRing,
   BookOpen,
   BookOpenText,
   CalendarDays,
@@ -359,22 +358,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       onClick: () => onNavigateTab('azkar'),
     },
     {
-      id: 'adhan',
-      titleAr: 'الأذان والمؤذن',
-      subtitleAr: 'الإقامة وتنبيه قبل الصلاة',
-      badgeAr: '30 مؤذنًا',
-      icon: <BellRing className="h-5 w-5" />,
-      onClick: () => onNavigateTab('prayer'),
-    },
-    {
-      id: 'audio_library',
-      titleAr: 'المكتبة',
-      subtitleAr: '30 سورة و30 مؤذنًا',
-      badgeAr: 'أوفلاين',
-      icon: <AudioLines className="h-5 w-5" />,
-      onClick: () => onOpenMoreSubPage('audio_library'),
-    },
-    {
       id: 'books',
       titleAr: 'صحيح البخاري',
       subtitleAr: 'والأربعون النووية ورياض الصالحين',
@@ -705,8 +688,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             <button
               type="button"
-              onClick={() => onNavigateTab('prayer')}
-              aria-label={`الذهاب لشاشة الصلاة - ${nextPrayer.nextNameAr}`}
+              onClick={() => onOpenMoreSubPage('tracker')}
+              aria-label={`سجل الصلوات - ${nextPrayer.nextNameAr}`}
               className="relative flex h-[88px] w-[88px] shrink-0 items-center justify-center rounded-full active:scale-95"
             >
               <svg className="h-full w-full -rotate-90" viewBox="0 0 120 120">
@@ -750,15 +733,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 key={item.key}
                 type="button"
-                onClick={() => onNavigateTab('prayer')}
-                className={`flex min-h-[68px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 text-center transition active:scale-95 ${
+                onClick={() => onOpenMoreSubPage('tracker')}
+                className={`flex min-h-[68px] w-full min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl border px-1.5 py-2 text-center transition active:scale-95 ${
                   item.isNext
                     ? 'border-2 border-[#C9A227] bg-[#C9A227]/15'
                     : 'border-[#C9A227]/35 bg-transparent'
                 }`}
               >
                 {PRAYER_ICON[item.key]}
-                <span className="mt-1 text-[11px] font-bold text-slate-900 dark:text-white">
+                <span className="mt-1 w-full truncate text-[11px] font-bold text-slate-900 dark:text-white">
                   {item.nameAr}
                 </span>
                 <span
@@ -786,7 +769,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => onOpenMoreSubPage('menu')}
             className="min-h-[32px] text-xs font-bold text-[#C9A227] active:opacity-75"
           >
-            عرض المكتبة
+            عرض الكل
           </button>
         </div>
 
@@ -796,11 +779,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               key={tile.id}
               type="button"
               onClick={tile.onClick}
-              className="flex min-h-[118px] flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 text-right transition active:scale-[0.97] dark:bg-[#050505]"
+              className="flex min-h-[124px] w-full min-w-0 flex-col justify-between overflow-hidden rounded-3xl border-2 border-[#C9A227] bg-white p-3 text-right transition active:scale-[0.97] dark:bg-[#050505]"
             >
-              <div className="flex w-full items-center justify-between gap-1.5">
+              <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
                 <span
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl ${
                     tile.accent === 'gold'
                       ? 'bg-[#C9A227] text-black'
                       : 'border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]'
@@ -808,15 +791,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   {tile.icon}
                 </span>
-                <span className="truncate font-mono-num text-[10px] font-extrabold text-[#9A7415] dark:text-[#C9A227]">
+                <span className="font-mono-num min-w-0 flex-1 truncate text-left text-[10px] font-extrabold text-[#9A7415] dark:text-[#C9A227]">
                   {tile.badgeAr}
                 </span>
               </div>
-              <div className="min-w-0 pt-2">
-                <h3 className="truncate text-[15px] font-extrabold text-slate-900 dark:text-white">
+              <div className="w-full min-w-0 overflow-hidden pt-2">
+                <h3 className="line-clamp-2 break-words text-[13.5px] font-extrabold leading-snug text-slate-900 dark:text-white">
                   {tile.titleAr}
                 </h3>
-                <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-zinc-400">
+                <p className="mt-0.5 line-clamp-2 break-words text-[10.5px] leading-snug text-slate-600 dark:text-zinc-400">
                   {tile.subtitleAr}
                 </p>
               </div>

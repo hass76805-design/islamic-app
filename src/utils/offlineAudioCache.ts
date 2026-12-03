@@ -1262,6 +1262,7 @@ async function runFallbackOfflineDownload(
     await Promise.allSettled([
       loadOfflineJson('/data/quran.json'),
       loadOfflineJson('/data/tafsir.json'),
+      ...(sections.includes('books') ? [loadOfflineJson('/data/bukhari.json')] : []),
     ]);
 
     setSharedOfflineProgress({
@@ -1283,7 +1284,6 @@ async function runFallbackOfflineDownload(
 
 const BUILTIN_EMBEDDED_SECTIONS = new Set<OfflineSectionId>([
   'stories',
-  'books',
   'seerah',
   'prayer_guide',
   'fiqh',
@@ -1450,7 +1450,7 @@ export async function startFullOfflineBackgroundDownload(
     return;
   }
 
-  // Pre-hydrate full Quran & Tafsir JSONs into IndexedDB when needed (never mark section complete prematurely!)
+  // Pre-hydrate full Quran, Tafsir & Bukhari JSONs into IndexedDB when needed
   if (
     activeSections.includes('quran') ||
     activeSections.includes('hifz') ||
@@ -1460,6 +1460,9 @@ export async function startFullOfflineBackgroundDownload(
       loadOfflineJson('/data/quran.json'),
       loadOfflineJson('/data/tafsir.json'),
     ]);
+  }
+  if (activeSections.includes('books')) {
+    await Promise.allSettled([loadOfflineJson('/data/bukhari.json')]);
   }
   if (activeSections.includes('rafiqi')) {
     void prewarmRafiqiSheikhVoicesOffline();

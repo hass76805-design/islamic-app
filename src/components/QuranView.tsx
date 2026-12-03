@@ -3,16 +3,15 @@ import {
   Award,
   Bookmark,
   BookOpen,
+  Check,
   CheckCircle2,
-  History,
   List,
   Mic,
+  Palette,
   Pause,
   Play,
   Repeat,
   Search,
-  Sparkles,
-  Target,
   Trash2,
   UserCheck,
   Volume2,
@@ -21,6 +20,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {LastReadPosition} from '../App';
+import {getMushafStyleById, MUSHAF_STYLES_10} from '../data/mushafStyles';
+import {useLocalStorage} from '../hooks/useLocalStorage';
 import {
   getAyahAudioUrl,
   getReciterById,
@@ -190,12 +191,24 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [surahFilter, setSurahFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // 10 Authentic Mushaf Styles
+  const [mushafStyleId, setMushafStyleId] = useLocalStorage<string>(
+    'alzahabi_mushaf_style_v1',
+    'madinah-classic',
+  );
+  const [mushafSheetOpen, setMushafSheetOpen] = useState(false);
+  const activeMushaf = useMemo(
+    () => getMushafStyleById(mushafStyleId),
+    [mushafStyleId],
+  );
+
   // Hardware Back handlers
   useHardwareBack(Boolean(floatingPopup), () => {
     setFloatingPopup(null);
     setPopupSubmenu('none');
   });
   useHardwareBack(indexOpen, () => setIndexOpen(false));
+  useHardwareBack(mushafSheetOpen, () => setMushafSheetOpen(false));
   useHardwareBack(Boolean(ayahDetailModal), () => setAyahDetailModal(null));
 
   // Audio state
@@ -728,7 +741,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   return (
     <div className="space-y-1.5">
-      {/* COMPACT TOP BAR: SINGLE "فهرس" BUTTON + PAGE & SHEIKH */}
+      {/* COMPACT TOP BAR: "فهرس" BUTTON + PAGE & SHEIKH + 10-MUSHAF SWITCHER */}
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/80 bg-[#070602] px-2.5 py-1.5 text-white">
         <button
           type="button"
@@ -736,25 +749,29 @@ export const QuranView: React.FC<QuranViewProps> = ({
             setDrawerTab('surah');
             setIndexOpen(true);
           }}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-black"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-black active:scale-95"
         >
           <List className="h-4 w-4" />
           <span>فهرس</span>
         </button>
 
-        <div className="min-w-0 text-center">
+        <div className="min-w-0 flex-1 text-center">
           <p className="font-quran truncate text-base font-bold leading-tight text-[#FCE38A]">
             {currentSurahName}
           </p>
-          <p className="font-mono-num text-[10px] font-bold text-[#C9A227]">
+          <p className="font-mono-num truncate text-[10px] font-bold text-[#C9A227]">
             الجزء {toArabicDigits(currentJuz)} · ص {toArabicDigits(currentPage)} / ٦٠٤ · {activeSheikh.shortNameAr}
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-1 rounded-xl border border-[#C9A227]/45 bg-[#120E04] px-2 py-1 text-[10px] font-bold text-[#F3D56B]">
-          <History className="h-3 w-3 text-[#C9A227]" />
-          <span>أوفلاين</span>
-        </span>
+        <button
+          type="button"
+          onClick={() => setMushafSheetOpen(true)}
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#C9A227]/75 bg-[#161105] px-2.5 py-1.5 text-[11px] font-extrabold text-[#FCE38A] active:scale-95"
+        >
+          <Palette className="h-3.5 w-3.5 text-[#C9A227]" />
+          <span>المصاحف</span>
+        </button>
       </div>
 
       {seedOnlyMode && (
@@ -846,12 +863,25 @@ export const QuranView: React.FC<QuranViewProps> = ({
             }
           }
         }}
-        className="mushaf-surface relative min-h-[calc(100dvh-134px)] w-full touch-pan-y rounded-2xl border-2 border-[#C9A227] p-1.5 shadow-[0_0_28px_rgba(201,162,39,0.14)]"
+        style={{
+          backgroundColor: activeMushaf.surfaceBg,
+          borderColor: activeMushaf.outerBorderColor,
+        }}
+        className="mushaf-surface relative min-h-[calc(100dvh-134px)] w-full touch-pan-y rounded-2xl border-2 p-1.5 shadow-[0_0_28px_rgba(201,162,39,0.14)] transition-colors duration-200"
       >
         {/* Fullscreen Illuminated Plate Frame */}
-        <div className="relative flex min-h-[calc(100dvh-150px)] flex-col justify-between rounded-xl border border-[#C9A227]/65 px-2.5 py-2.5 sm:px-4 sm:py-3">
+        <div
+          style={{borderColor: activeMushaf.innerBorderColor}}
+          className="relative flex min-h-[calc(100dvh-150px)] flex-col justify-between rounded-xl border px-2.5 py-2.5 sm:px-4 sm:py-3"
+        >
           {/* Illuminated Top Page Plate Header */}
-          <div className="mb-2 flex items-center justify-between border-b border-[#C9A227]/40 pb-1.5 text-[11px] font-bold text-[#9A7415] dark:text-[#FCE38A]">
+          <div
+            style={{
+              borderColor: activeMushaf.innerBorderColor,
+              color: activeMushaf.metaColor,
+            }}
+            className="mb-2 flex items-center justify-between border-b pb-1.5 text-[11px] font-bold"
+          >
             <span>{currentSurahName}</span>
             <span>الحزب {toArabicDigits(currentHizb)}</span>
             <span>الجزء {toArabicDigits(currentJuz)}</span>
@@ -868,17 +898,36 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     <SurahHeaderFrame
                       title={surah.name}
                       subtitle={`${surah.type === 'Meccan' ? 'مكية' : 'مدنية'} · ${toArabicDigits(surah.ayahs.length)} آية`}
+                      styleProps={{
+                        backgroundColor: activeMushaf.surahHeaderBg,
+                        borderColor: activeMushaf.surahHeaderBorder,
+                        titleColor: activeMushaf.surahHeaderTitleColor,
+                        subtitleColor: activeMushaf.surahHeaderSubColor,
+                        iconColor: activeMushaf.surahHeaderIconColor,
+                        fontFamily: activeMushaf.fontFamily,
+                      }}
                     />
                   )}
                   {showBismillah && (
-                    <p className="font-quran my-3 text-center text-xl font-bold text-[#9A7415] dark:text-[#FCE38A]">
+                    <p
+                      style={{
+                        fontFamily: activeMushaf.fontFamily,
+                        color: activeMushaf.bismillahColor,
+                      }}
+                      className="my-3 text-center text-xl font-bold"
+                    >
                       بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                     </p>
                   )}
 
                   <div
-                    className="font-quran text-justify leading-[2.5] tracking-normal text-slate-900 dark:text-white"
-                    style={{fontSize: `${fontSize}px`}}
+                    className="text-justify tracking-normal"
+                    style={{
+                      fontSize: `${fontSize}px`,
+                      fontFamily: activeMushaf.fontFamily,
+                      lineHeight: activeMushaf.lineHeight,
+                      color: activeMushaf.textColor,
+                    }}
                   >
                     {ayahs.map((ayah) => {
                       let displayText = cleanQuranText(ayah.t);
@@ -906,12 +955,46 @@ export const QuranView: React.FC<QuranViewProps> = ({
                         selectedAyah?.ayah.id === ayah.id;
                       const isSearchHit = highlightedAyahId === ayah.id;
 
+                      const ayahStyle: React.CSSProperties | undefined =
+                        isAudioActive
+                          ? {
+                              backgroundColor: activeMushaf.playingBg,
+                              color: activeMushaf.playingText,
+                              fontWeight: 700,
+                            }
+                          : isExplicitSelected || isSearchHit
+                          ? {
+                              backgroundColor: activeMushaf.selectedBg,
+                              color: activeMushaf.selectedText,
+                              boxShadow: `inset 0 0 0 1px ${activeMushaf.selectedBorder}`,
+                            }
+                          : undefined;
+
+                      const badgeStyle: React.CSSProperties = isAudioActive
+                        ? {
+                            backgroundColor: activeMushaf.isDark ? '#000000' : '#FFFFFF',
+                            borderColor: activeMushaf.playingBg,
+                            color: activeMushaf.isDark ? '#FCE38A' : activeMushaf.playingBg,
+                          }
+                        : isExplicitSelected
+                        ? {
+                            backgroundColor: activeMushaf.selectedBorder,
+                            borderColor: activeMushaf.selectedBorder,
+                            color: activeMushaf.isDark ? '#000000' : '#FFFFFF',
+                          }
+                        : {
+                            backgroundColor: activeMushaf.ayahBadgeBg,
+                            borderColor: activeMushaf.ayahBadgeBorder,
+                            color: activeMushaf.ayahBadgeText,
+                          };
+
                       return (
                         <span
                           key={ayah.id}
                           data-ayah-span="true"
                           role="button"
                           tabIndex={0}
+                          style={ayahStyle}
                           onClick={() => openAyahCircularDock({surah, ayah})}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
@@ -919,23 +1002,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
                               openAyahCircularDock({surah, ayah});
                             }
                           }}
-                          className={`inline cursor-pointer rounded-xl px-1 py-0.5 transition-colors ${
-                            isAudioActive
-                              ? 'bg-[#C9A227] font-bold text-black'
-                              : isExplicitSelected || isSearchHit
-                              ? 'bg-[#C9A227]/28 text-[#9A7415] ring-1 ring-[#C9A227] dark:text-[#FCE38A]'
-                              : 'hover:bg-[#C9A227]/12'
-                          }`}
+                          className="inline cursor-pointer rounded-xl px-1 py-0.5 transition-colors"
                         >
                           {displayText}{' '}
                           <span
-                            className={`font-mono-num mx-0.5 inline-flex h-[1.45em] min-w-[1.45em] items-center justify-center rounded-full border px-1 align-middle text-[0.55em] font-bold leading-none ${
-                              isAudioActive
-                                ? 'border-black/70 bg-black text-[#FCE38A]'
-                                : isExplicitSelected
-                                ? 'border-[#C9A227] bg-[#C9A227] text-black'
-                                : 'border-[#C9A227]/85 bg-[#C9A227]/15 text-[#9A7415] dark:text-[#FCE38A]'
-                            }`}
+                            style={badgeStyle}
+                            className="font-mono-num mx-0.5 inline-flex h-[1.45em] min-w-[1.45em] items-center justify-center rounded-full border px-1 align-middle text-[0.55em] font-bold leading-none"
                           >
                             {toArabicDigits(ayah.n)}
                           </span>{' '}
@@ -949,12 +1021,25 @@ export const QuranView: React.FC<QuranViewProps> = ({
           </div>
 
           {/* Ornamental Mushaf Bottom Folio Plate */}
-          <div className="mt-5 flex flex-col items-center gap-1.5 border-t border-[#C9A227]/40 pt-3 text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#C9A227]/65 bg-[#C9A227]/10 px-4 py-1 text-xs font-bold text-[#9A7415] dark:text-[#FCE38A]">
+          <div
+            style={{borderColor: activeMushaf.innerBorderColor}}
+            className="mt-5 flex flex-col items-center gap-1.5 border-t pt-3 text-center"
+          >
+            <div
+              style={{
+                backgroundColor: activeMushaf.folioBg,
+                borderColor: activeMushaf.folioBorder,
+                color: activeMushaf.folioText,
+              }}
+              className="inline-flex items-center gap-2 rounded-full border px-4 py-1 text-xs font-bold"
+            >
               <span>﴿ {toArabicDigits(currentPage)} ﴾</span>
             </div>
-            <p className="text-[10px] font-semibold text-[#9A7415] dark:text-[#C9A227]">
-              اسحب بإصبعك يمينًا وشمالًا لتقليب الصفحة · اضغط على أي آية للخيارات
+            <p
+              style={{color: activeMushaf.metaColor}}
+              className="text-[10px] font-semibold"
+            >
+              {activeMushaf.nameAr} · {activeMushaf.fontNameAr} · اسحب يمينًا وشمالًا لتقليب الصفحة
             </p>
           </div>
         </div>
@@ -1283,7 +1368,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
             {/* Compact Quick Tools Grid Inside the Single Index Sheet */}
             <div className="space-y-2 border-b border-[#C9A227]/25 bg-[#0A0802] px-4 py-3">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1293,9 +1378,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     setTestInitialAyah(pageEntries[0]?.ayah.n || 1);
                     setTestOpen(true);
                   }}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-black"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#C9A227] px-2 py-1.5 text-[11px] font-extrabold text-black"
                 >
-                  <Award className="h-4 w-4" />
+                  <Award className="h-3.5 w-3.5 shrink-0" />
                   <span>اختبر حفظك</span>
                 </button>
 
@@ -1306,10 +1391,22 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     stopAudio();
                     setTeacherOpen(true);
                   }}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227] bg-black px-3 py-1.5 text-xs font-bold text-[#FCE38A]"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#C9A227] bg-black px-2 py-1.5 text-[11px] font-bold text-[#FCE38A]"
                 >
-                  <Mic className="h-4 w-4" />
+                  <Mic className="h-3.5 w-3.5 shrink-0" />
                   <span>وضع المعلم</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIndexOpen(false);
+                    setMushafSheetOpen(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#C9A227] bg-[#141004] px-2 py-1.5 text-[11px] font-bold text-[#FCE38A]"
+                >
+                  <Palette className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
+                  <span>شكل المصحف</span>
                 </button>
               </div>
 
@@ -1725,6 +1822,102 @@ export const QuranView: React.FC<QuranViewProps> = ({
           }}
           onClose={() => setLongPressTarget(null)}
         />
+      )}
+
+      {/* 10 AUTHENTIC MUSHAF EDITIONS SWITCHER SHEET */}
+      {mushafSheetOpen && (
+        <div className="fixed inset-0 z-50 flex w-full items-end justify-center bg-black/90">
+          <div className="animate-sheet-up flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t-2 border-x-2 border-[#C9A227] bg-[#050505] text-white">
+            <div className="flex items-center justify-between border-b border-[#C9A227]/35 px-4 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#FCE38A]">
+                  مكتبة أشكال المصاحف العشرة (١٠ خطوط وأوراق حقيقية)
+                </h3>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  اختر المصحف المناسب لقراءتك من حيث الخط ولون الورق والتباين
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMushafSheetOpen(false)}
+                aria-label="إغلاق"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/60 text-[#F3D56B]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+              {MUSHAF_STYLES_10.map((style, idx) => {
+                const isSelected = style.id === activeMushaf.id;
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    onClick={() => {
+                      setMushafStyleId(style.id);
+                      setMushafSheetOpen(false);
+                    }}
+                    className={`w-full rounded-2xl border-2 p-3 text-right transition-all ${
+                      isSelected
+                        ? 'border-[#FCE38A] bg-[#161105] shadow-[0_0_16px_rgba(201,162,39,0.25)]'
+                        : 'border-[#C9A227]/35 bg-[#0A0904] hover:border-[#C9A227]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C9A227] text-[10px] font-black text-black">
+                            {toArabicDigits(idx + 1)}
+                          </span>
+                          <p className="text-sm font-extrabold text-[#FCE38A]">
+                            {style.nameAr}
+                          </p>
+                          <span className="rounded-lg border border-[#C9A227]/45 bg-black px-2 py-0.5 text-[10px] font-bold text-[#F3D56B]">
+                            {style.fontNameAr}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-zinc-300">
+                          {style.originAr} · {style.subtitleAr}
+                        </p>
+                      </div>
+
+                      {isSelected && (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C9A227] px-2.5 py-1 text-[10px] font-extrabold text-black">
+                          <Check className="h-3 w-3" />
+                          <span>مُفعّل</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Live Authentic Paper & Calligraphy Preview */}
+                    <div
+                      style={{
+                        backgroundColor: style.surfaceBg,
+                        borderColor: style.outerBorderColor,
+                        color: style.textColor,
+                        fontFamily: style.fontFamily,
+                      }}
+                      className="mt-2.5 rounded-xl border-2 px-3 py-2.5 text-center text-lg leading-relaxed"
+                    >
+                      بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ{' '}
+                      <span
+                        style={{
+                          backgroundColor: style.ayahBadgeBg,
+                          borderColor: style.ayahBadgeBorder,
+                          color: style.ayahBadgeText,
+                        }}
+                        className="font-mono-num mx-0.5 inline-flex h-[1.45em] min-w-[1.45em] items-center justify-center rounded-full border px-1 align-middle text-[0.55em] font-bold"
+                      >
+                        ١
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

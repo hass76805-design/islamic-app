@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
-import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
@@ -285,7 +284,6 @@ const DEFAULT_SETTINGS: AppSettings = {
 const NAV_ITEMS: Array<{id: TabId; labelAr: string; icon: typeof Home}> = [
   {id: 'home', labelAr: 'الرئيسية', icon: Home},
   {id: 'quran', labelAr: 'القرآن', icon: BookOpen},
-  {id: 'prayer', labelAr: 'الصلاة', icon: BellRing},
   {id: 'azkar', labelAr: 'الأذكار', icon: HeartHandshake},
   {id: 'qibla', labelAr: 'القبلة', icon: Compass},
   {id: 'settings', labelAr: 'الإعدادات', icon: Settings},
@@ -962,9 +960,7 @@ function AppContent({
 
   const isForcedBlackGold =
     settings.darkMode ||
-    activeTab === 'prayer' ||
-    (activeTab === 'more' &&
-      (moreSubPage === 'adhan' || moreSubPage === 'prayer_guide'));
+    (activeTab === 'more' && moreSubPage === 'prayer_guide');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1023,12 +1019,11 @@ function AppContent({
       }
       window.history.replaceState({}, '', window.location.pathname);
     } else if (openMuezzin) {
-      setActiveTab('prayer');
+      setActiveTab('home');
       setMoreSubPage('menu');
       window.history.replaceState({}, '', window.location.pathname);
     } else if (
       tabParam === 'quran' ||
-      tabParam === 'prayer' ||
       tabParam === 'azkar' ||
       tabParam === 'qibla' ||
       tabParam === 'settings' ||
@@ -2281,14 +2276,6 @@ function AppContent({
   };
 
   const handleSelectMoreSubPage = (sub: MoreSubPageId) => {
-    if (sub === 'adhan') {
-      navigateForward({
-        activeTab: 'prayer',
-        moreSubPage: 'menu',
-        tag: 'tab-prayer',
-      });
-      return;
-    }
     if (sub === 'settings') {
       navigateForward({
         activeTab: 'settings',
@@ -2336,14 +2323,6 @@ function AppContent({
     sub: MoreSubPageId,
     storyCat?: StoryCategoryId,
   ) => {
-    if (sub === 'adhan') {
-      navigateForward({
-        activeTab: 'prayer',
-        moreSubPage: 'menu',
-        tag: 'tab-prayer',
-      });
-      return;
-    }
     if (sub === 'settings') {
       navigateForward({
         activeTab: 'settings',
@@ -2527,7 +2506,7 @@ function AppContent({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => handleTabSelect('prayer')}
+                onClick={() => handleOpenMoreSubPage('tracker')}
                 aria-label={`الصلاة القادمة ${headerNextPrayer.nameAr}`}
                 className="flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#C9A227]/65 bg-[#120D03] px-2.5 py-1 text-right text-white transition active:scale-[0.97]"
               >
@@ -2795,19 +2774,6 @@ function AppContent({
             />
           )}
 
-          {activeTab === 'prayer' && (
-            <AdhanMuezzinView
-              now={now}
-              location={location}
-              onSelectLocation={setLocation}
-              onRequestGps={handleRequestGps}
-              gpsLoading={gpsLoading}
-              settings={settings}
-              onUpdateSettings={setSettings}
-              onActivateAdhanEngine={handleActivateAllPermissions}
-            />
-          )}
-
           {activeTab === 'azkar' && (
             <AzkarView
               counts={todayAzkarCounts}
@@ -2859,14 +2825,12 @@ function AppContent({
               : 'bg-white/95 backdrop-blur-md'
           }`}
         >
-          <div className="grid h-[60px] grid-cols-6 items-center px-1">
+          <div className="grid h-[60px] grid-cols-5 items-center px-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive =
                 activeTab === item.id ||
-                (activeTab === 'more' &&
-                  ((moreSubPage === 'adhan' && item.id === 'prayer') ||
-                    (moreSubPage !== 'adhan' && item.id === 'settings')));
+                (activeTab === 'more' && item.id === 'settings');
               return (
                 <button
                   key={item.id}
