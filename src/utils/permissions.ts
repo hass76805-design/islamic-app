@@ -699,20 +699,39 @@ export async function requestPermissionByKey(
   key: AppPermissionKey,
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionStatus> {
+  // If permission is already denied or prompt was blocked, open native/browser settings directly
+  const snap = await readRealPermissionsSnapshot();
+  if (snap[key]?.status === 'denied') {
+    await openNativeOrBrowserSettings();
+    return 'denied';
+  }
+
+  let res: RealPermissionStatus = 'prompt';
   switch (key) {
     case 'notifications':
-      return requestRealNotificationPermission();
+      res = await requestRealNotificationPermission();
+      break;
     case 'location':
-      return requestRealLocationPermission(onGpsCoords);
+      res = await requestRealLocationPermission(onGpsCoords);
+      break;
     case 'exactAlarm':
-      return requestRealExactAlarmPermission();
+      res = await requestRealExactAlarmPermission();
+      break;
     case 'battery':
-      return requestRealBatteryPersistencePermission();
+      res = await requestRealBatteryPersistencePermission();
+      break;
     case 'overlay':
-      return requestRealOverlayPermission();
+      res = await requestRealOverlayPermission();
+      break;
     case 'doNotDisturb':
-      return requestRealDoNotDisturbPermission();
+      res = await requestRealDoNotDisturbPermission();
+      break;
   }
+
+  if (res === 'denied') {
+    await openNativeOrBrowserSettings();
+  }
+  return res;
 }
 
 export async function requestAllRealPermissions(
