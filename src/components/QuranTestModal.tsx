@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {LastReadPosition} from '../App';
-import {getAyahAudioUrl, getReciterById, RECITERS_30} from '../data/reciters';
+import {getAyahAudioUrl, getReciterById, RECITERS_50} from '../data/reciters';
 import {
   CompactAyah,
   CompactSurah,
@@ -140,7 +140,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const [correctionSheikh, setCorrectionSheikh] = useState<ReciterId>(() => {
     try {
       const saved = window.localStorage.getItem('alzahabi_test_sheikh') as ReciterId | null;
-      if (saved && RECITERS_30.some((r) => r.id === saved)) {
+      if (saved && RECITERS_50.some((r) => r.id === saved)) {
         return saved;
       }
     } catch {}
@@ -209,6 +209,20 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const preparedAyahs = useMemo(() => {
     return activeEntries.map((entry) => {
       let text = entry.ayah.t.replace(/[\uFEFF\u200B-\u200D]/g, '').trim();
+      if (entry.ayah.n === 1 && entry.surah.n !== 1 && entry.surah.n !== 9) {
+        const parts = text.split(/\s+/);
+        if (parts.length > 4) {
+          const head4 = parts.slice(0, 4).map((p) => normalizeQuranWord(p));
+          if (
+            head4[0] === 'بسم' &&
+            head4[1] === 'الله' &&
+            head4[2] === 'الرحمن' &&
+            head4[3] === 'الرحيم'
+          ) {
+            text = parts.slice(4).join(' ').trim();
+          }
+        }
+      }
       const tokens = tokenizeArabicAyah(text);
       return {
         ...entry,
@@ -216,6 +230,20 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       };
     });
   }, [activeEntries]);
+
+  const surahAllNormsSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const a of preparedAyahs) {
+      for (const tok of a.tokens) {
+        s.add(tok.norm);
+        for (const v of tok.altVariants) {
+          const vn = normalizeQuranWord(v);
+          if (vn) s.add(vn);
+        }
+      }
+    }
+    return s;
+  }, [preparedAyahs]);
 
   const [tasmeeStarted, setTasmeeStarted] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -233,6 +261,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   const [listening, setListening] = useState(false);
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [isSpeakingNow, setIsSpeakingNow] = useState(false);
+  const [liveHeardSnippet, setLiveHeardSnippet] = useState('');
   const [waveLevels, setWaveLevels] = useState<number[]>(() =>
     Array.from({length: 12}, () => 14),
   );
@@ -251,6 +280,9 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   useHardwareBack(sheikhModalOpen, () => setSheikhModalOpen(false));
 
   const tarteelMicRef = useRef<TarteelMicController | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const speechRecRef = useRef<any>(null);
+  const speechProcessedCountRef = useRef<Map<number, number>>(new Map());
   const listeningRef = useRef(false);
   const pausedByUserRef = useRef(false);
   const shouldKeepListeningRef = useRef(false);
@@ -351,6 +383,18 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       window.clearTimeout(echoReleaseTimerRef.current);
       echoReleaseTimerRef.current = null;
     }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.onresult = null;
+        speechRecRef.current.onerror = null;
+        speechRecRef.current.onend = null;
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    }
+    speechProcessedCountRef.current.clear();
     if (tarteelMicRef.current) {
       tarteelMicRef.current.stop();
       tarteelMicRef.current = null;
@@ -358,6 +402,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
     setListening(false);
     setVoiceLevel(0);
     setIsSpeakingNow(false);
+    setLiveHeardSnippet('');
     setActiveWordReveal(null);
     liveLeadRef.current = null;
     setWaveLevels(Array.from({length: 12}, () => 14));
@@ -428,10 +473,47 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         }
       };
 
-      const checkWordMatch = (spokenStr: string, targetTok: (typeof preparedAyahs)[number]['tokens'][number]) =>
-        compareArabicWords(spokenStr, targetTok.norm, targetTok.hamzaNorm, targetTok.altVariants);
+      const checkWordMatch = (
+        spokenStr: string,
+        targetTok: (typeof preparedAyahs)[number]['tokens'][number],
+      ) => {
+        const sNorm = normalizeQuranWord(spokenStr);
+        if (!sNorm) return {isMatch: false, wrongLetterHint: null};
+        if (
+          sNorm === targetTok.norm ||
+          targetTok.altVariants.some((v) => normalizeQuranWord(v) === sNorm)
+        ) {
+          return {isMatch: true, wrongLetterHint: null};
+        }
+        return compareArabicWords(
+          spokenStr,
+          targetTok.norm,
+          targetTok.hamzaNorm,
+          targetTok.altVariants,
+        );
+      };
 
+      // Skip opening "بسم الله الرحمن الرحيم" at the very start of surahs 2..114 if recited aloud
       let tokensToProcess = spokenTokens;
+      if (
+        aIdx === 0 &&
+        wIdx === 0 &&
+        preparedAyahs[0] &&
+        preparedAyahs[0].surah.n !== 1 &&
+        preparedAyahs[0].surah.n !== 9
+      ) {
+        const bismillahSet = new Set(['بسم', 'الله', 'الرحمن', 'الرحيم']);
+        let skipB = 0;
+        while (
+          skipB < Math.min(4, tokensToProcess.length) &&
+          bismillahSet.has(normalizeQuranWord(tokensToProcess[skipB]))
+        ) {
+          skipB++;
+        }
+        if (skipB >= 2) {
+          tokensToProcess = tokensToProcess.slice(skipB);
+        }
+      }
 
       if (
         tokensToProcess.length > 0 &&
@@ -616,6 +698,21 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         finishedAll = true;
       }
 
+      // Auto-skip filler/non-Quran chatter when not matching anything in this surah
+      const filteredTokens = tokensToProcess.filter((tok) => {
+        const n = normalizeQuranWord(tok);
+        if (!n) return false;
+        const curTarget = preparedAyahs[aIdx]?.tokens[wIdx];
+        if (curTarget && checkWordMatch(tok, curTarget).isMatch) return true;
+        // Keep words present in the active surah or close length so genuine mistakes highlight red,
+        // while ignoring unrelated background noise words if surah tokens exist
+        if (surahAllNormsSet.has(n)) return true;
+        return curTarget ? Math.abs(n.length - curTarget.norm.length) <= 3 : true;
+      });
+
+      const runTokens = filteredTokens.length > 0 ? filteredTokens : tokensToProcess;
+      tokensToProcess = runTokens;
+
       verifyCursorRef.current = {
         ayahIdx: finishedAll ? preparedAyahs.length : aIdx,
         wordIdx: finishedAll ? 0 : wIdx,
@@ -639,7 +736,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         setCompletedAllSurah(true);
       }
     },
-    [preparedAyahs],
+    [preparedAyahs, surahAllNormsSet],
   );
 
   const processWordsRef = useRef(processWords);
@@ -654,15 +751,129 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
       tarteelMicRef.current.stop();
       tarteelMicRef.current = null;
     }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.onresult = null;
+        speechRecRef.current.onerror = null;
+        speechRecRef.current.onend = null;
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    }
+    speechProcessedCountRef.current.clear();
 
+    // 1. Real-time instant Arabic Web SpeechRecognition (interim + final, zero server delay)
+    const SpeechRecCtor =
+      typeof window !== 'undefined'
+        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (window as any).webkitSpeechRecognition ||
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (window as any).SpeechRecognition
+        : null;
+
+    let hasBrowserSpeechRec = Boolean(SpeechRecCtor);
+
+    if (SpeechRecCtor) {
+      const launchWebSpeech = () => {
+        if (
+          !shouldKeepListeningRef.current ||
+          pausedByUserRef.current ||
+          stateRef.current.finishedScore !== null
+        ) {
+          return;
+        }
+        try {
+          const rec = new SpeechRecCtor();
+          rec.lang = 'ar-SA';
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.maxAlternatives = 1;
+          speechProcessedCountRef.current.clear();
+
+          rec.onaudiostart = () => {
+            if (!shouldKeepListeningRef.current) return;
+            listeningRef.current = true;
+            setListening(true);
+          };
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          rec.onresult = (event: any) => {
+            if (
+              !shouldKeepListeningRef.current ||
+              ignoreMicAudioRef.current ||
+              stateRef.current.isPaused ||
+              stateRef.current.finishedScore !== null
+            ) {
+              return;
+            }
+            const newTokens: string[] = [];
+            let latestText = '';
+            for (let rIdx = event.resultIndex; rIdx < event.results.length; rIdx++) {
+              const res = event.results[rIdx];
+              const transcript = String(res?.[0]?.transcript || '').trim();
+              if (!transcript) continue;
+              latestText = transcript;
+              const words = transcript.split(/\s+/).filter(Boolean);
+              const alreadyCount = speechProcessedCountRef.current.get(rIdx) || 0;
+              if (words.length > alreadyCount) {
+                for (let k = alreadyCount; k < words.length; k++) {
+                  newTokens.push(words[k]);
+                }
+                speechProcessedCountRef.current.set(rIdx, words.length);
+              }
+            }
+            if (latestText) {
+              setLiveHeardSnippet(latestText);
+            }
+            if (newTokens.length > 0) {
+              processWordsRef.current(newTokens);
+            }
+          };
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          rec.onerror = (ev: any) => {
+            const err = String(ev?.error || '');
+            if (err === 'not-allowed' || err === 'service-not-allowed') {
+              setMicError('يرجى السماح بصلاحية الميكروفون للتسميع');
+            }
+          };
+
+          rec.onend = () => {
+            if (
+              shouldKeepListeningRef.current &&
+              !pausedByUserRef.current &&
+              stateRef.current.finishedScore === null
+            ) {
+              window.setTimeout(() => {
+                launchWebSpeech();
+              }, 160);
+            }
+          };
+
+          speechRecRef.current = rec;
+          rec.start();
+        } catch {
+          hasBrowserSpeechRec = false;
+        }
+      };
+
+      launchWebSpeech();
+    }
+
+    // 2. Keep silent Tarteel audio wave visualizer active (and cloud fallback when Web Speech unavailable)
     const controller = await startTarteelMic({
-      enableCloudTranscription: true,
+      enableCloudTranscription: !hasBrowserSpeechRec,
       shouldIgnoreAudio: () =>
         ignoreMicAudioRef.current ||
         stateRef.current.isPaused ||
         stateRef.current.finishedScore !== null,
       onTranscript: (arabicText) => {
-        const tokens = arabicText.trim().split(/\s+/).filter(Boolean);
+        const clean = arabicText.trim();
+        if (!clean) return;
+        setLiveHeardSnippet(clean);
+        const tokens = clean.split(/\s+/).filter(Boolean);
         if (tokens.length > 0) {
           processWordsRef.current(tokens);
         }
@@ -673,15 +884,21 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
         setIsSpeakingNow(frame.isSpeaking);
       },
       onStateChange: (active) => {
-        listeningRef.current = active;
-        setListening(active);
+        listeningRef.current = active || Boolean(speechRecRef.current);
+        setListening(listeningRef.current);
       },
       onError: (_kind, message) => {
-        setMicError(message);
+        if (!hasBrowserSpeechRec) {
+          setMicError(message);
+        }
       },
     });
 
-    if (!shouldKeepListeningRef.current || pausedByUserRef.current || stateRef.current.finishedScore !== null) {
+    if (
+      !shouldKeepListeningRef.current ||
+      pausedByUserRef.current ||
+      stateRef.current.finishedScore !== null
+    ) {
       controller.stop();
       return;
     }
@@ -892,6 +1109,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   };
 
   const selectSurahById = (surahId: number) => {
+    resetTest();
     setSelectedSurahNum(surahId);
     setStartAyahNum(1);
     setIndexModalOpen(false);
@@ -899,6 +1117,7 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   };
 
   const goNextPassage = () => {
+    resetTest();
     if (allSurahs && selectedSurahNum < 114) {
       setSelectedSurahNum(selectedSurahNum + 1);
       setStartAyahNum(1);
@@ -918,8 +1137,8 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
   );
   const otherSheikhs = useMemo(
     () =>
-      RECITERS_30.filter(
-        (r) => !['husary', 'minshawi', 'abdulbasit', 'muaiqly'].includes(r.id),
+      RECITERS_50.filter(
+        (r) => !['alafasy', 'husary', 'minshawi', 'abdulbasit', 'muaiqly'].includes(r.id),
       ),
     [],
   );
@@ -1153,6 +1372,13 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                 </span>
               </div>
             </div>
+
+            {liveHeardSnippet && (
+              <div className="shrink-0 border-b border-[#C9A227]/20 bg-[#070602] px-4 py-1.5 text-center text-xs text-zinc-300">
+                <span className="font-bold text-[#C9A227]">المسموع الآن: </span>
+                <span className="font-quran text-sm text-emerald-300">{liveHeardSnippet}</span>
+              </div>
+            )}
 
             {/* Mushaf Word Stream Display with voice tracking */}
             <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y p-4">
@@ -1419,16 +1645,17 @@ export const QuranTestModal: React.FC<QuranTestModalProps> = ({
                 })
                 .slice(0, 40)
                 .map(({surah, ayah}) => (
-                  <button
-                    key={ayah.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSurahNum(surah.n);
-                      setStartAyahNum(ayah.n);
-                      setSearchModalOpen(false);
-                    }}
-                    className="w-full rounded-2xl border border-[#C9A227]/35 bg-[#0A0904] p-3 text-right hover:border-[#C9A227]"
-                  >
+                    <button
+                      key={ayah.id}
+                      type="button"
+                      onClick={() => {
+                        resetTest();
+                        setSelectedSurahNum(surah.n);
+                        setStartAyahNum(ayah.n);
+                        setSearchModalOpen(false);
+                      }}
+                      className="w-full rounded-2xl border border-[#C9A227]/35 bg-[#0A0904] p-3 text-right hover:border-[#C9A227]"
+                    >
                     <p className="text-[11px] font-bold text-[#C9A227]">
                       {surah.name} — الآية {ayah.n}
                     </p>

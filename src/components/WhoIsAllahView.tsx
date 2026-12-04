@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {BookOpen, Heart, Search, Sparkles} from 'lucide-react';
+import {Heart, Search, Sparkles} from 'lucide-react';
 import {NAMES_OF_ALLAH} from '../data/namesOfAllah';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 
@@ -14,7 +14,8 @@ const WHO_IS_ALLAH_SECTIONS = [
     titleAr: 'توحيد الألوهية: المستحق للعبادة وحده',
     descAr:
       'لا معبود بحق إلا الله، له تُصرف الصلاة والدعاء والخوف والرجاء والتوكل والاستغاثة والنذر، فمن أخلص قلبه لله ذاق حلاوة الإيمان والسكينة وتحرر من عبودية المخلوقين.',
-    evidenceAr: '﴿وَإِلَٰهُكُمْ إِلَٰهٌ وَاحِدٌ لَّا إِلَٰهَ إِلَّا هُوَ الرَّحْمَٰنُ الرَّحِيمُ﴾',
+    evidenceAr:
+      '﴿وَإِلَٰهُكُمْ إِلَٰهٌ وَاحِدٌ لَّا إِلَٰهَ إِلَّا هُوَ الرَّحْمَٰنُ الرَّحِيمُ﴾',
   },
   {
     titleAr: 'توحيد الأسماء والصفات: الكمال المطلق والتنزيه',
@@ -26,13 +27,15 @@ const WHO_IS_ALLAH_SECTIONS = [
     titleAr: 'الرحمة الواسعة والعفو وإجابة المضطر',
     descAr:
       'سبقَت رحمته غضبه، ووسعت كل شيء، يبسط يده بالليل ليتوب مسيء النهار، ويبسط يده بالنهار ليتوب مسيء الليل، قريب من الداعين يجيبهم إذا دعوه بصدق وإخلاص.',
-    evidenceAr: '﴿وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ أُجِيبُ دَعْوَةَ الدَّاعِ إِذَا دَعَانِ﴾',
+    evidenceAr:
+      '﴿وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ أُجِيبُ دَعْوَةَ الدَّاعِ إِذَا دَعَانِ﴾',
   },
   {
     titleAr: 'صفات الجلال والجمال والعظمة',
     descAr:
       'الحي القيوم الذي لا يعتريه نوم ولا تعب، الأول قبل كل شيء والآخر بعد كل شيء، له الكبرياء في السماوات والأرض، لا يُسأل عما يفعل لعلمه وحكمته وعدله المطلق.',
-    evidenceAr: '﴿هُوَ الْأَوَّلُ وَالْآخِرُ وَالظَّاهِرُ وَالْبَاطِنُ وَهُوَ بِكُلِّ شَيْءٍ عَلِيمٌ﴾',
+    evidenceAr:
+      '﴿هُوَ الْأَوَّلُ وَالْآخِرُ وَالظَّاهِرُ وَالْبَاطِنُ وَهُوَ بِكُلِّ شَيْءٍ عَلِيمٌ﴾',
   },
   {
     titleAr: 'ثمار معرفة الله بأسمائه الحسنى في قلب المؤمن',
@@ -42,9 +45,24 @@ const WHO_IS_ALLAH_SECTIONS = [
   },
 ];
 
+type WhoFilterTab = 'all' | 'tawhid' | 'names';
+
+function normalizeArabicText(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .trim();
+}
+
 export const WhoIsAllahView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<WhoFilterTab>('all');
   const [query, setQuery] = useState('');
-  const [favorites, setFavorites] = useLocalStorage<number[]>('allah_names_favs', []);
+  const [favorites, setFavorites] = useLocalStorage<number[]>(
+    'allah_names_favs',
+    [],
+  );
   const [onlyFavs, setOnlyFavs] = useState(false);
 
   const toggleFav = (num: number) => {
@@ -53,147 +71,189 @@ export const WhoIsAllahView: React.FC = () => {
     );
   };
 
-  const filtered = useMemo(() => {
-    const q = query.trim();
+  const normalizedQuery = useMemo(() => normalizeArabicText(query), [query]);
+
+  const filteredSections = useMemo(() => {
+    if (!normalizedQuery) return WHO_IS_ALLAH_SECTIONS;
+    return WHO_IS_ALLAH_SECTIONS.filter(
+      (sec) =>
+        normalizeArabicText(sec.titleAr).includes(normalizedQuery) ||
+        normalizeArabicText(sec.descAr).includes(normalizedQuery) ||
+        normalizeArabicText(sec.evidenceAr).includes(normalizedQuery),
+    );
+  }, [normalizedQuery]);
+
+  const filteredNames = useMemo(() => {
     return NAMES_OF_ALLAH.filter((item) => {
       if (onlyFavs && !favorites.includes(item.number)) return false;
-      if (!q) return true;
+      if (!normalizedQuery) return true;
       return (
-        item.name.includes(q) ||
-        item.meaningAr.includes(q) ||
-        item.descriptionAr.includes(q) ||
-        String(item.number) === q
+        normalizeArabicText(item.name).includes(normalizedQuery) ||
+        normalizeArabicText(item.meaningAr).includes(normalizedQuery) ||
+        normalizeArabicText(item.descriptionAr).includes(normalizedQuery) ||
+        String(item.number) === normalizedQuery
       );
     });
-  }, [query, onlyFavs, favorites]);
+  }, [normalizedQuery, onlyFavs, favorites]);
+
+  const showTawhid = activeTab === 'all' || activeTab === 'tawhid';
+  const showNames = activeTab === 'all' || activeTab === 'names';
 
   return (
-    <div className="space-y-6">
-      {/* Tawhid & Attributes Full Introduction Section */}
-      <section className="rounded-3xl border-2 border-[#C9A227] bg-white p-6 dark:bg-[#050505]">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-            <Sparkles className="h-6 w-6" />
+    <div className="space-y-5 pb-6">
+      {/* Clean Single-Layer Header + Search */}
+      <header className="space-y-4 border-b border-[#C9A227]/30 pb-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-[#C9A227]/12 text-[#C9A227]">
+            <Sparkles className="h-5 w-5" />
           </span>
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-              من هو الله؟ — بالأسماء الحسنى والصفات العُلى
+          <div className="min-w-0">
+            <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              من هو الله؟
             </h2>
-            <p className="font-quran mt-1 text-base font-bold text-[#9A7415] dark:text-[#F3D56B]">
-              «قُلْ هُوَ اللَّهُ أَحَدٌ — اللَّهُ الصَّمَدُ — لَمْ يَلِدْ وَلَمْ يُولَدْ — وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ»
+            <p className="mt-1 text-sm font-bold text-[#9A7415] dark:text-[#FCE38A]">
+              ﴿قُلْ هُوَ اللَّهُ أَحَدٌ · اللَّهُ الصَّمَدُ · لَمْ يَلِدْ وَلَمْ يُولَدْ · وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ﴾
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+              أصل الإيمان معرفة الله جل جلاله بربوبيته وألوهيته وأسمائه الحسنى التسعة والتسعين.
             </p>
           </div>
         </div>
 
-        <p className="mt-4 text-sm leading-loose text-slate-700 dark:text-zinc-200">
-          معرفة الله جل وعلا بأسمائه الحسنى وصفاته الكاملة هي أصل الدين وروح الإيمان وأعظم العلوم وأشرفها؛ إذ بشرف المعلوم يشرف العلم. وبقدر ما يعرف العبد ربه يزداد له حبًا وتعظيمًا وخشيةً ورجاءً ورضا وطمأنينة، وقد قال النبي ﷺ: «إن لله تسعةً وتسعين اسمًا مائة إلا واحدًا من أحصاها دخل الجنة».
-        </p>
-
-        <div className="mt-5 grid grid-cols-1 gap-3">
-          {WHO_IS_ALLAH_SECTIONS.map((sec) => (
-            <div
-              key={sec.titleAr}
-              className="flex flex-col justify-between rounded-2xl border border-[#C9A227]/55 bg-slate-50/70 p-4 dark:bg-[#0B0B0B]"
+        {/* Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              {id: 'all', label: 'الكل'},
+              {id: 'tawhid', label: `التعريف بالله (${WHO_IS_ALLAH_SECTIONS.length})`},
+              {id: 'names', label: `الأسماء الحسنى (${NAMES_OF_ALLAH.length})`},
+            ] as Array<{id: WhoFilterTab; label: string}>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+                activeTab === tab.id
+                  ? 'border-[#C9A227] bg-[#C9A227] text-black'
+                  : 'border-[#C9A227]/35 text-slate-700 hover:border-[#C9A227] dark:text-zinc-200'
+              }`}
             >
-              <div>
-                <h3 className="text-sm font-bold text-[#9A7415] dark:text-[#F3D56B]">
-                  {sec.titleAr}
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-zinc-200">
-                  {sec.descAr}
-                </p>
-              </div>
-              <p className="font-quran mt-3 border-t border-[#C9A227]/20 pt-2 text-sm font-bold text-[#C9A227]">
-                {sec.evidenceAr}
-              </p>
-            </div>
+              {tab.label}
+            </button>
           ))}
-        </div>
-      </section>
 
-      {/* Search & Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-[#C9A227] bg-white p-5 dark:bg-[#050505]">
-        <div className="flex items-center gap-2.5">
-          <BookOpen className="h-5 w-5 text-[#C9A227]" />
-          <div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              أسماء الله الحسنى التسعة والتسعون (99) — قراءة وشرح كامل
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              تدبر الاسم ومعناه وصفاته وأضف الأسماء التي تلامس قلبك إلى المفضلة
-            </p>
-          </div>
-        </div>
-
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="ابحث بالاسم أو المعنى..."
-              className="w-full rounded-xl border border-[#C9A227]/60 bg-slate-50 py-2.5 pr-9 pl-4 text-sm text-slate-900 outline-none focus:border-[#C9A227] dark:bg-[#0D0D0D] dark:text-white"
-            />
-          </div>
           <button
             type="button"
-            onClick={() => setOnlyFavs((f) => !f)}
-            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+            onClick={() => {
+              setOnlyFavs((f) => !f);
+              if (activeTab === 'tawhid') setActiveTab('names');
+            }}
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
               onlyFavs
                 ? 'border-[#C9A227] bg-[#C9A227] text-black'
-                : 'border-[#C9A227]/50 text-slate-700 dark:text-white'
+                : 'border-[#C9A227]/35 text-slate-700 hover:border-[#C9A227] dark:text-zinc-200'
             }`}
           >
             <Heart className="h-4 w-4" />
             <span>المفضلة ({favorites.length})</span>
           </button>
         </div>
-      </div>
 
-      {/* 99 Names Grid (Pure Reading - Zero Robot Audio) */}
-      <div className="grid grid-cols-1 gap-3.5">
-        {filtered.map((item) => {
-          const isFav = favorites.includes(item.number);
-          return (
-            <div
-              key={item.number}
-              className="flex flex-col justify-between rounded-3xl border-2 border-[#C9A227]/80 bg-white p-5 transition-colors hover:border-[#C9A227] dark:bg-[#050505]"
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-num text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
-                    {String(item.number).padStart(2, '0')}
-                  </span>
+        {/* Normalized Search Bar */}
+        <div className="relative w-full">
+          <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="ابحث باسم الله أو صفته أو معناه (مثال: الرحمن، الرزاق)..."
+            className="min-h-[44px] w-full rounded-xl border border-[#C9A227]/50 bg-slate-50 py-2.5 pr-9 pl-4 text-sm text-slate-900 outline-none focus:border-[#C9A227] dark:bg-[#0B0B0B] dark:text-white"
+          />
+        </div>
+      </header>
 
-                  <button
-                    type="button"
-                    onClick={() => toggleFav(item.number)}
-                    aria-label={isFav ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                      isFav
-                        ? 'bg-rose-500/15 text-rose-500'
-                        : 'text-slate-400 hover:text-rose-500 dark:text-zinc-600'
-                    }`}
-                  >
-                    <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
-                  </button>
-                </div>
+      {/* Tawhid & Attributes Flat Editorial Sections (No nested cards inside cards) */}
+      {showTawhid && filteredSections.length > 0 && (
+        <section aria-label="التعريف بالله تعالى" className="space-y-3">
+          <h3 className="text-sm font-extrabold text-[#9A7415] dark:text-[#FCE38A]">
+            أركان معرفة الله سبحانه وتعالى
+          </h3>
 
-                <h3 className="font-quran mt-1 text-3xl font-bold text-[#C9A227]">
-                  {item.name}
-                </h3>
-                <p className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
-                  {item.meaningAr}
+          <div className="divide-y divide-[#C9A227]/20 rounded-2xl border border-[#C9A227]/40 bg-white dark:bg-[#050505]">
+            {filteredSections.map((sec) => (
+              <article key={sec.titleAr} className="space-y-2 p-4">
+                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {sec.titleAr}
+                </h4>
+                <p className="text-sm leading-relaxed text-slate-700 dark:text-zinc-300">
+                  {sec.descAr}
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
-                  {item.descriptionAr}
+                <p className="pt-1 text-sm font-bold text-[#9A7415] dark:text-[#FCE38A]">
+                  {sec.evidenceAr}
                 </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 99 Names of Allah Clean List */}
+      {showNames && (
+        <section aria-label="أسماء الله الحسنى التسعة والتسعون" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-extrabold text-[#9A7415] dark:text-[#FCE38A]">
+              أسماء الله الحسنى ({filteredNames.length})
+            </h3>
+          </div>
+
+          <div className="divide-y divide-[#C9A227]/20 rounded-2xl border border-[#C9A227]/40 bg-white dark:bg-[#050505]">
+            {filteredNames.map((item) => {
+              const isFav = favorites.includes(item.number);
+              return (
+                <article key={item.number} className="space-y-1.5 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2.5 min-w-0">
+                      <span className="font-mono-num text-xs font-bold text-[#9A7415] dark:text-[#C9A227]">
+                        {item.number}
+                      </span>
+                      <h4 className="text-2xl font-extrabold text-slate-900 dark:text-[#FCE38A]">
+                        {item.name}
+                      </h4>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFav(item.number)}
+                      aria-label={isFav ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                        isFav
+                          ? 'bg-rose-500/12 text-rose-500'
+                          : 'text-slate-400 hover:text-rose-500 dark:text-zinc-500'
+                      }`}
+                    >
+                      <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+                    </button>
+                  </div>
+
+                  <p className="text-sm font-bold text-slate-800 dark:text-white">
+                    {item.meaningAr}
+                  </p>
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+                    {item.descriptionAr}
+                  </p>
+                </article>
+              );
+            })}
+
+            {filteredNames.length === 0 && (
+              <div className="p-8 text-center text-sm text-slate-500 dark:text-zinc-400">
+                لا توجد أسماء مطابقة لبحثك
               </div>
-            </div>
-          );
-        })}
-      </div>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

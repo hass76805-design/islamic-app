@@ -1,6 +1,7 @@
 export type TabId =
   | 'home'
   | 'quran'
+  | 'adhan'
   | 'azkar'
   | 'qibla'
   | 'settings'
@@ -8,6 +9,7 @@ export type TabId =
 
 export type MoreSubPageId =
   | 'menu'
+  | 'adhan'
   | 'books'
   | 'rafiqi'
   | 'salawat'
@@ -26,7 +28,8 @@ export type MoreSubPageId =
   | 'downloads'
   | 'settings'
   | 'permissions'
-  | 'electronic_rug';
+  | 'electronic_rug'
+  | 'quran_audio';
 
 export type ReciterId =
   | 'minshawi'
@@ -58,7 +61,27 @@ export type ReciterId =
   | 'thubayti'
   | 'alijaber'
   | 'qahtani'
-  | 'suwaid';
+  | 'suwaid'
+  | 'naina'
+  | 'mustafa_ismail'
+  | 'salama'
+  | 'nabil_rifai'
+  | 'sahl_yassin'
+  | 'tunaiji'
+  | 'alaqmi'
+  | 'souissi'
+  | 'abdulkareem'
+  | 'luhaidan'
+  | 'jalil'
+  | 'idrees'
+  | 'muhaisni'
+  | 'kalbani'
+  | 'hatem'
+  | 'kouchi'
+  | 'kazabri'
+  | 'sufi'
+  | 'khayyat'
+  | 'yamani';
 
 export interface ReciterInfo {
   id: ReciterId;

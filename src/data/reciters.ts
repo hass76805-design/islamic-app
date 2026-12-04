@@ -1,13 +1,13 @@
 import {AdhanVoice, FamousSurahItem, ReciterId, ReciterInfo} from '../types';
 
-export const RECITERS_30: ReciterInfo[] = [
+export const RECITERS_50: ReciterInfo[] = [
   {
     id: 'minshawi',
     nameAr: 'محمد صديق المنشاوي',
     shortNameAr: 'المنشاوي',
     styleAr: 'مرتل خاشع',
     everyayahFolder: 'Minshawy_Murattal_128kbps',
-    mp3quranBase: 'https://server10.mp3quran.net/minsh',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r3',
   },
   {
     id: 'abdulbasit',
@@ -15,7 +15,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'عبد الباسط',
     styleAr: 'مرتل متقن',
     everyayahFolder: 'Abdul_Basit_Murattal_192kbps',
-    mp3quranBase: 'https://server7.mp3quran.net/basit',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3',
   },
   {
     id: 'alafasy',
@@ -23,7 +23,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'العفاسي',
     styleAr: 'حفص عن عاصم',
     everyayahFolder: 'Alafasy_128kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/afs',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1',
   },
   {
     id: 'sudais',
@@ -31,7 +31,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'السديس',
     styleAr: 'إمام الحرم المكي',
     everyayahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
-    mp3quranBase: 'https://server11.mp3quran.net/sds',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1',
   },
   {
     id: 'dosari',
@@ -39,7 +39,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'ياسر الدوسري',
     styleAr: 'إمام الحرم المكي',
     everyayahFolder: 'Yasser_Ad-Dussary_128kbps',
-    mp3quranBase: 'https://server11.mp3quran.net/yasser',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1',
   },
   {
     id: 'muaiqly',
@@ -47,7 +47,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'ماهر المعيقلي',
     styleAr: 'إمام الحرم المكي',
     everyayahFolder: 'MaherAlMuaiqly128kbps',
-    mp3quranBase: 'https://server12.mp3quran.net/maher',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r3',
   },
   {
     id: 'husary',
@@ -55,7 +55,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'الحصري',
     styleAr: 'مرتل تعليمي',
     everyayahFolder: 'Husary_128kbps',
-    mp3quranBase: 'https://server13.mp3quran.net/husr',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r5',
   },
   {
     id: 'ghamdi',
@@ -63,7 +63,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'سعد الغامدي',
     styleAr: 'مرتل هادئ',
     everyayahFolder: 'Ghamadi_40kbps',
-    mp3quranBase: 'https://server7.mp3quran.net/s_gmd',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/saad-ghamdi/r1',
   },
   {
     id: 'ajamy',
@@ -71,7 +71,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'أحمد العجمي',
     styleAr: 'مرتل ندي',
     everyayahFolder: 'ahmed_ibn_ali_al_ajamy_128kbps',
-    mp3quranBase: 'https://server10.mp3quran.net/ajm',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ahmad-ajmi/r1',
   },
   {
     id: 'shuraim',
@@ -79,7 +79,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'سعود الشريم',
     styleAr: 'إمام الحرم المكي',
     everyayahFolder: 'Saood_ash-Shuraym_128kbps',
-    mp3quranBase: 'https://server7.mp3quran.net/shur',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/saud-shuraim/r1',
   },
   {
     id: 'banna',
@@ -87,7 +87,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'البنا',
     styleAr: 'مرتل مصري أصيل',
     everyayahFolder: 'mahmoud_ali_al_banna_32kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/bna',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/mahmoud-banna/r2',
   },
   {
     id: 'hudhaify',
@@ -95,7 +95,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'الحذيفي',
     styleAr: 'إمام المسجد النبوي',
     everyayahFolder: 'Hudhaify_128kbps',
-    mp3quranBase: 'https://server9.mp3quran.net/hthfi',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ali-hudhaifi/r3',
   },
   {
     id: 'tablawi',
@@ -103,7 +103,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'الطبلاوي',
     styleAr: 'تلاوة مصرية عريقة',
     everyayahFolder: 'Mohammad_al_Tablaway_128kbps',
-    mp3quranBase: 'https://server12.mp3quran.net/tblawi',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-tablawi/r2',
   },
   {
     id: 'jibreel',
@@ -111,7 +111,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'محمد جبريل',
     styleAr: 'خاشع مؤثر',
     everyayahFolder: 'Muhammad_Jibreel_128kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/jbrl',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-jibreel/r1',
   },
   {
     id: 'ayyub',
@@ -119,7 +119,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'محمد أيوب',
     styleAr: 'إمام المسجد النبوي سابقًا',
     everyayahFolder: 'Muhammad_Ayyoub_128kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/ayyub',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-ayyub/r2',
   },
   {
     id: 'basfar',
@@ -127,7 +127,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'عبد الله بصفر',
     styleAr: 'مرتل رصين',
     everyayahFolder: 'Abdullah_Basfar_192kbps',
-    mp3quranBase: 'https://server6.mp3quran.net/bsfr',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdullah-basfar/r1',
   },
   {
     id: 'juhany',
@@ -135,7 +135,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'الجهني',
     styleAr: 'إمام الحرم المكي',
     everyayahFolder: 'Abdullaah_3awwaad_Al-Juhaynee_128kbps',
-    mp3quranBase: 'https://server13.mp3quran.net/jhn',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdullah-juhani/r1',
   },
   {
     id: 'shatri',
@@ -143,7 +143,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'الشاطري',
     styleAr: 'تلاوة حجازية خاشعة',
     everyayahFolder: 'Abu_Bakr_Ash-Shaatree_128kbps',
-    mp3quranBase: 'https://server11.mp3quran.net/shatri',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abubakr-shatri/r1',
   },
   {
     id: 'qatami',
@@ -151,7 +151,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'ناصر القطامي',
     styleAr: 'صوت ندي مؤثر',
     everyayahFolder: 'Nasser_Alqatami_128kbps',
-    mp3quranBase: 'https://server6.mp3quran.net/qtm',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/nasser-qatami/r1',
   },
   {
     id: 'rifai',
@@ -159,7 +159,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'هاني الرفاعي',
     styleAr: 'بكاء وخشوع',
     everyayahFolder: 'Hani_Rifai_192kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/hani',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/hani-rifai/r1',
   },
   {
     id: 'akhdar',
@@ -167,7 +167,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'إبراهيم الأخضر',
     styleAr: 'شيخ قراء المسجد النبوي',
     everyayahFolder: 'Ibrahim_Akhdar_32kbps',
-    mp3quranBase: 'https://server6.mp3quran.net/akdr',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ibrahim-akhdar/r1',
   },
   {
     id: 'matroud',
@@ -175,7 +175,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'المطرود',
     styleAr: 'تلاوة خاشعة',
     everyayahFolder: 'Abdullah_Matroud_128kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/mtrod',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdullah-matrood/r1',
   },
   {
     id: 'abbad',
@@ -183,7 +183,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'فارس عباد',
     styleAr: 'مرتل شجي',
     everyayahFolder: 'Fares_Abbad_64kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/frs_a',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/fares-abbad/r1',
   },
   {
     id: 'bukhatir',
@@ -191,7 +191,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'صلاح بو خاطر',
     styleAr: 'أداء هادئ عذب',
     everyayahFolder: 'Salaah_AbdulRahman_Bukhatir_128kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/bu_khtr',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/salah-bukhatir/r1',
   },
   {
     id: 'budair',
@@ -199,7 +199,7 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'صلاح البدير',
     styleAr: 'إمام المسجد النبوي',
     everyayahFolder: 'Salah_Al_Budair_128kbps',
-    mp3quranBase: 'https://server6.mp3quran.net/s_bud',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/salah-budair/r1',
   },
   {
     id: 'qasim',
@@ -207,15 +207,15 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'القاسم',
     styleAr: 'إمام المسجد النبوي',
     everyayahFolder: 'Muhsin_Al_Qasim_192kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/qasm',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdulmohsen-qasim/r1',
   },
   {
     id: 'thubayti',
     nameAr: 'عبد الباري الثبيتي',
     shortNameAr: 'الثبيتي',
     styleAr: 'إمام المسجد النبوي سابقًا',
-    everyayahFolder: 'AbdulBari_Al-Thubaity_128kbps',
-    mp3quranBase: 'https://server6.mp3quran.net/thubti',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdulbari-thubaiti/r1',
   },
   {
     id: 'alijaber',
@@ -223,15 +223,15 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'علي جابر',
     styleAr: 'إمام الحرم المكي سابقًا',
     everyayahFolder: 'Ali_Jaber_64kbps',
-    mp3quranBase: 'https://server11.mp3quran.net/a_jbr',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ali-jaber/r1',
   },
   {
     id: 'qahtani',
     nameAr: 'خالد القحطاني',
     shortNameAr: 'خالد القحطاني',
     styleAr: 'تلاوة مؤثرة',
-    everyayahFolder: 'Khaalid_Al-Qahtaanee_192kbps',
-    mp3quranBase: 'https://server10.mp3quran.net/qht',
+    everyayahFolder: 'Khaalid_Abdullaah_al-Qahtaanee_192kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/khalid-qahtani/r1',
   },
   {
     id: 'suwaid',
@@ -239,18 +239,188 @@ export const RECITERS_30: ReciterInfo[] = [
     shortNameAr: 'أيمن سويد',
     styleAr: 'مصحف معلم متقن',
     everyayahFolder: 'Ayman_Sowaid_64kbps',
-    mp3quranBase: 'https://server8.mp3quran.net/ayman',
+    mp3quranBase: 'https://server15.mp3quran.net/a-rushdi/Almusshaf-Al-Mo-lim',
+  },
+  {
+    id: 'naina',
+    nameAr: 'أحمد نعينع',
+    shortNameAr: 'أحمد نعينع',
+    styleAr: 'مدرسة التلاوة المصرية',
+    everyayahFolder: 'Ahmed_Neana_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ahmad-naina/r1',
+  },
+  {
+    id: 'mustafa_ismail',
+    nameAr: 'مصطفى إسماعيل',
+    shortNameAr: 'مصطفى إسماعيل',
+    styleAr: 'سلطان القراء في مصر',
+    everyayahFolder: 'Mustafa_Ismail_48kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/mustafa-ismail/r2',
+  },
+  {
+    id: 'salama',
+    nameAr: 'ياسر سلامة',
+    shortNameAr: 'ياسر سلامة',
+    styleAr: 'حدر وتدبر متقن',
+    everyayahFolder: 'Yaser_Salamah_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/yasser-salama/r1',
+  },
+  {
+    id: 'nabil_rifai',
+    nameAr: 'نبيل الرفاعي',
+    shortNameAr: 'نبيل الرفاعي',
+    styleAr: 'تلاوة حجازية خاشعة',
+    everyayahFolder: 'Nabil_Rifa3i_48kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/nabil-rifai/r1',
+  },
+  {
+    id: 'sahl_yassin',
+    nameAr: 'سهل ياسين',
+    shortNameAr: 'سهل ياسين',
+    styleAr: 'صوت خاشع متزن',
+    everyayahFolder: 'Sahl_Yassin_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/sahl-yassin/r1',
+  },
+  {
+    id: 'tunaiji',
+    nameAr: 'خليفة الطنيجي',
+    shortNameAr: 'الطنيجي',
+    styleAr: 'تلاوة إماراتية متقنة',
+    everyayahFolder: 'khalefa_al_tunaiji_64kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/khalifa-tunaiji/r1',
+  },
+  {
+    id: 'alaqmi',
+    nameAr: 'أكرم العلاقمي',
+    shortNameAr: 'العلاقمي',
+    styleAr: 'مرتل نقي الأداء',
+    everyayahFolder: 'Akram_AlAlaqimy_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/akram-alaqmi/r1',
+  },
+  {
+    id: 'souissi',
+    nameAr: 'علي حجاج السويسي',
+    shortNameAr: 'السويسي',
+    styleAr: 'تلاوة مصرية أصيلة',
+    everyayahFolder: 'Ali_Hajjaj_AlSuesy_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/ali-souissi/r1',
+  },
+  {
+    id: 'abdulkareem',
+    nameAr: 'محمد عبد الكريم',
+    shortNameAr: 'محمد عبد الكريم',
+    styleAr: 'تلاوة مؤثرة خاشعة',
+    everyayahFolder: 'Muhammad_AbdulKareem_128kbps',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-abdulkareem/r2',
+  },
+  {
+    id: 'luhaidan',
+    nameAr: 'محمد اللحيدان',
+    shortNameAr: 'اللحيدان',
+    styleAr: 'خشوع وتدبر مؤثر',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-luhaidan/r1',
+  },
+  {
+    id: 'jalil',
+    nameAr: 'خالد الجليل',
+    shortNameAr: 'خالد الجليل',
+    styleAr: 'صوت شجي مؤثر',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1',
+  },
+  {
+    id: 'idrees',
+    nameAr: 'إدريس أبكر',
+    shortNameAr: 'إدريس أبكر',
+    styleAr: 'تلاوة خاشعة مؤثرة',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/idrees-abkar/r1',
+  },
+  {
+    id: 'muhaisni',
+    nameAr: 'محمد المحيسني',
+    shortNameAr: 'المحيسني',
+    styleAr: 'خشوع وبكاء مؤثر',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/muhammad-muhaisni/r1',
+  },
+  {
+    id: 'kalbani',
+    nameAr: 'عادل الكلباني',
+    shortNameAr: 'الكلباني',
+    styleAr: 'إمام الحرم المكي سابقًا',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/adel-kalbani/r1',
+  },
+  {
+    id: 'hatem',
+    nameAr: 'حاتم فريد الواعر',
+    shortNameAr: 'حاتم فريد',
+    styleAr: 'صوت هادئ مؤثر',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/hatem-waer/r1',
+  },
+  {
+    id: 'kouchi',
+    nameAr: 'العيون الكوشي',
+    shortNameAr: 'الكوشي',
+    styleAr: 'المدرسة المغربية العريقة',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/laayoun-kouchi/r1',
+  },
+  {
+    id: 'kazabri',
+    nameAr: 'عمر القزابري',
+    shortNameAr: 'القزابري',
+    styleAr: 'إمام مسجد الحسن الثاني',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/omar-kazabri/r1',
+  },
+  {
+    id: 'sufi',
+    nameAr: 'عبد الرشيد صوفي',
+    shortNameAr: 'عبد الرشيد صوفي',
+    styleAr: 'إتقان الروايات والقراءات',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r3',
+  },
+  {
+    id: 'khayyat',
+    nameAr: 'عبد الله خياط',
+    shortNameAr: 'عبد الله خياط',
+    styleAr: 'إمام الحرم المكي سابقًا',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/abdullah-khayyat/r1',
+  },
+  {
+    id: 'yamani',
+    nameAr: 'وديع اليمني',
+    shortNameAr: 'وديع اليمني',
+    styleAr: 'صوت عذب مؤثر',
+    everyayahFolder: '',
+    mp3quranBase: 'https://cdn.mp3quran.net/audio/wadee-yamani/r1',
   },
 ];
 
-export const RECITERS_10: ReciterInfo[] = RECITERS_30.slice(0, 10);
+export const RECITERS_30: ReciterInfo[] = RECITERS_50;
+export const RECITERS_10: ReciterInfo[] = RECITERS_50.slice(0, 10);
 
 export function getReciterById(id: ReciterId): ReciterInfo {
-  return RECITERS_30.find((r) => r.id === id) || RECITERS_30[2];
+  return RECITERS_50.find((r) => r.id === id) || RECITERS_50[2];
+}
+
+export function hasEveryAyahSupport(reciterId: ReciterId): boolean {
+  return Boolean(getReciterById(reciterId).everyayahFolder);
 }
 
 function pad3(num: number): string {
   return String(num).padStart(3, '0');
+}
+
+export function getSurahAudioUrl(reciterId: ReciterId, surahNumber: number): string {
+  const reciter = getReciterById(reciterId);
+  return `${reciter.mp3quranBase}/${pad3(surahNumber)}.mp3`;
 }
 
 export function getAyahAudioUrl(
@@ -259,12 +429,10 @@ export function getAyahAudioUrl(
   ayahInSurah: number,
 ): string {
   const reciter = getReciterById(reciterId);
-  return `https://everyayah.com/data/${reciter.everyayahFolder}/${pad3(surahNumber)}${pad3(ayahInSurah)}.mp3`;
-}
-
-export function getSurahAudioUrl(reciterId: ReciterId, surahNumber: number): string {
-  const reciter = getReciterById(reciterId);
-  return `${reciter.mp3quranBase}/${pad3(surahNumber)}.mp3`;
+  if (reciter.everyayahFolder) {
+    return `https://everyayah.com/data/${reciter.everyayahFolder}/${pad3(surahNumber)}${pad3(ayahInSurah)}.mp3`;
+  }
+  return getSurahAudioUrl(reciterId, surahNumber);
 }
 
 // 30 verified working high-quality Adhan voices (every URL tested HTTP 200/206 audio/mpeg or bundled offline)

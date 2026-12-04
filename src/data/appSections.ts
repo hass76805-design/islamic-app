@@ -1,9 +1,13 @@
 import {AZKAR_CATEGORIES} from './azkar';
 import {
+  ADHAN_VOICES_30,
   getAyahAudioUrl,
   getSurahAudioUrl,
+  IQAMAH_VOICES_10,
+  POST_ADHAN_DUA_VOICES_10,
   POST_PRAYER_AZKAR_AUDIO_URLS,
-  RECITERS_30,
+  PRE_ADHAN_VOICES_10,
+  RECITERS_50,
   SALAWAT_AUDIO_TRACKS,
 } from './reciters';
 import {RAFIQI_WORDS_30} from './rafiqiData';
@@ -122,7 +126,7 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
       const sharedSheikhSurahs = [
         1, 18, 36, 55, 56, 67, 87, 97, 108, 112, 113, 114,
       ];
-      for (const reciter of RECITERS_30) {
+      for (const reciter of RECITERS_50) {
         for (const sNum of sharedSheikhSurahs) {
           urls.push(getSurahAudioUrl(reciter.id, sNum));
         }
@@ -134,6 +138,42 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
       }
       return urls;
     },
+  },
+  adhan: {
+    id: 'adhan',
+    labelAr: 'المؤذن الإلكتروني والأذان',
+    descAr: 'الأذان التلقائي، العمل بالخلفية، معاينة الفيديو، و30 صوت مؤذن',
+    moreDescAr: 'الأذان التلقائي في الخلفية · معاينة الفيديو «الأذان الآن» · 30 صوت أذان',
+    iconKey: 'bell_ring',
+    inMoreMenu: true,
+    estimatedMb: 65,
+    estimatedMinutes: 2,
+    getOfflineUrls: () =>
+      Array.from(
+        new Set([
+          ...ADHAN_VOICES_30.flatMap((v) => [
+            v.url,
+            ...(v.fallbackUrl ? [v.fallbackUrl] : []),
+          ]),
+          ...IQAMAH_VOICES_10.map((v) => v.url),
+          ...POST_ADHAN_DUA_VOICES_10.map((v) => v.url),
+          ...PRE_ADHAN_VOICES_10.map((v) => v.url),
+        ]),
+      ),
+  },
+  quran_audio: {
+    id: 'quran_audio',
+    labelAr: 'القرآن بصوت (50 شيخًا)',
+    descAr: 'قائمة 50 شيخًا كاملين بدون تكرار مع 114 سورة MP3 لكل شيخ',
+    moreDescAr: '50 شيخًا مرتبين تحت بعض · اختر الشيخ ثم السورة للاستماع MP3',
+    iconKey: 'audio_lines',
+    inMoreMenu: true,
+    estimatedMb: 95,
+    estimatedMinutes: 3,
+    getOfflineUrls: (preferredReciter) =>
+      [1, 18, 36, 55, 56, 67, 87, 97, 112, 113, 114].map((sNum) =>
+        getSurahAudioUrl(preferredReciter, sNum),
+      ),
   },
   hifz: {
     id: 'hifz',
@@ -397,7 +437,9 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
 };
 
 const APP_SECTION_ORDER: OfflineSectionId[] = [
+  'adhan',
   'quran',
+  'quran_audio',
   'hifz',
   'voice_test',
   'rafiqi',
@@ -422,6 +464,8 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
 ];
 
 const MORE_MENU_ORDER: MoreMenuSectionId[] = [
+  'adhan',
+  'quran_audio',
   'electronic_rug',
   'permissions',
   'books',

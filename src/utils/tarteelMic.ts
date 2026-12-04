@@ -33,8 +33,8 @@ const RING_CAPACITY = TARGET_SAMPLE_RATE * RING_SECONDS;
 const PRE_ROLL_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.24); // 240ms pre-roll so words never clip at boundaries
 const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 1.35);
 const MAX_CONCURRENT_REQUESTS = 4;
-const FETCH_TIMEOUT_MS = 4000;
-const SEQ_WAIT_SKIP_MS = 1400;
+const FETCH_TIMEOUT_MS = 9000;
+const SEQ_WAIT_SKIP_MS = 1800;
 
 function downsampleTo16k(input: Float32Array, inputRate: number): Float32Array {
   if (inputRate <= TARGET_SAMPLE_RATE) {

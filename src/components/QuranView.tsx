@@ -1,10 +1,14 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowRight,
   Award,
   Bookmark,
   BookOpen,
+  BookText,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   List,
   Mic,
   Palette,
@@ -26,7 +30,8 @@ import {
   getAyahAudioUrl,
   getReciterById,
   getSurahAudioUrl,
-  RECITERS_30,
+  hasEveryAyahSupport,
+  RECITERS_50,
 } from '../data/reciters';
 import {
   CompactAyah,
@@ -115,6 +120,7 @@ function toArabicDigits(num: number): string {
 
 let cachedSurahs: CompactSurah[] | null = null;
 let cachedTafsir: Record<number, string> | null = null;
+let cachedSaadiTafsir: Record<number, string> | null = null;
 
 export const QuranView: React.FC<QuranViewProps> = ({
   bookmarks,
@@ -137,6 +143,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [tafsir, setTafsir] = useState<Record<number, string> | null>(
     cachedTafsir,
   );
+  const [saadiTafsir, setSaadiTafsir] = useState<Record<number, string> | null>(
+    cachedSaadiTafsir,
+  );
   const [loading, setLoading] = useState(!cachedSurahs);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [seedOnlyMode, setSeedOnlyMode] = useState<boolean>(() =>
@@ -154,7 +163,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   );
   const [selectedAyah, setSelectedAyah] = useState<PageEntry | null>(null);
 
-  // 4-Circular-Button Translucent Ayah Dock
+  // 5-Circular-Button Translucent Ayah Dock
   const [floatingPopup, setFloatingPopup] = useState<PageEntry | null>(null);
   const [popupSubmenu, setPopupSubmenu] = useState<'none' | 'sahhahli'>('none');
   const mushafBoxRef = useRef<HTMLDivElement | null>(null);
@@ -167,11 +176,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
     ignored: boolean;
   } | null>(null);
 
-  // Tafsir & Word Meanings Modal
+  // Full-Screen Tafsir & Separate Full-Screen Word Meanings State
   const [ayahDetailModal, setAyahDetailModal] = useState<{
     entry: PageEntry;
     tab: AyahDetailTab;
   } | null>(null);
+  const [tafsirSourceFilter, setTafsirSourceFilter] = useState<
+    'both' | 'muyassar' | 'saadi'
+  >('both');
 
   const [teacherOpen, setTeacherOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(launchDirective?.type === 'test');
@@ -229,6 +241,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       if (cachedSurahs && !forceUpgradeSeed && !isQuranShowingInitialSeedOnly()) {
         setSurahs(cachedSurahs);
         setTafsir(cachedTafsir);
+        setSaadiTafsir(cachedSaadiTafsir);
         setSeedOnlyMode(false);
         setLoadError(null);
         setLoading(false);
@@ -237,6 +250,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
             .then((tData) => {
               cachedTafsir = tData;
               if (active) setTafsir(tData);
+            })
+            .catch(() => {});
+        }
+        if (!cachedSaadiTafsir) {
+          loadOfflineJson<Record<number, string>>('/data/tafsir-saadi.json')
+            .then((sData) => {
+              cachedSaadiTafsir = sData;
+              if (active) setSaadiTafsir(sData);
             })
             .catch(() => {});
         }
@@ -252,11 +273,17 @@ export const QuranView: React.FC<QuranViewProps> = ({
           setSeedOnlyMode(isQuranShowingInitialSeedOnly());
           setLoading(false);
         }
-        // Load tafsir in parallel non-blocking so Quran opens seamlessly offline
+        // Load both Muyassar & Saadi Tafsirs in parallel non-blocking
         loadOfflineJson<Record<number, string>>('/data/tafsir.json')
           .then((tData) => {
             cachedTafsir = tData;
             if (active) setTafsir(tData);
+          })
+          .catch(() => {});
+        loadOfflineJson<Record<number, string>>('/data/tafsir-saadi.json')
+          .then((sData) => {
+            cachedSaadiTafsir = sData;
+            if (active) setSaadiTafsir(sData);
           })
           .catch(() => {});
       } catch {
@@ -274,6 +301,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       if (isQuranShowingInitialSeedOnly()) {
         cachedSurahs = null;
         cachedTafsir = null;
+        cachedSaadiTafsir = null;
         void loadData(true);
       }
     };
@@ -450,6 +478,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         entry.surah.n,
         entry.ayah.n,
       );
+      const ayahByAyah = hasEveryAyahSupport(preferredReciter);
       if (!audioRef.current) {
         audioRef.current = new Audio();
       }
@@ -466,6 +495,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
       }
 
       const session = ++playSessionRef.current;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.currentTime = 0;
 
       if (slowTajweed) {
         setCorrectingAyahBanner(entry);
@@ -484,7 +517,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         audio.onended = () => {
           if (session !== playSessionRef.current) return;
           audio.playbackRate = 1;
-          if (continuePage) {
+          if (continuePage && ayahByAyah) {
             const idx = pageEntries.findIndex(
               (e) => e.ayah.id === entry.ayah.id,
             );
@@ -703,15 +736,68 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   const modalWordMeanings = useMemo(() => {
     if (!ayahDetailModal) return [];
-    const rawTafsir = tafsir?.[ayahDetailModal.entry.ayah.id];
-    return extractAyahWordMeanings(ayahDetailModal.entry.ayah.t, rawTafsir);
-  }, [ayahDetailModal, tafsir]);
+    const rawMuyassar = tafsir?.[ayahDetailModal.entry.ayah.id];
+    const rawSaadi = saadiTafsir?.[ayahDetailModal.entry.ayah.id];
+    return extractAyahWordMeanings(
+      ayahDetailModal.entry.ayah.t,
+      rawMuyassar,
+      rawSaadi,
+    );
+  }, [ayahDetailModal, tafsir, saadiTafsir]);
 
-  const modalCleanTafsir = useMemo(() => {
+  const modalMuyassarText = useMemo(() => {
     if (!ayahDetailModal) return '';
     const raw = tafsir?.[ayahDetailModal.entry.ayah.id];
-    return raw ? cleanTafsirText(raw) : 'لا يتوفر تفسير لهذه الآية.';
+    return raw ? cleanTafsirText(raw) : 'لا يتوفر تفسير الميسر لهذه الآية حاليًا.';
   }, [ayahDetailModal, tafsir]);
+
+  const modalSaadiText = useMemo(() => {
+    if (!ayahDetailModal) return '';
+    const raw = saadiTafsir?.[ayahDetailModal.entry.ayah.id];
+    return raw
+      ? cleanTafsirText(raw)
+      : 'جاري تحميل تفسير السعدي الكامل — تأكد من الاتصال بالإنترنت أول مرة لحفظه.';
+  }, [ayahDetailModal, saadiTafsir]);
+
+  const navigateAyahInModal = useCallback(
+    (delta: -1 | 1) => {
+      if (!ayahDetailModal || !surahs) return;
+      const curId = ayahDetailModal.entry.ayah.id;
+      const curSIdx = surahs.findIndex(
+        (s) => s.n === ayahDetailModal.entry.surah.n,
+      );
+      if (curSIdx < 0) return;
+      const curSurah = surahs[curSIdx];
+      const curAIdx = curSurah.ayahs.findIndex((a) => a.id === curId);
+      if (curAIdx < 0) return;
+
+      let nextEntry: PageEntry | null = null;
+      if (delta === 1) {
+        if (curAIdx + 1 < curSurah.ayahs.length) {
+          nextEntry = {surah: curSurah, ayah: curSurah.ayahs[curAIdx + 1]};
+        } else if (curSIdx + 1 < surahs.length && surahs[curSIdx + 1].ayahs.length > 0) {
+          const ns = surahs[curSIdx + 1];
+          nextEntry = {surah: ns, ayah: ns.ayahs[0]};
+        }
+      } else {
+        if (curAIdx - 1 >= 0) {
+          nextEntry = {surah: curSurah, ayah: curSurah.ayahs[curAIdx - 1]};
+        } else if (curSIdx - 1 >= 0 && surahs[curSIdx - 1].ayahs.length > 0) {
+          const ps = surahs[curSIdx - 1];
+          nextEntry = {surah: ps, ayah: ps.ayahs[ps.ayahs.length - 1]};
+        }
+      }
+
+      if (nextEntry) {
+        setSelectedAyah(nextEntry);
+        if (nextEntry.ayah.p !== currentPage) {
+          setCurrentPage(nextEntry.ayah.p);
+        }
+        setAyahDetailModal({entry: nextEntry, tab: ayahDetailModal.tab});
+      }
+    },
+    [ayahDetailModal, surahs, currentPage],
+  );
 
   if (loading) {
     return (
@@ -1124,8 +1210,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
             </div>
           )}
 
-          {/* 4 SMALL CIRCULAR ACTION BUTTONS */}
-          <div className="grid grid-cols-4 gap-1.5 text-center">
+          {/* 5 SMALL CIRCULAR ACTION BUTTONS */}
+          <div className="grid grid-cols-5 gap-1 text-center">
             {/* 1. تغيير الشيخ */}
             <button
               type="button"
@@ -1138,13 +1224,13 @@ export const QuranView: React.FC<QuranViewProps> = ({
               }}
               className="flex flex-col items-center gap-1"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#120E04] text-[#FCE38A]">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#120E04] text-[#FCE38A]">
                 <UserCheck className="h-4 w-4" />
               </span>
               <span className="text-[10px] font-bold leading-tight text-white">
                 تغيير الشيخ
               </span>
-              <span className="max-w-[74px] truncate text-[9px] font-semibold text-[#C9A227]">
+              <span className="max-w-[60px] truncate text-[9px] font-semibold text-[#C9A227]">
                 {activeSheikh.shortNameAr}
               </span>
             </button>
@@ -1155,7 +1241,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
               onClick={() => playSingleAyahOrSequence(floatingPopup, false)}
               className="flex flex-col items-center gap-1"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_14px_rgba(201,162,39,0.4)]">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#FCE38A] bg-[#C9A227] text-black shadow-[0_0_14px_rgba(201,162,39,0.4)]">
                 {isPlaying &&
                 playingAyahId === floatingPopup.ayah.id &&
                 !correctingAyahBanner ? (
@@ -1167,7 +1253,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
               <span className="text-[10px] font-bold leading-tight text-[#FCE38A]">
                 استماع
               </span>
-              <span className="max-w-[74px] truncate text-[9px] font-semibold text-zinc-300">
+              <span className="max-w-[60px] truncate text-[9px] font-semibold text-zinc-300">
                 {activeSheikh.shortNameAr}
               </span>
             </button>
@@ -1183,7 +1269,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
               className="flex flex-col items-center gap-1"
             >
               <span
-                className={`flex h-12 w-12 items-center justify-center rounded-full border-2 ${
+                className={`flex h-11 w-11 items-center justify-center rounded-full border-2 ${
                   popupSubmenu === 'sahhahli'
                     ? 'border-[#FCE38A] bg-emerald-500 text-black'
                     : 'border-[#C9A227] bg-[#141004] text-emerald-400'
@@ -1196,7 +1282,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
               </span>
             </button>
 
-            {/* 4. تفسير */}
+            {/* 4. التفسير الكامل (الميسر + السعدي) */}
             <button
               type="button"
               onClick={() => {
@@ -1207,95 +1293,121 @@ export const QuranView: React.FC<QuranViewProps> = ({
               }}
               className="flex flex-col items-center gap-1"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#120E04] text-[#FCE38A]">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#120E04] text-[#FCE38A]">
                 <BookOpen className="h-4 w-4" />
               </span>
               <span className="text-[10px] font-bold leading-tight text-white">
-                تفسير
+                التفسير
+              </span>
+            </button>
+
+            {/* 5. صفحة معاني الكلمات المستقلة */}
+            <button
+              type="button"
+              onClick={() => {
+                const target = floatingPopup;
+                setPopupSubmenu('none');
+                setFloatingPopup(null);
+                setAyahDetailModal({entry: target, tab: 'meanings'});
+              }}
+              className="flex flex-col items-center gap-1"
+            >
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#120E04] text-[#FCE38A]">
+                <BookText className="h-4 w-4" />
+              </span>
+              <span className="text-[10px] font-bold leading-tight text-white">
+                المعاني
               </span>
             </button>
           </div>
         </div>
       )}
 
-      {/* TAFSIR & WORD MEANINGS MODAL */}
-      {ayahDetailModal && (
-        <div className="fixed inset-0 z-50 flex w-full items-end justify-center bg-black/90">
-          <div className="animate-sheet-up flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t-2 border-x-2 border-[#C9A227] bg-[#050505] text-white">
-            <div className="flex items-center justify-between border-b border-[#C9A227]/35 px-4 py-3.5">
-              <div>
-                <h3 className="text-sm font-bold text-[#FCE38A]">
-                  {ayahDetailModal.entry.surah.name} — الآية{' '}
-                  {toArabicDigits(ayahDetailModal.entry.ayah.n)}
-                </h3>
-                <p className="text-[11px] text-zinc-400">
-                  التفسير الميسر ومعاني الكلمات · الشيخ{' '}
-                  {activeSheikh.shortNameAr}
-                </p>
-              </div>
+      {/* FULL-SCREEN DEDICATED TAFSIR PAGE (التفسير الميسر + تفسير السعدي كاملين) */}
+      {ayahDetailModal && ayahDetailModal.tab === 'tafsir' && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-[#000000] text-white"
+        >
+          {/* Full-screen Tafsir Header */}
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/45 bg-[#070602] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
-                aria-label="إغلاق"
+                aria-label="العودة للمصحف"
                 onClick={() => setAyahDetailModal(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/60 text-[#F3D56B]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/70 text-[#FCE38A]"
               >
-                <X className="h-4 w-4" />
+                <ArrowRight className="h-5 w-5" />
               </button>
+              <div className="min-w-0">
+                <h3 className="font-quran truncate text-base font-bold text-[#FCE38A]">
+                  التفسير الكامل — {ayahDetailModal.entry.surah.name} (آية{' '}
+                  {toArabicDigits(ayahDetailModal.entry.ayah.n)})
+                </h3>
+                <p className="truncate text-[11px] text-[#C9A227]">
+                  التفسير الميسر + تفسير السعدي بالتفصيل بدون اختصار
+                </p>
+              </div>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              <div className="rounded-2xl border-2 border-[#C9A227] bg-[#0D0A02] p-3.5">
-                <p className="font-quran text-center text-xl leading-[2.2] font-bold text-[#FCE38A]">
-                  {cleanQuranText(ayahDetailModal.entry.ayah.t)}
-                </p>
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      playSingleAyahOrSequence(ayahDetailModal.entry, false)
-                    }
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-bold text-black"
-                  >
-                    {isPlaying &&
-                    playingAyahId === ayahDetailModal.entry.ayah.id ? (
-                      <Pause className="h-3.5 w-3.5" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    <span>استمع ({activeSheikh.shortNameAr})</span>
-                  </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="الآية السابقة"
+                onClick={() => navigateAyahInModal(-1)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/60 bg-[#120E04] text-[#FCE38A]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="الآية التالية"
+                onClick={() => navigateAyahInModal(1)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/60 bg-[#120E04] text-[#FCE38A]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const entry = ayahDetailModal.entry;
-                      setAyahDetailModal(null);
-                      setLongPressTarget(entry);
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#C9A227] px-3 py-1.5 text-xs font-bold text-[#F3D56B]"
-                  >
-                    <Repeat className="h-3.5 w-3.5" />
-                    <span>تغيير الشيخ</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#C9A227]/40 p-1">
+          {/* Spacious Full-Page Scrollable Tafsir Body */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto touch-pan-y p-4">
+            {/* Full Ayah Banner */}
+            <div className="rounded-3xl border-2 border-[#C9A227] bg-[#0D0A02] p-4 shadow-[0_0_24px_rgba(201,162,39,0.12)]">
+              <p className="font-quran text-center text-2xl leading-[2.25] font-bold text-[#FCE38A]">
+                {cleanQuranText(ayahDetailModal.entry.ayah.t)}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
-                    setAyahDetailModal((prev) =>
-                      prev ? {...prev, tab: 'tafsir'} : prev,
-                    )
+                    playSingleAyahOrSequence(ayahDetailModal.entry, false)
                   }
-                  className={`min-h-[38px] rounded-xl py-1.5 text-xs font-bold ${
-                    ayahDetailModal.tab === 'tafsir'
-                      ? 'bg-[#C9A227] text-black'
-                      : 'text-zinc-200'
-                  }`}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 py-1.5 text-xs font-extrabold text-black"
                 >
-                  التفسير الميسر
+                  {isPlaying &&
+                  playingAyahId === ayahDetailModal.entry.ayah.id ? (
+                    <Pause className="h-4 w-4" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  <span>استمع ({activeSheikh.shortNameAr})</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const entry = ayahDetailModal.entry;
+                    setAyahDetailModal(null);
+                    setLongPressTarget(entry);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C9A227] bg-black px-3 py-1.5 text-xs font-bold text-[#F3D56B]"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  <span>تغيير الشيخ</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() =>
@@ -1303,44 +1415,203 @@ export const QuranView: React.FC<QuranViewProps> = ({
                       prev ? {...prev, tab: 'meanings'} : prev,
                     )
                   }
-                  className={`min-h-[38px] rounded-xl py-1.5 text-xs font-bold ${
-                    ayahDetailModal.tab === 'meanings'
-                      ? 'bg-[#C9A227] text-black'
-                      : 'text-zinc-200'
-                  }`}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-500/60 bg-emerald-950/35 px-3 py-1.5 text-xs font-bold text-emerald-300"
                 >
-                  معاني الكلمات ({modalWordMeanings.length})
+                  <BookText className="h-3.5 w-3.5" />
+                  <span>صفحة معاني الكلمات ({toArabicDigits(modalWordMeanings.length)})</span>
                 </button>
               </div>
+            </div>
 
-              {ayahDetailModal.tab === 'tafsir' ? (
-                <div className="rounded-2xl border border-[#C9A227]/40 bg-[#0B0B0B] p-4">
-                  <p className="text-sm leading-loose text-zinc-100">
-                    {modalCleanTafsir}
-                  </p>
+            {/* Book Switcher Bar */}
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#C9A227]/45 bg-[#080602] p-1.5">
+              {(
+                [
+                  ['both', 'التفسيرين معًا'],
+                  ['muyassar', 'التفسير الميسر'],
+                  ['saadi', 'تفسير السعدي'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTafsirSourceFilter(key)}
+                  className={`min-h-[40px] rounded-xl px-2 text-xs font-extrabold transition-colors ${
+                    tafsirSourceFilter === key
+                      ? 'bg-[#C9A227] text-black'
+                      : 'text-zinc-200 hover:bg-[#C9A227]/15'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* 1. Full Tafsir al-Muyassar (Unabbreviated) */}
+            {(tafsirSourceFilter === 'both' ||
+              tafsirSourceFilter === 'muyassar') && (
+              <section className="rounded-3xl border border-[#C9A227]/60 bg-[#080703] p-5">
+                <div className="mb-3 flex items-center justify-between border-b border-[#C9A227]/30 pb-2">
+                  <div>
+                    <h4 className="text-base font-extrabold text-[#FCE38A]">
+                      التفسير الميسر (كاملًا)
+                    </h4>
+                    <p className="text-[11px] text-[#C9A227]">
+                      نخبة من علماء التفسير — بيان واضح مباشر ومفصل
+                    </p>
+                  </div>
+                  <span className="rounded-lg border border-[#C9A227]/40 bg-black px-2.5 py-1 text-[10px] font-bold text-[#FCE38A]">
+                    معتمد
+                  </span>
+                </div>
+                <p className="whitespace-pre-line text-base leading-[2.1] text-zinc-100">
+                  {modalMuyassarText}
+                </p>
+              </section>
+            )}
+
+            {/* 2. Full Tafsir al-Saadi (Unabbreviated) */}
+            {(tafsirSourceFilter === 'both' ||
+              tafsirSourceFilter === 'saadi') && (
+              <section className="rounded-3xl border border-[#C9A227]/60 bg-[#080703] p-5">
+                <div className="mb-3 flex items-center justify-between border-b border-[#C9A227]/30 pb-2">
+                  <div>
+                    <h4 className="text-base font-extrabold text-[#FCE38A]">
+                      تفسير السعدي — تيسير الكريم الرحمن (كاملًا)
+                    </h4>
+                    <p className="text-[11px] text-[#C9A227]">
+                      الإمام عبد الرحمن بن ناصر السعدي — تفسير مفصل وشامل بدون اختصار
+                    </p>
+                  </div>
+                  <span className="rounded-lg border border-[#C9A227]/40 bg-black px-2.5 py-1 text-[10px] font-bold text-[#FCE38A]">
+                    كامل
+                  </span>
+                </div>
+                <p className="whitespace-pre-line text-base leading-[2.1] text-zinc-100">
+                  {modalSaadiText}
+                </p>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SEPARATE DEDICATED FULL-SCREEN WORD MEANINGS PAGE (معاني الكلمات بالتفصيل) */}
+      {ayahDetailModal && ayahDetailModal.tab === 'meanings' && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-[#000000] text-white"
+        >
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/45 bg-[#070602] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="العودة للمصحف"
+                onClick={() => setAyahDetailModal(null)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/70 text-[#FCE38A]"
+              >
+                <ArrowRight className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <h3 className="font-quran truncate text-base font-bold text-[#FCE38A]">
+                  معاني الكلمات بالتفصيل — {ayahDetailModal.entry.surah.name} (آية{' '}
+                  {toArabicDigits(ayahDetailModal.entry.ayah.n)})
+                </h3>
+                <p className="truncate text-[11px] text-[#C9A227]">
+                  {toArabicDigits(modalWordMeanings.length)} كلمة مشروحة بالتفصيل من المعاجم وكتب التفسير
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="الآية السابقة"
+                onClick={() => navigateAyahInModal(-1)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/60 bg-[#120E04] text-[#FCE38A]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="الآية التالية"
+                onClick={() => navigateAyahInModal(1)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/60 bg-[#120E04] text-[#FCE38A]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto touch-pan-y p-4">
+            {/* Verse Header Card */}
+            <div className="rounded-3xl border-2 border-[#C9A227] bg-[#0D0A02] p-4">
+              <p className="font-quran text-center text-2xl leading-[2.25] font-bold text-[#FCE38A]">
+                {cleanQuranText(ayahDetailModal.entry.ayah.t)}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    playSingleAyahOrSequence(ayahDetailModal.entry, false)
+                  }
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 py-1.5 text-xs font-extrabold text-black"
+                >
+                  {isPlaying &&
+                  playingAyahId === ayahDetailModal.entry.ayah.id ? (
+                    <Pause className="h-4 w-4" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  <span>استمع للآية</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAyahDetailModal((prev) =>
+                      prev ? {...prev, tab: 'tafsir'} : prev,
+                    )
+                  }
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C9A227] bg-black px-3.5 py-1.5 text-xs font-bold text-[#FCE38A]"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>فتح صفحة التفسير الكامل (الميسر + السعدي)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Detailed Word-by-Word Cards */}
+            <div className="space-y-3">
+              {modalWordMeanings.length === 0 ? (
+                <div className="rounded-3xl border border-[#C9A227]/45 bg-[#080703] p-5 text-sm leading-loose text-zinc-200">
+                  {modalSaadiText || modalMuyassarText}
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {modalWordMeanings.length === 0 ? (
-                    <div className="rounded-2xl border border-[#C9A227]/35 bg-[#0B0B0B] p-4 text-sm leading-relaxed text-zinc-200">
-                      {modalCleanTafsir}
-                    </div>
-                  ) : (
-                    modalWordMeanings.map((wm, idx) => (
-                      <div
-                        key={`${wm.word}-${idx}`}
-                        className="rounded-2xl border border-[#C9A227]/40 bg-[#0B0B0B] p-3"
-                      >
-                        <p className="font-quran text-lg font-bold text-[#F3D56B]">
+                modalWordMeanings.map((wm, idx) => (
+                  <div
+                    key={`${wm.word}-${idx}`}
+                    className="rounded-2xl border border-[#C9A227]/55 bg-[#090804] p-4 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono-num flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#C9A227] text-xs font-black text-black">
+                          {toArabicDigits(idx + 1)}
+                        </span>
+                        <h4 className="font-quran text-xl font-bold text-[#FCE38A]">
                           {wm.word}
-                        </p>
-                        <p className="mt-0.5 text-xs leading-relaxed text-zinc-200">
-                          {wm.meaning}
-                        </p>
+                        </h4>
                       </div>
-                    ))
-                  )}
-                </div>
+                      {wm.source && (
+                        <span className="rounded-lg border border-[#C9A227]/40 bg-black px-2 py-0.5 text-[10px] font-bold text-[#C9A227]">
+                          {wm.source}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-sm leading-relaxed text-zinc-100">
+                      {wm.meaning}
+                    </p>
+                  </div>
+                ))
               )}
             </div>
           </div>
@@ -1421,7 +1692,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                   }}
                   className="min-h-[36px] flex-1 rounded-xl border border-[#C9A227]/55 bg-black px-2.5 text-xs font-bold text-white outline-none"
                 >
-                  {RECITERS_30.map((r) => (
+                  {RECITERS_50.map((r) => (
                     <option key={r.id} value={r.id}>
                       الشيخ {r.nameAr}
                     </option>

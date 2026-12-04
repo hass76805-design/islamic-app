@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
+import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
@@ -284,6 +285,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 const NAV_ITEMS: Array<{id: TabId; labelAr: string; icon: typeof Home}> = [
   {id: 'home', labelAr: 'الرئيسية', icon: Home},
   {id: 'quran', labelAr: 'القرآن', icon: BookOpen},
+  {id: 'adhan', labelAr: 'الأذان', icon: BellRing},
   {id: 'azkar', labelAr: 'الأذكار', icon: HeartHandshake},
   {id: 'qibla', labelAr: 'القبلة', icon: Compass},
   {id: 'settings', labelAr: 'الإعدادات', icon: Settings},
@@ -1019,11 +1021,12 @@ function AppContent({
       }
       window.history.replaceState({}, '', window.location.pathname);
     } else if (openMuezzin) {
-      setActiveTab('home');
+      setActiveTab('adhan');
       setMoreSubPage('menu');
       window.history.replaceState({}, '', window.location.pathname);
     } else if (
       tabParam === 'quran' ||
+      tabParam === 'adhan' ||
       tabParam === 'azkar' ||
       tabParam === 'qibla' ||
       tabParam === 'settings' ||
@@ -2774,6 +2777,19 @@ function AppContent({
             />
           )}
 
+          {activeTab === 'adhan' && (
+            <AdhanMuezzinView
+              now={now}
+              location={location}
+              onSelectLocation={setLocation}
+              onRequestGps={handleRequestGps}
+              gpsLoading={gpsLoading}
+              settings={settings}
+              onUpdateSettings={setSettings}
+              onActivateAdhanEngine={handleActivateAllPermissions}
+            />
+          )}
+
           {activeTab === 'azkar' && (
             <AzkarView
               counts={todayAzkarCounts}
@@ -2825,7 +2841,7 @@ function AppContent({
               : 'bg-white/95 backdrop-blur-md'
           }`}
         >
-          <div className="grid h-[60px] grid-cols-5 items-center px-1">
+          <div className="grid h-[60px] grid-cols-6 items-center px-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive =

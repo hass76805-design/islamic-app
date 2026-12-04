@@ -355,6 +355,7 @@ export async function prewarmCoreOfflineTextData(
   await Promise.allSettled([
     loadOfflineJson('/data/quran.json'),
     loadOfflineJson('/data/tafsir.json'),
+    loadOfflineJson('/data/tafsir-saadi.json'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/index.html'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/offline.html'),
@@ -623,6 +624,7 @@ export function buildOfflineUrlsForSections(
   const urls: string[] = [
     '/data/quran.json',
     '/data/tafsir.json',
+    '/data/tafsir-saadi.json',
     '/offline.html',
     ...CORE_LOCAL_AUDIO_ASSETS,
   ];
@@ -1459,6 +1461,7 @@ export async function startFullOfflineBackgroundDownload(
     await Promise.allSettled([
       loadOfflineJson('/data/quran.json'),
       loadOfflineJson('/data/tafsir.json'),
+      loadOfflineJson('/data/tafsir-saadi.json'),
     ]);
   }
   if (activeSections.includes('books')) {

@@ -32,7 +32,7 @@ import {
   getRuntimePlatformLabelAr,
   importAllLocalStorageBackup,
 } from '../utils/nativeBridge';
-import {RECITERS_30} from '../data/reciters';
+import {RECITERS_50} from '../data/reciters';
 import {
   AppSettings,
   DailyPrayerLog,
@@ -55,6 +55,7 @@ import {
   subscribePermissionChanges,
 } from '../utils/permissions';
 import {CALCULATION_METHODS} from '../utils/prayerTimes';
+import {AdhanMuezzinView} from './AdhanMuezzinView';
 import {BooksView} from './BooksView';
 import {DreamsView} from './DreamsView';
 import {DuasView} from './DuasView';
@@ -74,6 +75,7 @@ import {VoiceTestView} from './VoiceTestView';
 import {WhoIsAllahView} from './WhoIsAllahView';
 import {PermissionsView} from './PermissionsView';
 import {ElectronicRugView} from './ElectronicRugView';
+import {QuranAudioView} from './QuranAudioView';
 
 interface MoreViewProps {
   subPage: MoreSubPageId;
@@ -156,7 +158,7 @@ const SUB_ITEMS: Array<{
   {
     id: 'settings',
     titleAr: 'الإعدادات والحفظ المحلي',
-    descAr: 'الحفظ التلقائي على الجهاز، النسخ الاحتياطي، القراء الثلاثون، والمظهر',
+    descAr: 'الحفظ التلقائي على الجهاز، النسخ الاحتياطي، القراء الخمسون، والمظهر',
     icon: <Settings className="h-5 w-5" />,
   },
 ];
@@ -261,6 +263,21 @@ export const MoreView: React.FC<MoreViewProps> = ({
           </h2>
         </div>
 
+        {subPage === 'adhan' && (
+          <AdhanMuezzinView
+            now={now}
+            location={location}
+            onSelectLocation={onSelectLocation}
+            onRequestGps={onRequestGps}
+            gpsLoading={gpsLoading}
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            onActivateAdhanEngine={onActivateAdhanEngine}
+          />
+        )}
+        {subPage === 'quran_audio' && (
+          <QuranAudioView preferredReciter={settings.preferredReciter} />
+        )}
         {subPage === 'books' && <BooksView />}
         {subPage === 'rafiqi' && (
           <RafiqiView preferredReciter={settings.preferredReciter} />
@@ -533,11 +550,11 @@ export const MoreView: React.FC<MoreViewProps> = ({
               )}
             </div>
 
-            {/* 30 Reciters Selector */}
+            {/* 50 Reciters Selector */}
             <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  القراء الثلاثون الكاملون للقرآن
+                  القراء الخمسون الكاملون للقرآن (50 شيخًا)
                 </h3>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
                   القارئ المفضل للتلاوة والمصحف والتصحيح ورفيقي
@@ -545,7 +562,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </div>
 
               <div className="mt-3 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto pl-1">
-                {RECITERS_30.map((r) => {
+                {RECITERS_50.map((r) => {
                   const isPref = settings.preferredReciter === r.id;
                   return (
                     <button
