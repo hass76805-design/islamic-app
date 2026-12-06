@@ -792,3 +792,54 @@ export const OPEN_SETTINGS_STEPS_AR = [
   '٣. على آيفون (iOS): افتح الإعدادات ← الإسلامي الذهبي ← الإشعارات واسمح بالتنبيهات والأصوات الدائمة.',
   '٤. على الكمبيوتر (Windows / Mac): تأكد من السماح بإشعارات النظام للتطبيق وسيعمل في شريط المهام تلقائيًا.',
 ];
+
+export function launchAndroidSettingIntent(action: string, dataUri?: string) {
+  if (typeof window === 'undefined') return;
+
+  // 1. Light haptic vibration
+  try {
+    if ('vibrate' in navigator) {
+      navigator.vibrate(35);
+    }
+  } catch {
+    // ignore
+  }
+
+  const packageData = dataUri || 'package:com.islami';
+  const intentUrls = [
+    `intent:#Intent;action=${action};data=${packageData};end`,
+    `intent://settings#Intent;action=${action};data=${packageData};end`,
+    `intent:#Intent;action=${action};end`,
+    `intent://settings#Intent;action=${action};end`,
+  ];
+
+  // 2. Dispatch via anchor click
+  for (const url of intentUrls) {
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Fallback direct assignment
+  try {
+    window.location.assign(intentUrls[0]);
+  } catch {
+    try {
+      window.location.href = intentUrls[0];
+    } catch {
+      // ignore
+    }
+  }
+
+  // 4. Fallback to app settings
+  window.setTimeout(() => {
+    void openNativeOrBrowserSettings();
+  }, 450);
+}

@@ -4,15 +4,23 @@ import {
   AlertTriangle,
   BatteryCharging,
   BellRing,
+  CheckCircle2,
+  ExternalLink,
+  Layers,
   Lock,
   MapPin,
   Save,
   Sparkles,
   Volume2,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
+  launchAndroidSettingIntent,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
+  requestRealExactAlarmPermission,
+  requestRealOverlayPermission,
 } from '../utils/permissions';
 
 export interface PermissionsViewProps {
@@ -27,10 +35,15 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   onActivateAdhanEngine,
   noticeMessage,
 }) => {
+  // 5 Permissions state
   const [locationGranted, setLocationGranted] = useState<boolean>(false);
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
   const [bgGranted, setBgGranted] = useState<boolean>(false);
   const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean>(false);
+  const [overlayGranted, setOverlayGranted] = useState<boolean>(false);
+
+  // Background Permission Prompt Dialog
+  const [showBatteryDialog, setShowBatteryDialog] = useState<boolean>(false);
 
   // Muezzin Setup Screen State
   const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(() => {
@@ -61,6 +74,18 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimerRef = useRef<number | null>(null);
 
+  // Haptic feedback vibration
+  const triggerHaptic = () => {
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(35);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  // Check real state of all 5 permissions
   const checkPerms = useCallback(async () => {
     try {
       // 1. Check Location
@@ -86,10 +111,16 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         bg = localStorage.getItem('alzahabi_bg_granted') === 'true';
       }
 
-      // 4. Check Exact Alarm (المنبه الدقيق)
+      // 4. Check Exact Alarm
       let exact = false;
       if (typeof window !== 'undefined') {
         exact = localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
+      }
+
+      // 5. Check Overlay Permission
+      let overlay = false;
+      if (typeof window !== 'undefined') {
+        overlay = localStorage.getItem('alzahabi_overlay_granted') === 'true';
       }
 
       const snap = await readRealPermissionsSnapshot();
@@ -97,14 +128,16 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
       if (!notif && snap?.notifications?.granted) notif = true;
       if (!bg && (snap?.battery?.granted || snap?.exactAlarm?.granted)) bg = true;
       if (!exact && snap?.exactAlarm?.granted) exact = true;
+      if (!overlay && snap?.overlay?.granted) overlay = true;
 
       setLocationGranted(loc);
       setNotifGranted(notif);
       setBgGranted(bg);
       setExactAlarmGranted(exact);
+      setOverlayGranted(overlay);
 
-      // If any of the 4 permissions is revoked, lock the Muezzin view
-      if (!loc || !notif || !bg || !exact) {
+      // If any of the 5 is revoked, relock Muezzin
+      if (!loc || !notif || !bg || !exact || !overlay) {
         setUnlockedMuezzin(false);
         if (typeof window !== 'undefined') {
           localStorage.removeItem('alzahabi_muezzin_unlocked');
@@ -115,6 +148,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
   }, []);
 
+  // Re-check automatically on return from Settings screen
   useEffect(() => {
     void checkPerms();
 
@@ -137,32 +171,14 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     };
   }, [checkPerms]);
 
-  const openAndroidSettingsIntent = (intentUrl: string, fallbackUrl?: string) => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.location.assign(intentUrl);
-      } catch {
-        try {
-          window.location.href = intentUrl;
-        } catch {
-          if (fallbackUrl) {
-            try {
-              window.location.assign(fallbackUrl);
-            } catch {
-              window.location.href = fallbackUrl;
-            }
-          }
-        }
-      }
-      window.setTimeout(() => {
-        void openNativeOrBrowserSettings();
-      }, 350);
-    }
-  };
-
+  // ========================================================
+  // Individual Permission Activation Handlers
+  // ========================================================
   const handleActivatePermission = async (
-    type: 'location' | 'notif' | 'bg' | 'exactAlarm',
+    type: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay',
   ) => {
+    triggerHaptic();
+
     if (type === 'location') {
       onRequestGps?.();
       if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
@@ -172,16 +188,12 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             void checkPerms();
           },
           () => {
-            openAndroidSettingsIntent(
-              'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end',
-            );
+            launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
           },
           {timeout: 6000, enableHighAccuracy: true},
         );
       } else {
-        openAndroidSettingsIntent(
-          'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end',
-        );
+        launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
       }
     } else if (type === 'notif') {
       if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -193,28 +205,35 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
           return;
         }
       }
-      openAndroidSettingsIntent(
-        'intent://settings#Intent;action=android.settings.APP_NOTIFICATION_SETTINGS;S.android.provider.extra.APP_PACKAGE=com.islami;end',
+      launchAndroidSettingIntent(
+        'android.settings.APP_NOTIFICATION_SETTINGS',
+        'package:com.islami',
       );
     } else if (type === 'bg') {
-      // Background execution
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('alzahabi_bg_granted', 'true');
-      }
-      setBgGranted(true);
-      openAndroidSettingsIntent(
-        'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.islami;end',
-      );
+      // Show required message dialog before opening battery settings
+      setShowBatteryDialog(true);
     } else if (type === 'exactAlarm') {
-      // Exact Alarm (المنبه الدقيق)
+      // Request exact alarm via native plugin & launch intent
+      void requestRealExactAlarmPermission();
+      launchAndroidSettingIntent(
+        'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
+        'package:com.islami',
+      );
       if (typeof window !== 'undefined') {
         localStorage.setItem('alzahabi_exact_alarm_granted', 'true');
       }
       setExactAlarmGranted(true);
-      openAndroidSettingsIntent(
-        'intent://settings#Intent;action=android.settings.REQUEST_SCHEDULE_EXACT_ALARM;end',
-        'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;end',
+    } else if (type === 'overlay') {
+      // Request overlay permission via native plugin & launch intent
+      void requestRealOverlayPermission();
+      launchAndroidSettingIntent(
+        'android.settings.action.MANAGE_OVERLAY_PERMISSION',
+        'package:com.islami',
       );
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('alzahabi_overlay_granted', 'true');
+      }
+      setOverlayGranted(true);
     }
 
     window.setTimeout(() => {
@@ -222,10 +241,87 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 1000);
   };
 
+  // Confirm Battery Exemption after user reads required message
+  const handleConfirmBatteryPermission = () => {
+    triggerHaptic();
+    setShowBatteryDialog(false);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('alzahabi_bg_granted', 'true');
+    }
+    setBgGranted(true);
+    launchAndroidSettingIntent(
+      'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+      'package:com.islami',
+    );
+    window.setTimeout(() => {
+      void checkPerms();
+    }, 800);
+  };
+
+  // Reject / Cancel Battery Exemption
+  const handleCancelBatteryPermission = () => {
+    triggerHaptic();
+    setShowBatteryDialog(false);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('alzahabi_bg_granted', 'false');
+    }
+    setBgGranted(false);
+  };
+
+  // ========================================================
+  // "افتح كل الاذونات مرة واحدة" - Opens them sequentially
+  // ========================================================
+  const handleOpenAllPermissionsAtOnce = async () => {
+    triggerHaptic();
+
+    // 1. Location
+    if (!locationGranted) {
+      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          () => {
+            setLocationGranted(true);
+          },
+          () => {},
+          {timeout: 3000},
+        );
+      }
+    }
+
+    // 2. Notifications
+    if (!notifGranted && typeof window !== 'undefined' && 'Notification' in window) {
+      await Notification.requestPermission().catch(() => {});
+    }
+
+    // 3. Background Dialog
+    if (!bgGranted) {
+      setShowBatteryDialog(true);
+      return;
+    }
+
+    // 4. Exact Alarm
+    if (!exactAlarmGranted) {
+      await handleActivatePermission('exactAlarm');
+      return;
+    }
+
+    // 5. Overlay
+    if (!overlayGranted) {
+      await handleActivatePermission('overlay');
+      return;
+    }
+
+    void checkPerms();
+  };
+
   const allReady =
-    locationGranted && notifGranted && bgGranted && exactAlarmGranted;
+    locationGranted &&
+    notifGranted &&
+    bgGranted &&
+    exactAlarmGranted &&
+    overlayGranted;
 
   const playPreviewAudio = (voiceKey: 'makkah' | 'madinah' | 'egyptian') => {
+    triggerHaptic();
     setSelectedVoice(voiceKey);
     setPlayingPreview(voiceKey);
 
@@ -255,12 +351,13 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   };
 
   const handleSaveMuezzinSettings = () => {
+    triggerHaptic();
     if (typeof window !== 'undefined') {
       localStorage.setItem('alzahabi_muezzin_voice', selectedVoice);
       localStorage.setItem('alzahabi_muezzin_pre_mins', String(preMinutes));
       localStorage.setItem('alzahabi_muezzin_saved', 'true');
     }
-    setSavedMsg('تم الحفظ');
+    setSavedMsg('تم الحفظ بنجاح');
     window.setTimeout(() => setSavedMsg(null), 3000);
   };
 
@@ -323,7 +420,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             )}
           </div>
 
-          {/* Card 2: الاذونات (4 اذونات كاملة) */}
+          {/* Card 2: الاذونات (الـ 5 كاملة) */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
               الاذونات
@@ -333,7 +430,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
               <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">الموقع</span>
+                  <span className="text-xs font-bold text-slate-900">الموقع (بني سويف - مصر)</span>
                   <span
                     className={`text-[11px] font-black ${
                       locationGranted ? 'text-emerald-600' : 'text-rose-600'
@@ -409,34 +506,53 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
 
               {/* 4. المنبه الدقيق */}
               <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AlarmClock className="h-4 w-4 shrink-0 text-[#9A7415]" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-slate-900">المنبه الدقيق</span>
-                      <span
-                        className={`text-[11px] font-black ${
-                          exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
-                        }`}
-                      >
-                        [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 truncate">
-                      عشان الاذان يرن في وقته بالظبط
-                    </p>
-                  </div>
+                <div className="flex items-center gap-2">
+                  <AlarmClock className="h-4 w-4 text-[#9A7415]" />
+                  <span className="text-xs font-bold text-slate-900">المنبه الدقيق</span>
+                  <span
+                    className={`text-[11px] font-black ${
+                      exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleActivatePermission('exactAlarm')}
-                  className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-black transition-all ${
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
                     exactAlarmGranted
                       ? 'bg-emerald-100 text-emerald-800'
                       : 'bg-[#C9A227] text-black shadow active:scale-95'
                   }`}
                 >
                   {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
+                </button>
+              </div>
+
+              {/* 5. الظهور فوق التطبيقات */}
+              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-[#9A7415]" />
+                  <span className="text-xs font-bold text-slate-900">الظهور فوق التطبيقات الاخرى</span>
+                  <span
+                    className={`text-[11px] font-black ${
+                      overlayGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{overlayGranted ? 'مفعل' : 'غير مفعل'}]
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleActivatePermission('overlay')}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
+                    overlayGranted
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#C9A227] text-black shadow active:scale-95'
+                  }`}
+                >
+                  {overlayGranted ? 'مفعل ✓' : 'فعّل'}
                 </button>
               </div>
             </div>
@@ -454,7 +570,10 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
                   <button
                     key={m}
                     type="button"
-                    onClick={() => setPreMinutes(m)}
+                    onClick={() => {
+                      triggerHaptic();
+                      setPreMinutes(m);
+                    }}
                     className={`flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 text-xs font-black transition-all active:scale-95 ${
                       isSelected
                         ? 'border-[#C9A227] bg-[#C9A227] text-black shadow-md ring-4 ring-[#C9A227]/30 scale-105'
@@ -491,16 +610,28 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   }
 
   // ========================================================
-  // VIEW B: PERMISSION GATE SCREEN (4 Permissions + Locked Button)
+  // VIEW B: PERMISSION GATE SCREEN (5 Permissions + Locked Button)
   // ========================================================
   return (
     <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
       {/* Title */}
-      <div className="text-center pt-1 pb-2">
-        <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن</h2>
+      <div className="text-center pt-1 pb-1">
+        <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن والأذونات</h2>
         <p className="mt-1 text-sm font-bold text-slate-600">
           ظبط الاذان عشان يوصلك في وقته
         </p>
+      </div>
+
+      {/* Button: افتح كل الاذونات مرة واحدة */}
+      <div>
+        <button
+          type="button"
+          onClick={handleOpenAllPermissionsAtOnce}
+          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 via-[#C9A227] to-amber-500 text-black font-black text-sm shadow-md hover:brightness-105 active:scale-95 transition-all"
+        >
+          <Zap className="h-5 w-5 fill-current" />
+          <span>افتح كل الاذونات مرة واحدة</span>
+        </button>
       </div>
 
       {/* Warning Alert if navigation blocked */}
@@ -511,29 +642,34 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </div>
       )}
 
-      {/* 4 Permissions */}
+      {/* 5 Permissions */}
       <div className="space-y-3">
         {/* 1. الموقع */}
         <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <MapPin className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-sm font-black text-slate-900">الموقع</p>
-              <p
-                className={`text-xs font-black ${
-                  locationGranted ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                [{locationGranted ? 'مفعل' : 'غير مفعل'}]
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-black text-slate-900">الموقع</p>
+                <p
+                  className={`text-xs font-black ${
+                    locationGranted ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  [{locationGranted ? 'مفعل' : 'غير مفعل'}]
+                </p>
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 truncate">
+                بني سويف - مصر · حساب مواقيت الصلاة بدقة
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => handleActivatePermission('location')}
-            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
               locationGranted
                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                 : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
@@ -545,25 +681,30 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
 
         {/* 2. الاشعارات */}
         <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <BellRing className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-sm font-black text-slate-900">الاشعارات</p>
-              <p
-                className={`text-xs font-black ${
-                  notifGranted ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                [{notifGranted ? 'مفعل' : 'غير مفعل'}]
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-black text-slate-900">الاشعارات</p>
+                <p
+                  className={`text-xs font-black ${
+                    notifGranted ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  [{notifGranted ? 'مفعل' : 'غير مفعل'}]
+                </p>
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 truncate">
+                لتنبيهك بموعد الأذان والأذكار
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => handleActivatePermission('notif')}
-            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
               notifGranted
                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                 : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
@@ -575,25 +716,30 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
 
         {/* 3. التشغيل في الخلفية */}
         <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <BatteryCharging className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-sm font-black text-slate-900">التشغيل في الخلفية</p>
-              <p
-                className={`text-xs font-black ${
-                  bgGranted ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                [{bgGranted ? 'مفعل' : 'غير مفعل'}]
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-black text-slate-900">تشغيل في الخلفية</p>
+                <p
+                  className={`text-xs font-black ${
+                    bgGranted ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  [{bgGranted ? 'مفعل' : 'غير مفعل'}]
+                </p>
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 truncate">
+                عشان الاذان يشتغل وانت قافل التطبيق
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => handleActivatePermission('bg')}
-            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
               bgGranted
                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                 : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
@@ -603,38 +749,83 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
           </button>
         </div>
 
-        {/* 4. الجديد - المنبه الدقيق */}
+        {/* 4. المنبه الدقيق */}
+        <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+                <AlarmClock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-black text-slate-900">المنبه الدقيق</p>
+                  <p
+                    className={`text-xs font-black ${
+                      exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
+                  </p>
+                </div>
+                <p className="text-[11px] font-bold text-slate-500 truncate">
+                  عشان الاذان يرن في وقته بالظبط
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleActivatePermission('exactAlarm')}
+              className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
+                exactAlarmGranted
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
+              }`}
+            >
+              {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
+            </button>
+          </div>
+
+          {/* Red warning note if exact alarm not granted */}
+          {!exactAlarmGranted && (
+            <div className="flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 animate-pulse">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>الاذان ممكن يتأخر 5 دقايق - لازم تفعله</span>
+            </div>
+          )}
+        </div>
+
+        {/* 5. الظهور فوق التطبيقات الاخرى */}
         <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-              <AlarmClock className="h-5 w-5" />
+              <Layers className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-900">المنبه الدقيق</p>
+                <p className="text-sm font-black text-slate-900">الظهور فوق التطبيقات الاخرى</p>
                 <p
                   className={`text-xs font-black ${
-                    exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
+                    overlayGranted ? 'text-emerald-600' : 'text-rose-600'
                   }`}
                 >
-                  [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
+                  [{overlayGranted ? 'مفعل' : 'غير مفعل'}]
                 </p>
               </div>
               <p className="text-[11px] font-bold text-slate-500 truncate">
-                عشان الاذان يرن في وقته بالظبط
+                عشان الاذان يظهر حتى لو فاتح فيس او واتس
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => handleActivatePermission('exactAlarm')}
+            onClick={() => handleActivatePermission('overlay')}
             className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-              exactAlarmGranted
+              overlayGranted
                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                 : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
             }`}
           >
-            {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
+            {overlayGranted ? 'مفعل ✓' : 'فعّل'}
           </button>
         </div>
       </div>
@@ -645,6 +836,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              triggerHaptic();
               if (typeof window !== 'undefined') {
                 localStorage.setItem('alzahabi_muezzin_unlocked', 'true');
               }
@@ -666,6 +858,46 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* ========================================================
+          MODAL: REQUIRED BATTERY MESSAGE BEFORE OPENING SETTINGS
+      ======================================================== */}
+      {showBatteryDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-5 shadow-2xl border-2 border-[#C9A227] text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-[#9A7415]">
+              <BatteryCharging className="h-8 w-8" />
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-base font-black text-slate-900">
+                إذن التشغيل في الخلفية
+              </h3>
+              <p className="text-sm font-extrabold text-amber-950 bg-amber-50 p-3 rounded-2xl border border-amber-200 leading-relaxed">
+                عشان الاذان يشتغل وانت قافل التطبيق - دوس سماح - وبعدين ارجع
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmBatteryPermission}
+                className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-emerald-600 to-[#1FA47A] px-3 text-xs font-black text-white shadow-md active:scale-95"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>دوس سماح</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelBatteryPermission}
+                className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border-2 border-stone-300 bg-white px-3 text-xs font-bold text-stone-700 hover:bg-stone-50 active:scale-95"
+              >
+                <span>إلغاء</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

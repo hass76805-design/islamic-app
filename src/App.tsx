@@ -2293,6 +2293,9 @@ function AppContent({
       const exact =
         typeof window !== 'undefined' &&
         localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
+      const overlay =
+        typeof window !== 'undefined' &&
+        localStorage.getItem('alzahabi_overlay_granted') === 'true';
 
       const snap = await readRealPermissionsSnapshot();
       const finalLoc = loc || Boolean(snap?.location?.granted);
@@ -2300,8 +2303,9 @@ function AppContent({
       const finalBg =
         bg || Boolean(snap?.battery?.granted || snap?.exactAlarm?.granted);
       const finalExact = exact || Boolean(snap?.exactAlarm?.granted);
+      const finalOverlay = overlay || Boolean(snap?.overlay?.granted);
 
-      return finalLoc && finalNotif && finalBg && finalExact;
+      return finalLoc && finalNotif && finalBg && finalExact && finalOverlay;
     } catch {
       return false;
     }
