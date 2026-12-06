@@ -793,7 +793,10 @@ export const OPEN_SETTINGS_STEPS_AR = [
   '٤. على الكمبيوتر (Windows / Mac): تأكد من السماح بإشعارات النظام للتطبيق وسيعمل في شريط المهام تلقائيًا.',
 ];
 
-export function launchAndroidSettingIntent(action: string, dataUri?: string) {
+export async function launchAndroidSettingIntent(
+  action: string,
+  dataUri?: string,
+): Promise<void> {
   if (typeof window === 'undefined') return;
 
   // 1. Light haptic vibration
@@ -806,40 +809,73 @@ export function launchAndroidSettingIntent(action: string, dataUri?: string) {
   }
 
   const packageData = dataUri || 'package:com.islami';
-  const intentUrls = [
-    `intent:#Intent;action=${action};data=${packageData};end`,
-    `intent://settings#Intent;action=${action};data=${packageData};end`,
-    `intent:#Intent;action=${action};end`,
-    `intent://settings#Intent;action=${action};end`,
-  ];
+  const intentUrlWithData = `intent:#Intent;action=${action};data=${packageData};end`;
+  const intentUrlPlain = `intent:#Intent;action=${action};end`;
 
-  // 2. Dispatch via anchor click
-  for (const url of intentUrls) {
+  let opened = false;
+
+  // 2. Try Capacitor App.openUrl
+  try {
+    const appAny = App as unknown as {
+      openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>;
+    };
+    if (typeof appAny.openUrl === 'function') {
+      const res = await appAny.openUrl({url: intentUrlWithData});
+      if (res?.completed !== false) {
+        opened = true;
+      }
+    }
+  } catch {
+    opened = false;
+  }
+
+  // 3. Fallback: try anchor click dispatch
+  if (!opened) {
     try {
       const a = document.createElement('a');
-      a.href = url;
+      a.href = intentUrlWithData;
       a.rel = 'noopener noreferrer';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      opened = true;
     } catch {
       // ignore
     }
   }
 
-  // 3. Fallback direct assignment
-  try {
-    window.location.assign(intentUrls[0]);
-  } catch {
+  // 4. Fallback: direct window.location
+  if (!opened) {
     try {
-      window.location.href = intentUrls[0];
+      window.location.assign(intentUrlWithData);
+      opened = true;
     } catch {
-      // ignore
+      try {
+        window.location.href = intentUrlWithData;
+        opened = true;
+      } catch {
+        try {
+          window.location.href = intentUrlPlain;
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 
-  // 4. Fallback to app settings
-  window.setTimeout(() => {
-    void openNativeOrBrowserSettings();
-  }, 450);
+  // 5. Fallback: if intent failed, open app-settings:
+  window.setTimeout(async () => {
+    try {
+      const appAny = App as unknown as {
+        openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>;
+      };
+      if (typeof appAny.openUrl === 'function') {
+        await appAny.openUrl({url: 'app-settings:'});
+      } else {
+        window.location.href = 'app-settings:';
+      }
+    } catch {
+      void openNativeOrBrowserSettings();
+    }
+  }, 600);
 }

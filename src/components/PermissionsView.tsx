@@ -5,20 +5,18 @@ import {
   BatteryCharging,
   BellRing,
   CheckCircle2,
-  ExternalLink,
   Layers,
   Lock,
   MapPin,
   Save,
   Sparkles,
   Volume2,
-  X,
   Zap,
 } from 'lucide-react';
 import {
   launchAndroidSettingIntent,
-  openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
+  requestRealBatteryPersistencePermission,
   requestRealExactAlarmPermission,
   requestRealOverlayPermission,
 } from '../utils/permissions';
@@ -35,7 +33,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   onActivateAdhanEngine,
   noticeMessage,
 }) => {
-  // 5 Permissions state
+  // 5 Permissions state (Real values only - no fake localStorage)
   const [locationGranted, setLocationGranted] = useState<boolean>(false);
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
   const [bgGranted, setBgGranted] = useState<boolean>(false);
@@ -46,12 +44,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   const [showBatteryDialog, setShowBatteryDialog] = useState<boolean>(false);
 
   // Muezzin Setup Screen State
-  const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('alzahabi_muezzin_unlocked') === 'true';
-    }
-    return false;
-  });
+  const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(false);
 
   const [selectedVoice, setSelectedVoice] = useState<'makkah' | 'madinah' | 'egyptian'>(() => {
     if (typeof window !== 'undefined') {
@@ -85,7 +78,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
   };
 
-  // Check real state of all 5 permissions
+  // Check real state of all 5 permissions from real Android / Browser APIs
   const checkPerms = useCallback(async () => {
     try {
       // 1. Check Location
@@ -105,30 +98,14 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         if (Notification.permission === 'granted') notif = true;
       }
 
-      // 3. Check Background Execution
-      let bg = false;
-      if (typeof window !== 'undefined') {
-        bg = localStorage.getItem('alzahabi_bg_granted') === 'true';
-      }
-
-      // 4. Check Exact Alarm
-      let exact = false;
-      if (typeof window !== 'undefined') {
-        exact = localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
-      }
-
-      // 5. Check Overlay Permission
-      let overlay = false;
-      if (typeof window !== 'undefined') {
-        overlay = localStorage.getItem('alzahabi_overlay_granted') === 'true';
-      }
-
+      // 3, 4, 5. Real Android snapshot from native plugins / system APIs
       const snap = await readRealPermissionsSnapshot();
       if (!loc && snap?.location?.granted) loc = true;
       if (!notif && snap?.notifications?.granted) notif = true;
-      if (!bg && (snap?.battery?.granted || snap?.exactAlarm?.granted)) bg = true;
-      if (!exact && snap?.exactAlarm?.granted) exact = true;
-      if (!overlay && snap?.overlay?.granted) overlay = true;
+
+      const bg = Boolean(snap?.battery?.granted);
+      const exact = Boolean(snap?.exactAlarm?.granted);
+      const overlay = Boolean(snap?.overlay?.granted);
 
       setLocationGranted(loc);
       setNotifGranted(notif);
@@ -136,19 +113,16 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
       setExactAlarmGranted(exact);
       setOverlayGranted(overlay);
 
-      // If any of the 5 is revoked, relock Muezzin
+      // If any of the 5 is revoked or not granted, lock Muezzin view
       if (!loc || !notif || !bg || !exact || !overlay) {
         setUnlockedMuezzin(false);
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('alzahabi_muezzin_unlocked');
-        }
       }
     } catch {
       // fallback
     }
   }, []);
 
-  // Re-check automatically on return from Settings screen
+  // Re-check automatically whenever user returns from Android Settings
   useEffect(() => {
     void checkPerms();
 
@@ -173,6 +147,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
 
   // ========================================================
   // Individual Permission Activation Handlers
+  // No fake localStorage - only triggers real intent/request
   // ========================================================
   const handleActivatePermission = async (
     type: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay',
@@ -184,28 +159,26 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
       if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.getCurrentPosition(
           () => {
-            setLocationGranted(true);
             void checkPerms();
           },
           () => {
-            launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
+            void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
           },
           {timeout: 6000, enableHighAccuracy: true},
         );
       } else {
-        launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
+        void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
       }
     } else if (type === 'notif') {
       if (typeof window !== 'undefined' && 'Notification' in window) {
         const res = await Notification.requestPermission();
         if (res === 'granted') {
-          setNotifGranted(true);
           if (onActivateAdhanEngine) await onActivateAdhanEngine();
           void checkPerms();
           return;
         }
       }
-      launchAndroidSettingIntent(
+      void launchAndroidSettingIntent(
         'android.settings.APP_NOTIFICATION_SETTINGS',
         'package:com.islami',
       );
@@ -213,27 +186,21 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
       // Show required message dialog before opening battery settings
       setShowBatteryDialog(true);
     } else if (type === 'exactAlarm') {
-      // Request exact alarm via native plugin & launch intent
+      // Request exact alarm via native plugin & launch real Android Intent
+      // NOTE: Does NOT write "مفعل" prematurely. Only checks when user returns!
       void requestRealExactAlarmPermission();
-      launchAndroidSettingIntent(
+      void launchAndroidSettingIntent(
         'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
         'package:com.islami',
       );
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('alzahabi_exact_alarm_granted', 'true');
-      }
-      setExactAlarmGranted(true);
     } else if (type === 'overlay') {
-      // Request overlay permission via native plugin & launch intent
+      // Request overlay permission via native plugin & launch real Android Intent
+      // NOTE: Does NOT write "مفعل" prematurely. Only checks when user returns!
       void requestRealOverlayPermission();
-      launchAndroidSettingIntent(
+      void launchAndroidSettingIntent(
         'android.settings.action.MANAGE_OVERLAY_PERMISSION',
         'package:com.islami',
       );
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('alzahabi_overlay_granted', 'true');
-      }
-      setOverlayGranted(true);
     }
 
     window.setTimeout(() => {
@@ -241,15 +208,13 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 1000);
   };
 
-  // Confirm Battery Exemption after user reads required message
+  // Confirm Battery Exemption: Opens real battery settings
+  // Does NOT write "مفعل" prematurely; only updates when user returns!
   const handleConfirmBatteryPermission = () => {
     triggerHaptic();
     setShowBatteryDialog(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('alzahabi_bg_granted', 'true');
-    }
-    setBgGranted(true);
-    launchAndroidSettingIntent(
+    void requestRealBatteryPersistencePermission();
+    void launchAndroidSettingIntent(
       'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
       'package:com.islami',
     );
@@ -258,59 +223,85 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 800);
   };
 
-  // Reject / Cancel Battery Exemption
+  // Cancel Battery Exemption
   const handleCancelBatteryPermission = () => {
     triggerHaptic();
     setShowBatteryDialog(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('alzahabi_bg_granted', 'false');
-    }
-    setBgGranted(false);
   };
 
   // ========================================================
-  // "افتح كل الاذونات مرة واحدة" - Opens them sequentially
+  // "افتح كل الاذونات مرة واحدة" - Sequentially opens all 5
+  // Waiting 800ms between each one without premature return!
   // ========================================================
   const handleOpenAllPermissionsAtOnce = async () => {
     triggerHaptic();
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // 1. Location
-    if (!locationGranted) {
+    // 1. الموقع (Location)
+    try {
       if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.getCurrentPosition(
-          () => {
-            setLocationGranted(true);
-          },
+          () => {},
           () => {},
           {timeout: 3000},
         );
       }
+    } catch {
+      // ignore
+    }
+    await delay(800);
+
+    // 2. الاشعارات (Notifications)
+    try {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        await Notification.requestPermission().catch(() => {});
+      }
+      if (onActivateAdhanEngine) {
+        await onActivateAdhanEngine();
+      }
+    } catch {
+      // ignore
+    }
+    await delay(800);
+
+    // 3. البطارية (Battery Optimization)
+    try {
+      void requestRealBatteryPersistencePermission();
+      void launchAndroidSettingIntent(
+        'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+        'package:com.islami',
+      );
+    } catch {
+      // ignore
+    }
+    await delay(800);
+
+    // 4. المنبه الدقيق (Exact Alarm)
+    try {
+      void requestRealExactAlarmPermission();
+      void launchAndroidSettingIntent(
+        'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
+        'package:com.islami',
+      );
+    } catch {
+      // ignore
+    }
+    await delay(800);
+
+    // 5. فوق التطبيقات (Overlay)
+    try {
+      void requestRealOverlayPermission();
+      void launchAndroidSettingIntent(
+        'android.settings.action.MANAGE_OVERLAY_PERMISSION',
+        'package:com.islami',
+      );
+    } catch {
+      // ignore
     }
 
-    // 2. Notifications
-    if (!notifGranted && typeof window !== 'undefined' && 'Notification' in window) {
-      await Notification.requestPermission().catch(() => {});
-    }
-
-    // 3. Background Dialog
-    if (!bgGranted) {
-      setShowBatteryDialog(true);
-      return;
-    }
-
-    // 4. Exact Alarm
-    if (!exactAlarmGranted) {
-      await handleActivatePermission('exactAlarm');
-      return;
-    }
-
-    // 5. Overlay
-    if (!overlayGranted) {
-      await handleActivatePermission('overlay');
-      return;
-    }
-
-    void checkPerms();
+    window.setTimeout(() => {
+      void checkPerms();
+    }, 1000);
   };
 
   const allReady =
@@ -622,7 +613,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </p>
       </div>
 
-      {/* Button: افتح كل الاذونات مرة واحدة */}
+      {/* Button: افتح كل الاذونات مرة واحدة (Sequential with 800ms delay) */}
       <div>
         <button
           type="button"
@@ -837,9 +828,6 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             type="button"
             onClick={() => {
               triggerHaptic();
-              if (typeof window !== 'undefined') {
-                localStorage.setItem('alzahabi_muezzin_unlocked', 'true');
-              }
               setUnlockedMuezzin(true);
             }}
             className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#C9A227] via-[#DFB837] to-[#C9A227] text-black font-black text-base shadow-lg shadow-[#C9A227]/40 ring-4 ring-[#C9A227]/30 animate-pulse active:scale-95 transition-all"

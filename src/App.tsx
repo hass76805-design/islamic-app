@@ -2287,23 +2287,12 @@ function AppContent({
       if (typeof window !== 'undefined' && 'Notification' in window) {
         if (Notification.permission === 'granted') notif = true;
       }
-      const bg =
-        typeof window !== 'undefined' &&
-        localStorage.getItem('alzahabi_bg_granted') === 'true';
-      const exact =
-        typeof window !== 'undefined' &&
-        localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
-      const overlay =
-        typeof window !== 'undefined' &&
-        localStorage.getItem('alzahabi_overlay_granted') === 'true';
-
       const snap = await readRealPermissionsSnapshot();
       const finalLoc = loc || Boolean(snap?.location?.granted);
       const finalNotif = notif || Boolean(snap?.notifications?.granted);
-      const finalBg =
-        bg || Boolean(snap?.battery?.granted || snap?.exactAlarm?.granted);
-      const finalExact = exact || Boolean(snap?.exactAlarm?.granted);
-      const finalOverlay = overlay || Boolean(snap?.overlay?.granted);
+      const finalBg = Boolean(snap?.battery?.granted);
+      const finalExact = Boolean(snap?.exactAlarm?.granted);
+      const finalOverlay = Boolean(snap?.overlay?.granted);
 
       return finalLoc && finalNotif && finalBg && finalExact && finalOverlay;
     } catch {
