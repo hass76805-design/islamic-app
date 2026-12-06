@@ -20,9 +20,7 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             String prayerKey = intent.getStringExtra("prayerKey");
             NativeAdhanSchedulerPlugin.markPrayerDismissed(context, dateKey, prayerKey);
             NativeAdhanSchedulerPlugin.scheduleAlertsFromStorage(context);
-            Intent stopIntent = new Intent(context, AdhanForegroundService.class);
-            stopIntent.setAction(AdhanForegroundService.ACTION_STOP);
-            context.startService(stopIntent);
+            context.stopService(new Intent(context, AdhanForegroundService.class));
             return;
         }
 

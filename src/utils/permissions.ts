@@ -885,10 +885,18 @@ export async function requestAllRealPermissions(
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionSnapshot> {
   // 1. السماح بالإشعارات (نظام أندرويد / آيفون / المتصفح)
-  await requestRealNotificationPermission();
+  try {
+    await requestRealNotificationPermission();
+  } catch {
+    // non-blocking
+  }
 
   // 2. السماح بالموقع الجغرافي (نظام أندرويد / آيفون / المتصفح)
-  await requestRealLocationPermission(onGpsCoords);
+  try {
+    await requestRealLocationPermission(onGpsCoords);
+  } catch {
+    // non-blocking
+  }
 
   // 3. استمرارية التخزين والتشغيل في الخلفية على الويب/PWA
   if (
@@ -901,18 +909,22 @@ export async function requestAllRealPermissions(
 
   // 4. أذونات أندرويد الحقيقية للمنبه الدقيق والخلفية والوضع الصامت
   if (isNativeCapacitorAndroid()) {
-    const current = await readRealPermissionsSnapshot();
-    if (!current.exactAlarm.granted) {
-      await openNativeExactAlarmSettings();
-    }
-    if (!current.battery.granted) {
-      await openNativeBatterySettings();
-    }
-    if (!current.doNotDisturb.granted) {
-      await requestRealDoNotDisturbPermission();
-    }
-    if (!current.overlay.granted) {
-      await openNativeOverlaySettings();
+    try {
+      const current = await readRealPermissionsSnapshot();
+      if (!current.exactAlarm.granted) {
+        await openNativeExactAlarmSettings().catch(() => {});
+      }
+      if (!current.battery.granted) {
+        await openNativeBatterySettings().catch(() => {});
+      }
+      if (!current.doNotDisturb.granted) {
+        await requestRealDoNotDisturbPermission().catch(() => {});
+      }
+      if (!current.overlay.granted) {
+        await openNativeOverlaySettings().catch(() => {});
+      }
+    } catch {
+      // non-blocking
     }
   }
 
@@ -929,6 +941,19 @@ export async function openNativeOrBrowserSettings(): Promise<boolean> {
     try {
       await SystemPermissions.openAppSettings();
       return true;
+    } catch {
+      // fall through
+    }
+  }
+  if (isNativeCapacitor()) {
+    try {
+      const appAny = App as unknown as {
+        openUrl?: (opts: {url: string}) => Promise<{completed?: boolean}>;
+      };
+      if (typeof appAny.openUrl === 'function') {
+        await appAny.openUrl({url: 'app-settings:'});
+        return true;
+      }
     } catch {
       // fall through
     }

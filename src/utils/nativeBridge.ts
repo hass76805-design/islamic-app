@@ -166,13 +166,20 @@ export async function syncAlertsToNativePlatform(
   // 2. Capacitor Native Android & iOS
   const platform = detectRuntimePlatform();
   if (platform === 'capacitor-android' || platform === 'capacitor-ios') {
+    let androidNativeScheduled = 0;
+
     if (platform === 'capacitor-android') {
       await ensureBrandedNativeChannels();
       if (Capacitor.isPluginAvailable('NativeAdhanScheduler')) {
         try {
-          await NativeAdhanScheduler.scheduleAllAlerts({
-            alertsJson: JSON.stringify(futureAlerts.slice(0, 180)),
-          });
+          if (futureAlerts.length === 0) {
+            await NativeAdhanScheduler.cancelAllAlerts();
+          } else {
+            const res = await NativeAdhanScheduler.scheduleAllAlerts({
+              alertsJson: JSON.stringify(futureAlerts.slice(0, 180)),
+            });
+            androidNativeScheduled = res?.scheduled || 0;
+          }
         } catch {
           // fallback to Capacitor LocalNotifications below
         }
@@ -190,9 +197,45 @@ export async function syncAlertsToNativePlatform(
             });
           }
 
-          // iOS hard-caps pending local notifications at 64; reserve slots wisely
+          if (futureAlerts.length === 0) {
+            return;
+          }
+
+          // On Android, when NativeAdhanScheduler already scheduled exact AlarmManager alarms,
+          // only schedule non-alarm reminders via LocalNotifications so audio never plays twice.
+          const alertsForLocalNotif =
+            platform === 'capacitor-android' && androidNativeScheduled > 0
+              ? futureAlerts.filter(
+                  (item) =>
+                    item.type !== 'adhan' &&
+                    item.type !== 'iqamah' &&
+                    item.type !== 'qiyam' &&
+                    item.type !== 'pre-adhan',
+                )
+              : futureAlerts;
+
+          // iOS hard-caps pending local notifications at 64; prioritize critical prayer alerts first.
+          const iosPriority = (t: string): number => {
+            if (t === 'adhan' || t === 'iqamah' || t === 'qiyam') return 0;
+            if (t === 'pre-adhan' || t === 'post-adhan-dua') return 1;
+            if (t === 'kahf' || t === 'morning-azkar' || t === 'evening-azkar') {
+              return 2;
+            }
+            if (t === 'salawat' || t === 'post-prayer-azkar') return 3;
+            return 4;
+          };
+
+          const ordered =
+            platform === 'capacitor-ios'
+              ? [...alertsForLocalNotif].sort(
+                  (a, b) =>
+                    iosPriority(a.type) - iosPriority(b.type) ||
+                    a.timestamp - b.timestamp,
+                )
+              : alertsForLocalNotif;
+
           const maxSlots = platform === 'capacitor-ios' ? 56 : 120;
-          const sliced = futureAlerts.slice(0, maxSlots);
+          const sliced = ordered.slice(0, maxSlots);
 
           if (sliced.length > 0) {
             const notifications: ScheduleOptions['notifications'] = sliced.map(
@@ -205,11 +248,15 @@ export async function syncAlertsToNativePlatform(
                   allowWhileIdle: true,
                 },
                 channelId:
-                  item.type === 'adhan' || item.type === 'iqamah'
+                  item.type === 'adhan' ||
+                  item.type === 'iqamah' ||
+                  item.type === 'qiyam'
                     ? 'alzahabi_adhan_channel'
                     : 'alzahabi_reminders_channel',
                 sound:
-                  item.type === 'adhan' || item.type === 'iqamah'
+                  item.type === 'adhan' ||
+                  item.type === 'iqamah' ||
+                  item.type === 'qiyam'
                     ? 'adhan.mp3'
                     : undefined,
                 smallIcon: 'ic_stat_icon_config_sample',

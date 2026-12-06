@@ -1249,10 +1249,11 @@ function AppContent({
   ]);
 
   useEffect(() => {
-    if (
-      (!settings.adhanEnabled && !settings.salawatReminderEnabled) ||
-      typeof window === 'undefined'
-    ) {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (!settings.adhanEnabled && !settings.salawatReminderEnabled) {
+      void syncAlertsToNativePlatform([]);
       return;
     }
 
@@ -2165,9 +2166,6 @@ function AppContent({
               ? 'unsupported'
               : 'default';
       setNotifPermState(liveNotif);
-      if (snap.notifications.status === 'denied') {
-        setShowDeniedRecoveryDialog(true);
-      }
     } finally {
       setGpsLoading(false);
     }

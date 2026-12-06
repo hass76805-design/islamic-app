@@ -2,25 +2,34 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlarmClock,
   AlertTriangle,
+  ArrowRight,
   BatteryCharging,
+  BellOff,
   BellRing,
   CheckCircle2,
   Layers,
-  Lock,
   MapPin,
   Save,
+  Settings,
   Sparkles,
   Volume2,
   Zap,
 } from 'lucide-react';
 import {
+  INITIAL_REAL_PERMISSION_SNAPSHOT,
+  isNativeCapacitorAndroid,
   launchAndroidSettingIntent,
   openNativeBatterySettings,
   openNativeExactAlarmSettings,
+  openNativeOrBrowserSettings,
   openNativeOverlaySettings,
   readRealPermissionsSnapshot,
+  RealPermissionSnapshot,
+  RealPermissionStatus,
+  requestRealDoNotDisturbPermission,
   requestRealLocationPermission,
   requestRealNotificationPermission,
+  subscribePermissionChanges,
 } from '../utils/permissions';
 
 export interface PermissionsViewProps {
@@ -30,25 +39,51 @@ export interface PermissionsViewProps {
   noticeMessage?: string | null;
 }
 
+function getStatusBadgeInfo(
+  status: RealPermissionStatus,
+  isAndroidOnly: boolean,
+): {text: string; cls: string; btnLabel: string} {
+  if (status === 'granted') {
+    return {
+      text: 'مفعل ✓',
+      cls: 'text-emerald-700',
+      btnLabel: 'مفعل ✓',
+    };
+  }
+  if (status === 'denied') {
+    return {
+      text: 'مرفوض - من الإعدادات',
+      cls: 'text-amber-700',
+      btnLabel: 'الإعدادات',
+    };
+  }
+  if (status === 'unsupported' && isAndroidOnly) {
+    return {
+      text: 'تلقائي هنا (لـ APK)',
+      cls: 'text-sky-700',
+      btnLabel: 'تفاصيل',
+    };
+  }
+  return {
+    text: 'اختياري - اضغط للتفعيل',
+    cls: 'text-amber-700',
+    btnLabel: 'فعّل',
+  };
+}
+
 export const PermissionsView: React.FC<PermissionsViewProps> = ({
+  onBack,
   onRequestGps,
   onActivateAdhanEngine,
   noticeMessage,
 }) => {
-  // حالة الأذونات الخمسة الحقيقية (بدون أي أذونات وهمية أو localStorage متسرع)
-  const [locationGranted, setLocationGranted] = useState<boolean>(false);
-  const [notifGranted, setNotifGranted] = useState<boolean>(false);
-  const [bgGranted, setBgGranted] = useState<boolean>(false);
-  const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean>(false);
-  const [overlayGranted, setOverlayGranted] = useState<boolean>(false);
-
-  // نافذة تأكيد إذن تشغيل في الخلفية
+  const [snap, setSnap] = useState<RealPermissionSnapshot>(
+    INITIAL_REAL_PERMISSION_SNAPSHOT,
+  );
   const [showBatteryDialog, setShowBatteryDialog] = useState<boolean>(false);
-
-  // فتح صفحة إعداد المؤذن عند اكتمال الأذونات
   const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(false);
+  const [hintToast, setHintToast] = useState<string | null>(null);
 
-  // خيارات المؤذن
   const [selectedVoice, setSelectedVoice] = useState<'makkah' | 'madinah' | 'egyptian'>(() => {
     if (typeof window !== 'undefined') {
       const v = localStorage.getItem('alzahabi_muezzin_voice');
@@ -70,7 +105,6 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimerRef = useRef<number | null>(null);
 
-  // اهتزاز لمسي خفيف
   const triggerHaptic = () => {
     try {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -81,64 +115,23 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
   };
 
-  // فحص الحالة الحقيقية من أندرويد والمتصفح
   const checkPerms = useCallback(async () => {
     try {
-      // 1. فحص الموقع
-      let loc = false;
-      if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
-        try {
-          const res = await navigator.permissions.query({name: 'geolocation'});
-          if (res.state === 'granted') loc = true;
-        } catch {
-          // ignore
-        }
-      }
-
-      // 2. فحص الإشعارات
-      let notif = false;
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        if (Notification.permission === 'granted') notif = true;
-      }
-
-      // 3، 4، 5. الاستعلام الحقيقي من أندرويد عبر البلاجن الأصلي
-      const snap = await readRealPermissionsSnapshot();
-      if (!loc && snap?.location?.granted) loc = true;
-      if (!notif && snap?.notifications?.granted) notif = true;
-
-      const bg = Boolean(snap?.battery?.granted);
-      const exact = Boolean(snap?.exactAlarm?.granted);
-      const overlay = Boolean(snap?.overlay?.granted);
-
-      setLocationGranted(loc);
-      setNotifGranted(notif);
-      setBgGranted(bg);
-      setExactAlarmGranted(exact);
-      setOverlayGranted(overlay);
-
-      // إذا فُقد أي إذن يُعاد إغلاق صفحة المؤذن تلقائياً
-      if (!loc || !notif || !bg || !exact || !overlay) {
-        setUnlockedMuezzin(false);
-      }
+      const next = await readRealPermissionsSnapshot();
+      setSnap(next);
     } catch {
-      // fallback
+      // ignore
     }
   }, []);
 
-  // فحص تلقائي فور العودة للتطبيق من إعدادات أندرويد
   useEffect(() => {
     void checkPerms();
-
-    const handleFocus = () => {
+    const unsub = subscribePermissionChanges(() => {
       void checkPerms();
-    };
-
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
+    });
 
     return () => {
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
+      unsub();
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
       }
@@ -148,52 +141,75 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     };
   }, [checkPerms]);
 
-  // ========================================================
-  // معالجات تفعيل الأذونات باستخدام Native Intent حقيقي
-  // ========================================================
+  useEffect(() => {
+    if (!hintToast) return;
+    const t = window.setTimeout(() => setHintToast(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [hintToast]);
+
   const handleActivatePermission = async (
-    type: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay',
+    type: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay' | 'dnd',
   ) => {
     triggerHaptic();
 
     if (type === 'location') {
       onRequestGps?.();
       const locRes = await requestRealLocationPermission();
-      if (locRes === 'granted') {
-        void checkPerms();
-      } else if (locRes === 'denied') {
-        void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
+      if (locRes === 'denied') {
+        setHintToast('يمكنك السماح بالموقع من إعدادات الجهاز أو المتابعة لاختيار مدينتك يدوياً');
+        if (isNativeCapacitorAndroid()) {
+          void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
+        } else {
+          void openNativeOrBrowserSettings();
+        }
       }
     } else if (type === 'notif') {
       const notifRes = await requestRealNotificationPermission();
       if (notifRes === 'granted') {
         if (onActivateAdhanEngine) await onActivateAdhanEngine();
-        void checkPerms();
-        return;
-      }
-      if (notifRes === 'denied') {
-        void launchAndroidSettingIntent(
-          'android.settings.APP_NOTIFICATION_SETTINGS',
-          'package:com.alzahabi.adhan.app',
-        );
+      } else if (notifRes === 'denied') {
+        setHintToast('افتح إعدادات الجهاز لتفعيل الإشعارات، ويمكنك المتابعة الآن بدون انتظار');
+        if (isNativeCapacitorAndroid()) {
+          void launchAndroidSettingIntent(
+            'android.settings.APP_NOTIFICATION_SETTINGS',
+            'package:com.alzahabi.adhan.app',
+          );
+        } else {
+          void openNativeOrBrowserSettings();
+        }
       }
     } else if (type === 'bg') {
-      // إظهار الرسالة المطلوبة قبل فتح إعدادات البطارية
+      if (!isNativeCapacitorAndroid()) {
+        setHintToast('إذن البطارية يعمل تلقائياً في تطبيق APK لأندرويد، وعلى آيفون يعمل عبر إشعارات النظام');
+        return;
+      }
       setShowBatteryDialog(true);
+      return;
     } else if (type === 'exactAlarm') {
-      // استدعاء دالة Native Java الحقيقية عبر Intent المنبه الدقيق
+      if (!isNativeCapacitorAndroid()) {
+        setHintToast('إذن المنبه الدقيق مخصص لهواتف أندرويد APK، وعلى آيفون تُجدول التنبيهات تلقائياً');
+        return;
+      }
       await openNativeExactAlarmSettings();
     } else if (type === 'overlay') {
-      // استدعاء دالة Native Java الحقيقية عبر Intent الظهور فوق التطبيقات
+      if (!isNativeCapacitorAndroid()) {
+        setHintToast('الظهور فوق التطبيقات مخصص لهواتف أندرويد APK');
+        return;
+      }
       await openNativeOverlaySettings();
+    } else if (type === 'dnd') {
+      if (!isNativeCapacitorAndroid()) {
+        setHintToast('تجاوز وضع عدم الإزعاج مخصص لهواتف أندرويد APK');
+        return;
+      }
+      await requestRealDoNotDisturbPermission();
     }
 
     window.setTimeout(() => {
       void checkPerms();
-    }, 1000);
+    }, 600);
   };
 
-  // تأكيد إذن البطارية: فتح صفحة تجاهل تحسين البطارية عبر Intent حقيقي
   const handleConfirmBatteryPermission = async () => {
     triggerHaptic();
     setShowBatteryDialog(false);
@@ -203,71 +219,74 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 800);
   };
 
-  const handleCancelBatteryPermission = () => {
-    triggerHaptic();
-    setShowBatteryDialog(false);
-  };
-
-  // ========================================================
-  // زرار "افتح كل الاذونات مرة واحدة" - تتابع الـ 5 بالترتيب مع 800ms
-  // ========================================================
   const handleOpenAllPermissionsAtOnce = async () => {
     triggerHaptic();
     const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // 1. الموقع (Capacitor Geolocation / المتصفح)
     try {
       await requestRealLocationPermission();
+      onRequestGps?.();
     } catch {
-      // ignore
+      // non-blocking
     }
-    await delay(800);
+    await delay(400);
 
-    // 2. الإشعارات (Capacitor LocalNotifications / المتصفح)
     try {
       await requestRealNotificationPermission();
       if (onActivateAdhanEngine) {
         await onActivateAdhanEngine();
       }
     } catch {
-      // ignore
+      // non-blocking
     }
-    await delay(800);
 
-    // 3. البطارية عبر Native Intent
-    try {
-      await openNativeBatterySettings();
-    } catch {
-      // ignore
-    }
-    await delay(800);
-
-    // 4. المنبه الدقيق عبر Native Intent
-    try {
-      await openNativeExactAlarmSettings();
-    } catch {
-      // ignore
-    }
-    await delay(800);
-
-    // 5. الظهور فوق التطبيقات عبر Native Intent
-    try {
-      await openNativeOverlaySettings();
-    } catch {
-      // ignore
+    if (isNativeCapacitorAndroid()) {
+      await delay(500);
+      try {
+        await openNativeBatterySettings();
+      } catch {
+        // ignore
+      }
+      await delay(500);
+      try {
+        await openNativeExactAlarmSettings();
+      } catch {
+        // ignore
+      }
+      await delay(500);
+      try {
+        await openNativeOverlaySettings();
+      } catch {
+        // ignore
+      }
+      await delay(500);
+      try {
+        await requestRealDoNotDisturbPermission();
+      } catch {
+        // ignore
+      }
     }
 
     window.setTimeout(() => {
       void checkPerms();
-    }, 1000);
+    }, 700);
   };
 
-  const allReady =
-    locationGranted &&
-    notifGranted &&
-    bgGranted &&
-    exactAlarmGranted &&
-    overlayGranted;
+  const locationGranted = snap.location.granted;
+  const notifGranted = snap.notifications.granted;
+  const bgGranted = snap.battery.granted;
+  const exactAlarmGranted = snap.exactAlarm.granted;
+  const overlayGranted = snap.overlay.granted;
+  const dndGranted = snap.doNotDisturb.granted;
+
+  const allReady = isNativeCapacitorAndroid()
+    ? locationGranted &&
+      notifGranted &&
+      bgGranted &&
+      exactAlarmGranted &&
+      overlayGranted &&
+      dndGranted
+    : locationGranted && notifGranted;
 
   const playPreviewAudio = (voiceKey: 'makkah' | 'madinah' | 'egyptian') => {
     triggerHaptic();
@@ -299,44 +318,133 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 5000);
   };
 
-  const handleSaveMuezzinSettings = () => {
+  const handleSaveMuezzinSettings = async () => {
     triggerHaptic();
     if (typeof window !== 'undefined') {
       localStorage.setItem('alzahabi_muezzin_voice', selectedVoice);
       localStorage.setItem('alzahabi_muezzin_pre_mins', String(preMinutes));
       localStorage.setItem('alzahabi_muezzin_saved', 'true');
     }
-    setSavedMsg('تم الحفظ بنجاح');
+    try {
+      await onActivateAdhanEngine?.();
+    } catch {
+      // non-blocking
+    }
+    setSavedMsg('تم الحفظ وتحديث مواعيد المؤذن بنجاح ✓');
     window.setTimeout(() => setSavedMsg(null), 3000);
   };
 
+  const permissionItems: Array<{
+    key: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay' | 'dnd';
+    title: string;
+    desc: string;
+    status: RealPermissionStatus;
+    granted: boolean;
+    isAndroidOnly: boolean;
+    icon: React.ReactNode;
+    warning?: string;
+  }> = [
+    {
+      key: 'notif',
+      title: 'الإشعارات والتنبيهات',
+      desc: 'لتنبيهك بموعد الأذان والإقامة والأذكار على أندرويد وآيفون',
+      status: snap.notifications.status,
+      granted: notifGranted,
+      isAndroidOnly: false,
+      icon: <BellRing className="h-5 w-5" />,
+    },
+    {
+      key: 'location',
+      title: 'الموقع الجغرافي (GPS)',
+      desc: 'حساب مواقيت الصلاة واتجاه القبلة بدقة حسب مدينتك',
+      status: snap.location.status,
+      granted: locationGranted,
+      isAndroidOnly: false,
+      icon: <MapPin className="h-5 w-5" />,
+    },
+    {
+      key: 'exactAlarm',
+      title: 'المنبه الدقيق (Alarm)',
+      desc: 'لتشغيل الأذان في الثانية المحددة دون تأخير من النظام',
+      status: snap.exactAlarm.status,
+      granted: exactAlarmGranted,
+      isAndroidOnly: true,
+      icon: <AlarmClock className="h-5 w-5" />,
+      warning:
+        isNativeCapacitorAndroid() && !exactAlarmGranted
+          ? 'يُنصح بتفعيله في أندرويد حتى لا يتأخر الأذان دقائق معدودة'
+          : undefined,
+    },
+    {
+      key: 'bg',
+      title: 'التشغيل في الخلفية والبطارية',
+      desc: 'عشان الأذان يشتغل حتى لو قافل التطبيق والشاشة مطفية',
+      status: snap.battery.status,
+      granted: bgGranted,
+      isAndroidOnly: true,
+      icon: <BatteryCharging className="h-5 w-5" />,
+    },
+    {
+      key: 'overlay',
+      title: 'الظهور فوق التطبيقات وقفل الشاشة',
+      desc: 'إظهار شاشة الأذان على شاشة القفل وفوق التطبيقات الأخرى',
+      status: snap.overlay.status,
+      granted: overlayGranted,
+      isAndroidOnly: true,
+      icon: <Layers className="h-5 w-5" />,
+    },
+    {
+      key: 'dnd',
+      title: 'تجاوز عدم الإزعاج والصامت',
+      desc: 'السماح بإسماع صوت الأذان وقت الصلاة حتى في وضع الصامت',
+      status: snap.doNotDisturb.status,
+      granted: dndGranted,
+      isAndroidOnly: true,
+      icon: <BellOff className="h-5 w-5" />,
+    },
+  ];
+
   // ========================================================
-  // الواجهة (أ): الـ 4 كروت عند اكتمال الأذونات ودخول إعداد المؤذن
+  // الخطوة الثانية: شاشة إعداد المؤذن (متاحة دائماً بدون قفل)
   // ========================================================
-  if (unlockedMuezzin && allReady) {
+  if (unlockedMuezzin) {
     return (
       <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
-        {/* عنوان رئيسي */}
-        <div className="text-center pt-1 pb-2">
-          <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن</h2>
-          <p className="mt-1 text-sm font-bold text-slate-600">
-            ظبط الاذان عشان يوصلك في وقته
-          </p>
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setUnlockedMuezzin(false)}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-black text-[#8A6710]"
+          >
+            <ArrowRight className="h-4 w-4" />
+            <span>الأذونات</span>
+          </button>
+          <h2 className="text-xl font-black text-[#9A7415]">إعداد المؤذن</h2>
+          <div className="w-16" aria-hidden="true" />
         </div>
 
-        {/* الكروت الأربعة */}
+        <p className="text-center text-sm font-bold text-slate-600">
+          ظبط صوت الأذان والتنبيه المسبق — ويمكنك الحفظ والمتابعة في أي وقت
+        </p>
+
+        {hintToast && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+            {hintToast}
+          </div>
+        )}
+
         <div className="space-y-4">
           {/* الكارت الأول: صوت الاذان */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
-              صوت الاذان
+              صوت الأذان
             </h3>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
                   {key: 'makkah', label: 'مكة'},
                   {key: 'madinah', label: 'المدينة'},
-                  {key: 'egyptian', label: 'الاذان المصري'},
+                  {key: 'egyptian', label: 'الأذان المصري'},
                 ] as const
               ).map((v) => {
                 const isSelected = selectedVoice === v.key;
@@ -369,148 +477,51 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             )}
           </div>
 
-          {/* الكارت الثاني: الاذونات (الـ 5 كاملة) */}
+          {/* الكارت الثاني: كل الأذونات الستة */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
-              الاذونات
+              الأذونات (اختيارية للتخصيص)
             </h3>
-            <div className="space-y-2.5">
-              {/* 1. الموقع */}
-              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">الموقع (بني سويف - مصر)</span>
-                  <span
-                    className={`text-[11px] font-black ${
-                      locationGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
+            <div className="space-y-2">
+              {permissionItems.map((item) => {
+                const badge = getStatusBadgeInfo(item.status, item.isAndroidOnly);
+                return (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-white px-3 py-2"
                   >
-                    [{locationGranted ? 'مفعل' : 'غير مفعل'}]
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleActivatePermission('location')}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
-                    locationGranted
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-[#C9A227] text-black shadow active:scale-95'
-                  }`}
-                >
-                  {locationGranted ? 'مفعل ✓' : 'فعّل'}
-                </button>
-              </div>
-
-              {/* 2. الاشعارات */}
-              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <BellRing className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">الاشعارات</span>
-                  <span
-                    className={`text-[11px] font-black ${
-                      notifGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    [{notifGranted ? 'مفعل' : 'غير مفعل'}]
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleActivatePermission('notif')}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
-                    notifGranted
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-[#C9A227] text-black shadow active:scale-95'
-                  }`}
-                >
-                  {notifGranted ? 'مفعل ✓' : 'فعّل'}
-                </button>
-              </div>
-
-              {/* 3. تشغيل في الخلفية */}
-              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <BatteryCharging className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">تشغيل في الخلفية</span>
-                  <span
-                    className={`text-[11px] font-black ${
-                      bgGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    [{bgGranted ? 'مفعل' : 'غير مفعل'}]
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleActivatePermission('bg')}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
-                    bgGranted
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-[#C9A227] text-black shadow active:scale-95'
-                  }`}
-                >
-                  {bgGranted ? 'مفعل ✓' : 'فعّل'}
-                </button>
-              </div>
-
-              {/* 4. المنبه الدقيق */}
-              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <AlarmClock className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">المنبه الدقيق</span>
-                  <span
-                    className={`text-[11px] font-black ${
-                      exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleActivatePermission('exactAlarm')}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
-                    exactAlarmGranted
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-[#C9A227] text-black shadow active:scale-95'
-                  }`}
-                >
-                  {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
-                </button>
-              </div>
-
-              {/* 5. الظهور فوق التطبيقات الاخرى */}
-              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#9A7415]" />
-                  <span className="text-xs font-bold text-slate-900">الظهور فوق التطبيقات الاخرى</span>
-                  <span
-                    className={`text-[11px] font-black ${
-                      overlayGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    [{overlayGranted ? 'مفعل' : 'غير مفعل'}]
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleActivatePermission('overlay')}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
-                    overlayGranted
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-[#C9A227] text-black shadow active:scale-95'
-                  }`}
-                >
-                  {overlayGranted ? 'مفعل ✓' : 'فعّل'}
-                </button>
-              </div>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-[#9A7415]">{item.icon}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-slate-900">
+                          {item.title}
+                        </p>
+                        <p className={`text-[11px] font-black ${badge.cls}`}>
+                          [{badge.text}]
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleActivatePermission(item.key)}
+                      className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-black transition-all ${
+                        item.granted
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-[#C9A227] text-black shadow active:scale-95'
+                      }`}
+                    >
+                      {badge.btnLabel}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           {/* الكارت الثالث: قبل الاذان بـ */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm text-center">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
-              قبل الاذان بـ
+              التنبيه قبل الأذان بـ
             </h3>
             <div className="flex items-center justify-center gap-4">
               {[5, 10, 15].map((m) => {
@@ -537,18 +548,18 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             </div>
           </div>
 
-          {/* الكارت الرابع: زرار كبير اخضر - حفظ الاعدادات */}
-          <div className="pt-2">
+          {/* الكارت الرابع: حفظ الإعدادات والمتابعة */}
+          <div className="space-y-2 pt-1">
             <button
               type="button"
-              onClick={handleSaveMuezzinSettings}
+              onClick={() => void handleSaveMuezzinSettings()}
               className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-600 to-[#1FA47A] text-lg font-black text-white shadow-lg shadow-emerald-600/30 active:scale-95 transition-all"
             >
               <Save className="h-6 w-6" />
-              <span>حفظ الاعدادات</span>
+              <span>حفظ الإعدادات</span>
             </button>
             {savedMsg && (
-              <p className="mt-2 text-center text-sm font-black text-emerald-700 animate-fade-in">
+              <p className="text-center text-sm font-black text-emerald-700">
                 {savedMsg}
               </p>
             )}
@@ -559,253 +570,136 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   }
 
   // ========================================================
-  // الواجهة (ب): شاشة قفل الأذونات الـ 5 حتى يتم تفعيلها
+  // الخطوة الأولى: شاشة الأذونات الـ 6 (مع إتاحة الانتقال دائماً بدون إجبار)
   // ========================================================
   return (
     <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
-      {/* عنوان رئيسي */}
       <div className="text-center pt-1 pb-1">
-        <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن والأذونات</h2>
-        <p className="mt-1 text-sm font-bold text-slate-600">
-          ظبط الاذان عشان يوصلك في وقته
+        <h2 className="text-2xl font-black text-[#9A7415]">أذونات المؤذن والجهاز</h2>
+        <p className="mt-1 text-xs font-bold text-slate-600">
+          فعّل الأذونات المطلوبة لجهازك — ويمكنك الانتقال للخطوة التالية في أي وقت
         </p>
       </div>
 
-      {/* زرار: افتح كل الاذونات مرة واحدة */}
-      <div>
+      {/* زر: اطلب كل الأذونات المتاحة + إعدادات الجهاز */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <button
           type="button"
-          onClick={handleOpenAllPermissionsAtOnce}
-          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 via-[#C9A227] to-amber-500 text-black font-black text-sm shadow-md hover:brightness-105 active:scale-95 transition-all"
+          onClick={() => void handleOpenAllPermissionsAtOnce()}
+          className="sm:col-span-2 flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 via-[#C9A227] to-amber-500 px-3 text-black font-black text-sm shadow-md hover:brightness-105 active:scale-95 transition-all"
         >
           <Zap className="h-5 w-5 fill-current" />
-          <span>افتح كل الاذونات مرة واحدة</span>
+          <span>طلب كل الأذونات مرة واحدة</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => void openNativeOrBrowserSettings()}
+          className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] px-3 text-xs font-black text-[#8A6710] active:scale-95"
+        >
+          <Settings className="h-4 w-4" />
+          <span>إعدادات النظام</span>
         </button>
       </div>
 
-      {/* تنبيه تحذيري إذا حاول المستخدم التخطي */}
       {noticeMessage && (
-        <div className="flex items-center gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-amber-900 text-xs font-black shadow-sm animate-pulse">
+        <div className="flex items-center gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-amber-900 text-xs font-black shadow-sm">
           <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
           <span>{noticeMessage}</span>
         </div>
       )}
 
-      {/* قائمة الأذونات الخمسة */}
+      {hintToast && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs font-bold text-amber-900">
+          {hintToast}
+        </div>
+      )}
+
+      {/* قائمة الأذونات الستة */}
       <div className="space-y-3">
-        {/* 1. الموقع */}
-        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-              <MapPin className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-900">الموقع</p>
-                <p
-                  className={`text-xs font-black ${
-                    locationGranted ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  [{locationGranted ? 'مفعل' : 'غير مفعل'}]
-                </p>
-              </div>
-              <p className="text-[11px] font-bold text-slate-500 truncate">
-                بني سويف - مصر · حساب مواقيت الصلاة بدقة
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleActivatePermission('location')}
-            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-              locationGranted
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
-            }`}
-          >
-            {locationGranted ? 'مفعل ✓' : 'فعّل'}
-          </button>
-        </div>
-
-        {/* 2. الاشعارات */}
-        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-              <BellRing className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-900">الاشعارات</p>
-                <p
-                  className={`text-xs font-black ${
-                    notifGranted ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  [{notifGranted ? 'مفعل' : 'غير مفعل'}]
-                </p>
-              </div>
-              <p className="text-[11px] font-bold text-slate-500 truncate">
-                لتنبيهك بموعد الأذان والأذكار
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleActivatePermission('notif')}
-            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-              notifGranted
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
-            }`}
-          >
-            {notifGranted ? 'مفعل ✓' : 'فعّل'}
-          </button>
-        </div>
-
-        {/* 3. التشغيل في الخلفية */}
-        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-              <BatteryCharging className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-900">تشغيل في الخلفية</p>
-                <p
-                  className={`text-xs font-black ${
-                    bgGranted ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  [{bgGranted ? 'مفعل' : 'غير مفعل'}]
-                </p>
-              </div>
-              <p className="text-[11px] font-bold text-slate-500 truncate">
-                عشان الاذان يشتغل وانت قافل التطبيق
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleActivatePermission('bg')}
-            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-              bgGranted
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
-            }`}
-          >
-            {bgGranted ? 'مفعل ✓' : 'فعّل'}
-          </button>
-        </div>
-
-        {/* 4. المنبه الدقيق */}
-        <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-                <AlarmClock className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-sm font-black text-slate-900">المنبه الدقيق</p>
-                  <p
-                    className={`text-xs font-black ${
-                      exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
-                  </p>
-                </div>
-                <p className="text-[11px] font-bold text-slate-500 truncate">
-                  عشان الاذان يرن في وقته بالظبط
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleActivatePermission('exactAlarm')}
-              className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-                exactAlarmGranted
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
-              }`}
+        {permissionItems.map((item) => {
+          const badge = getStatusBadgeInfo(item.status, item.isAndroidOnly);
+          return (
+            <div
+              key={item.key}
+              className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm space-y-2"
             >
-              {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
-            </button>
-          </div>
-
-          {/* تنبيه تحذيري أحمر عند عدم تفعيل المنبه الدقيق */}
-          {!exactAlarmGranted && (
-            <div className="flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 animate-pulse">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
-              <span>الاذان ممكن يتأخر 5 دقايق - لازم تفعله</span>
-            </div>
-          )}
-        </div>
-
-        {/* 5. الظهور فوق التطبيقات الاخرى */}
-        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-900">الظهور فوق التطبيقات الاخرى</p>
-                <p
-                  className={`text-xs font-black ${
-                    overlayGranted ? 'text-emerald-600' : 'text-rose-600'
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+                    {item.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-black text-slate-900">
+                        {item.title}
+                      </p>
+                      <span className={`text-[11px] font-black ${badge.cls}`}>
+                        [{badge.text}]
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleActivatePermission(item.key)}
+                  className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
+                    item.granted
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
                   }`}
                 >
-                  [{overlayGranted ? 'مفعل' : 'غير مفعل'}]
-                </p>
+                  {badge.btnLabel}
+                </button>
               </div>
-              <p className="text-[11px] font-bold text-slate-500 truncate">
-                عشان الاذان يظهر حتى لو فاتح فيس او واتس
-              </p>
+
+              {item.warning && (
+                <div className="flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-bold text-amber-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{item.warning}</span>
+                </div>
+              )}
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleActivatePermission('overlay')}
-            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
-              overlayGranted
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
-            }`}
-          >
-            {overlayGranted ? 'مفعل ✓' : 'فعّل'}
-          </button>
-        </div>
+          );
+        })}
       </div>
 
-      {/* زرار: دخول اعداد المؤذن */}
-      <div className="pt-3">
-        {allReady ? (
+      {/* زر الانتقال للخطوة التالية: مفتوح دائماً ولا يتطلب فتح أي إذن */}
+      <div className="space-y-2 pt-2">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic();
+            setUnlockedMuezzin(true);
+          }}
+          className={`flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl font-black text-base shadow-lg active:scale-95 transition-all ${
+            allReady
+              ? 'bg-gradient-to-l from-emerald-600 to-[#1FA47A] text-white shadow-emerald-600/30'
+              : 'bg-gradient-to-l from-[#C9A227] via-[#DFB837] to-[#C9A227] text-black shadow-[#C9A227]/35'
+          }`}
+        >
+          <Sparkles className="h-5 w-5" />
+          <span>
+            {allReady
+              ? 'كله جاهز — دخول إعداد المؤذن'
+              : 'الانتقال لإعداد المؤذن الآن (بدون انتظار)'}
+          </span>
+        </button>
+
+        {onBack && (
           <button
             type="button"
-            onClick={() => {
-              triggerHaptic();
-              setUnlockedMuezzin(true);
-            }}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#C9A227] via-[#DFB837] to-[#C9A227] text-black font-black text-base shadow-lg shadow-[#C9A227]/40 ring-4 ring-[#C9A227]/30 animate-pulse active:scale-95 transition-all"
+            onClick={onBack}
+            className="flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 active:scale-95"
           >
-            <Sparkles className="h-5 w-5 text-black" />
-            <span>كله تمام - الاذان هيشتغل في وقته</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-sm cursor-not-allowed opacity-80 shadow-inner"
-          >
-            <Lock className="h-5 w-5 text-slate-400" />
-            <span>دخول اعداد المؤذن</span>
+            العودة
           </button>
         )}
       </div>
 
-      {/* نافذة تأكيد إذن البطارية والتشغيل في الخلفية */}
+      {/* نافذة تأكيد إذن البطارية */}
       {showBatteryDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-5 shadow-2xl border-2 border-[#C9A227] text-center">
@@ -818,25 +712,25 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
                 إذن التشغيل في الخلفية
               </h3>
               <p className="text-sm font-extrabold text-amber-950 bg-amber-50 p-3 rounded-2xl border border-amber-200 leading-relaxed">
-                عشان الاذان يشتغل وانت قافل التطبيق - دوس سماح - وبعدين ارجع
+                عشان الأذان يشتغل وأنت قافل التطبيق — اضغط سماح أو اختر غير مقيد، وبعدها ارجع للتطبيق
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
-                onClick={handleConfirmBatteryPermission}
+                onClick={() => void handleConfirmBatteryPermission()}
                 className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-emerald-600 to-[#1FA47A] px-3 text-xs font-black text-white shadow-md active:scale-95"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>دوس سماح</span>
+                <span>فتح الإعداد</span>
               </button>
               <button
                 type="button"
-                onClick={handleCancelBatteryPermission}
+                onClick={() => setShowBatteryDialog(false)}
                 className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border-2 border-stone-300 bg-white px-3 text-xs font-bold text-stone-700 hover:bg-stone-50 active:scale-95"
               >
-                <span>إلغاء</span>
+                <span>تخطي الآن</span>
               </button>
             </div>
           </div>

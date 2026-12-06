@@ -55,18 +55,14 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         markPrayerDismissed(ctx, dateKey, prayerKey);
         scheduleAlertsFromStorage(ctx);
 
-        Intent stopIntent = new Intent(ctx, AdhanForegroundService.class);
-        stopIntent.setAction(AdhanForegroundService.ACTION_STOP);
-        ctx.startService(stopIntent);
+        ctx.stopService(new Intent(ctx, AdhanForegroundService.class));
         call.resolve();
     }
 
     @PluginMethod
     public void stopActiveAdhan(PluginCall call) {
         Context ctx = getContext();
-        Intent stopIntent = new Intent(ctx, AdhanForegroundService.class);
-        stopIntent.setAction(AdhanForegroundService.ACTION_STOP);
-        ctx.startService(stopIntent);
+        ctx.stopService(new Intent(ctx, AdhanForegroundService.class));
         call.resolve();
     }
 

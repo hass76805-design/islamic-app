@@ -97,7 +97,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "e29331195c6d45afd4e058387bd2b253"
   }, {
     "url": "index.html",
-    "revision": "4810a8e87a9b22cd7832fb9e4178e6e7"
+    "revision": "37090b58ce79dce7425d5820826600de"
   }, {
     "url": "icon.svg",
     "revision": "2d30a0f66eead5f6b4d579d97f73b596"
@@ -264,64 +264,10 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "fonts/amiri-400-arabic-0.woff2",
     "revision": "b640f7cc591829e5c15f75cbce147288"
   }, {
-    "url": "assets/wudu_hands_ablution_1795292480717-LlRSgiLq.jpg",
+    "url": "assets/style-CG4OyoFb.css",
     "revision": null
   }, {
-    "url": "assets/wudu_feet_ablution_1795292481051-pJqAwQL6.jpg",
-    "revision": null
-  }, {
-    "url": "assets/web-DY3NG5oS.js",
-    "revision": null
-  }, {
-    "url": "assets/web-CfSh7T2i.js",
-    "revision": null
-  }, {
-    "url": "assets/web-CLkmALb2.js",
-    "revision": null
-  }, {
-    "url": "assets/prayer_sujood_prostration_1795292481771-CATlmHpK.jpg",
-    "revision": null
-  }, {
-    "url": "assets/prayer_ruku_bowing_1795292480196-BNYEfsdO.jpg",
-    "revision": null
-  }, {
-    "url": "assets/prayer_qiyam_takbir_1795292481704-Ba2qCpgO.jpg",
-    "revision": null
-  }, {
-    "url": "assets/nabawi_green_dome_1795340358652-DgBB-KCS.jpg",
-    "revision": null
-  }, {
-    "url": "assets/mosque_gold_mihrab_1795340358298-CXGtuBLd.jpg",
-    "revision": null
-  }, {
-    "url": "assets/mosque_courtyard_arch_1795340357980-5QCRN6ff.jpg",
-    "revision": null
-  }, {
-    "url": "assets/makkah_kaaba_night_1795340358494-DmgbYXFG.jpg",
-    "revision": null
-  }, {
-    "url": "assets/islamic_lectures_stage_1795364723996-B9_tTei4.jpg",
-    "revision": null
-  }, {
-    "url": "assets/index-DgTlqo_3.js",
-    "revision": null
-  }, {
-    "url": "assets/index-B9zguOc2.css",
-    "revision": null
-  }, {
-    "url": "assets/imam_tashahhud_sit_1795907620279-BcoEe36l.jpg",
-    "revision": null
-  }, {
-    "url": "assets/imam_sujood_rug_1795907620123-DrGytz0N.jpg",
-    "revision": null
-  }, {
-    "url": "assets/imam_ruku_bow_1795907618531-CZfckf2u.jpg",
-    "revision": null
-  }, {
-    "url": "assets/imam_qiyam_standing_1795907618903-BHVT8cLt.jpg",
-    "revision": null
-  }, {
-    "url": "assets/imam_minbar_khutbah_1795907621205-BM_Zmhlt.jpg",
+    "url": "assets/index.vite-DAwc1YN4.js",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG-20261206-WA5347_7ad88323.jpg",

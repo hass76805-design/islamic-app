@@ -1,17 +1,24 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlarmClock,
   ArrowLeft,
+  BatteryCharging,
+  BellOff,
+  BellRing,
   Check,
   ChevronDown,
   Clock,
+  Layers,
   MapPin,
   Navigation,
   Pause,
   Play,
   Search,
   Settings,
+  ShieldCheck,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import {PRESET_CITIES} from '../data/cities';
 import {
@@ -25,6 +32,7 @@ import {
 import {
   AdhanVoice,
   AppSettings,
+  CalculationMethodId,
   PrayerKey,
   PrayerOffsets,
   TrackablePrayer,
@@ -32,16 +40,21 @@ import {
 } from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
+import {triggerBrandedNativeNotification} from '../utils/nativeBridge';
 import {
   cacheAudioUrl,
   resolveOfflinePlayableUrl,
 } from '../utils/offlineAudioCache';
 import {
+  AppPermissionKey,
+  isNativeCapacitorAndroid,
   OPEN_SETTINGS_STEPS_AR,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
+  RealPermissionStatus,
   requestAllRealPermissions,
+  requestPermissionByKey,
   requestRealLocationPermission,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
@@ -567,19 +580,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     });
   };
 
-  // Real Activation Button: unlocks audio, triggers OS permission prompts (Notifications, Location, Exact Alarm, Battery/Background, Silent DND bypass)
+  // Real Activation Button: arms Adhan & triggers non-blocking OS permission prompts without forcing settings modal
   const handleActivateAdhanButton = async () => {
     setSessionAudioUnlocked(true);
     setActivating(true);
     try {
-      if (onActivateAdhanEngine) {
-        await onActivateAdhanEngine();
-      } else {
-        await requestAllRealPermissions();
-      }
-      const snap = await readRealPermissionsSnapshot();
-      setPermSnapshot(snap);
-
       onUpdateSettings((prev) => ({
         ...prev,
         adhanEnabled: true,
@@ -598,17 +603,101 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       if (selectedAdhanVoice.fallbackUrl) {
         void cacheAudioUrl(selectedAdhanVoice.fallbackUrl);
       }
+      void cacheAudioUrl(selectedIqamahVoice.url);
 
-      const anyDenied = Object.values(snap).some((p) => p.status === 'denied');
-      if (anyDenied) {
-        setShowSettingsGuide(true);
-        setStatusToast('بعض الأذونات مرفوضة — افتح الإعدادات للسماح بالرنين');
+      let snap: RealPermissionSnapshot;
+      if (onActivateAdhanEngine) {
+        await onActivateAdhanEngine();
+        snap = await readRealPermissionsSnapshot();
       } else {
-        setStatusToast('تم تشغيل المؤذن الإلكتروني وتفعيل الأذونات الحقيقية ✓');
+        snap = await requestAllRealPermissions();
+      }
+      setPermSnapshot(snap);
+
+      if (snap.notifications.status === 'denied') {
+        setStatusToast(
+          'تم تشغيل المؤذن — لتفعيل إشعارات النظام افتح الإعدادات لاحقاً',
+        );
+      } else {
+        setStatusToast('تم تشغيل المؤذن الإلكتروني وجدولة الأذان تلقائياً ✓');
       }
     } finally {
       setActivating(false);
     }
+  };
+
+  const handleRequestSinglePermission = async (key: AppPermissionKey) => {
+    setSessionAudioUnlocked(true);
+    if (key === 'location') {
+      onRequestGps();
+    }
+    const status = await requestPermissionByKey(key, (coords) => {
+      onSelectLocation({
+        ...location,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        isGps: true,
+      });
+    });
+    const snap = await readRealPermissionsSnapshot();
+    setPermSnapshot(snap);
+    if (status === 'granted') {
+      setStatusToast('تم تفعيل الإذن بنجاح ✓');
+    } else if (status === 'unsupported') {
+      setStatusToast('هذا الإذن تلقائي على نظامك ومفعّل داخل تطبيق APK لأندرويد');
+    }
+  };
+
+  const handleRequestAllPermissionsFromSettings = async () => {
+    setSessionAudioUnlocked(true);
+    setActivating(true);
+    try {
+      const snap = await requestAllRealPermissions((coords) => {
+        onSelectLocation({
+          ...location,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          isGps: true,
+        });
+      });
+      setPermSnapshot(snap);
+      setStatusToast('تم تحديث حالة جميع الأذونات ✓');
+    } finally {
+      setActivating(false);
+    }
+  };
+
+  const handleTestLiveAdhanAndNotification = async () => {
+    setSessionAudioUnlocked(true);
+    const title = `🕌 حان الآن وقت ${nextPrayerInfo.nameAr}`;
+    const body = `المؤذن: ${selectedAdhanVoice.muezzinAr} • ${location.city}`;
+    const sentNative = await triggerBrandedNativeNotification(
+      title,
+      body,
+      `test-adhan-${Date.now()}`,
+      selectedAdhanVoice.url,
+    );
+    if (
+      !sentNative &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+        });
+      } catch {
+        // ignore
+      }
+    }
+    setVideoPreview({
+      prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
+      voice: selectedAdhanVoice,
+      mode: 'adhan',
+    });
+    setStatusToast('تم إرسال إشعار تجريبي وتشغيل صوت الأذان ✓');
   };
 
   const handleToggleIqamah20 = () => {
@@ -657,7 +746,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       const snap = await readRealPermissionsSnapshot();
       setPermSnapshot(snap);
       if (res === 'denied') {
-        setShowSettingsGuide(true);
+        setStatusToast('يمكنك اختيار مدينتك يدوياً أو السماح بالموقع من إعدادات الجهاز');
       }
     }
   };
@@ -679,6 +768,66 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     setStatusToast('تم حفظ إعدادات الأذان وتحديث المواعيد ✓');
     stopPreviewAudio();
     setSubScreen('main');
+  };
+
+  const sixPermissionsList: Array<{
+    key: AppPermissionKey;
+    title: string;
+    subtitle: string;
+    androidOnly: boolean;
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'notifications',
+      title: 'الإشعارات والتنبيهات',
+      subtitle: 'تنبيه الأذان والإقامة على أندرويد وآيفون',
+      androidOnly: false,
+      icon: <BellRing className="h-4 w-4 text-[#F6D365]" />,
+    },
+    {
+      key: 'location',
+      title: 'الموقع الجغرافي (GPS)',
+      subtitle: 'تحديث مواقيت الصلاة بدقة حسب مدينتك',
+      androidOnly: false,
+      icon: <MapPin className="h-4 w-4 text-[#F6D365]" />,
+    },
+    {
+      key: 'exactAlarm',
+      title: 'المنبه الدقيق',
+      subtitle: 'الرنين في الثانية المحددة بدون تأخير',
+      androidOnly: true,
+      icon: <AlarmClock className="h-4 w-4 text-[#F6D365]" />,
+    },
+    {
+      key: 'battery',
+      title: 'التشغيل في الخلفية والبطارية',
+      subtitle: 'استمرار الأذان عند قفل التطبيق والشاشة',
+      androidOnly: true,
+      icon: <BatteryCharging className="h-4 w-4 text-[#F6D365]" />,
+    },
+    {
+      key: 'overlay',
+      title: 'الظهور فوق التطبيقات وقفل الشاشة',
+      subtitle: 'عرض شاشة الأذان فوق التطبيقات وقفل الشاشة',
+      androidOnly: true,
+      icon: <Layers className="h-4 w-4 text-[#F6D365]" />,
+    },
+    {
+      key: 'doNotDisturb',
+      title: 'تجاوز عدم الإزعاج والصامت',
+      subtitle: 'إسماع الأذان وقت الصلاة حتى في وضع الصامت',
+      androidOnly: true,
+      icon: <BellOff className="h-4 w-4 text-[#F6D365]" />,
+    },
+  ];
+
+  const getPermBadgeText = (status: RealPermissionStatus | undefined, androidOnly: boolean) => {
+    if (status === 'granted') return 'مفعل ✓';
+    if (status === 'denied') return 'الإعدادات';
+    if (status === 'unsupported' && androidOnly && !isNativeCapacitorAndroid()) {
+      return 'تلقائي هنا';
+    }
+    return 'فعّل';
   };
 
   return (
@@ -1234,6 +1383,143 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 </div>
               </div>
             </div>
+          </section>
+
+          {/* Card 6: All 6 Real Permissions (Optional & Non-blocking for APK & iPhone) */}
+          <section className="rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
+            <div className="flex items-center justify-center gap-2 text-center">
+              <h2 className="text-lg font-extrabold text-[#F6D365]">
+                الأذونات والتشغيل في الخلفية
+              </h2>
+              <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
+            </div>
+            <p className="mt-1 text-center text-[11px] font-medium text-[#D6CEB8]/90">
+              يمكنك تفعيل الأذونات أو الحفظ والمتابعة في أي وقت — جاهز لـ Android APK و iPhone
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={activating}
+                onClick={() => void handleRequestAllPermissionsFromSettings()}
+                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#F6D365] to-[#D4A738] px-2.5 text-xs font-extrabold text-[#0B231A] active:scale-95 disabled:opacity-70"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>طلب كل الأذونات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettingsGuide(true)}
+                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/55 bg-[#0C241B] px-2.5 text-xs font-extrabold text-[#F6D365] active:scale-95"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>إعدادات الجهاز</span>
+              </button>
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {sixPermissionsList.map((perm) => {
+                const entry = permSnapshot?.[perm.key];
+                const isGranted = Boolean(entry?.granted);
+                const badgeText = getPermBadgeText(entry?.status, perm.androidOnly);
+                return (
+                  <div
+                    key={perm.key}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="shrink-0">{perm.icon}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-extrabold text-white">
+                          {perm.title}
+                        </p>
+                        <p className="truncate text-[10px] text-[#D6CEB8]/80">
+                          {perm.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestSinglePermission(perm.key)}
+                      className={`min-h-[32px] shrink-0 rounded-lg px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
+                        isGranted
+                          ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
+                          : 'bg-[#F6D365] text-[#0B231A]'
+                      }`}
+                    >
+                      {badgeText}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Card 7: Muezzin Master Controls, Calculation Method & Live Test */}
+          <section className="rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-white">
+                  تفعيل المؤذن التلقائي
+                </p>
+                <p className="text-[11px] text-[#D6CEB8]/85">
+                  تشغيل صوت الأذان والإشعارات لجميع الصلوات المفعّلة
+                </p>
+              </div>
+              <GoldSwitch
+                checked={settings.adhanEnabled}
+                onChange={() =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    adhanEnabled: !prev.adhanEnabled,
+                  }))
+                }
+                ariaLabel="تفعيل أو إيقاف المؤذن التلقائي"
+              />
+            </div>
+
+            <div className="border-t border-[#C9A227]/25 pt-2.5">
+              <p className="mb-2 text-xs font-extrabold text-[#F6D365]">
+                طريقة حساب المواقيت
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {id: 'Egyptian', label: 'الهيئة المصرية'},
+                    {id: 'UmmAlQura', label: 'أم القرى (مكة)'},
+                    {id: 'MuslimWorldLeague', label: 'رابطة العالم الإسلامي'},
+                    {id: 'NorthAmerica', label: 'أمريكا الشمالية (ISNA)'},
+                  ] as Array<{id: CalculationMethodId; label: string}>
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        calculationMethod: m.id,
+                      }))
+                    }
+                    className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+                      settings.calculationMethod === m.id
+                        ? 'border-[#F6D365] bg-[#F6D365] text-[#0B231A]'
+                        : 'border-[#C9A227]/35 bg-[#0C241B] text-[#E6DFC8]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleTestLiveAdhanAndNotification()}
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95"
+            >
+              <Play className="h-4 w-4" />
+              <span>تجربة الأذان وإشعار النظام الآن</span>
+            </button>
           </section>
 
           {/* Save Button */}

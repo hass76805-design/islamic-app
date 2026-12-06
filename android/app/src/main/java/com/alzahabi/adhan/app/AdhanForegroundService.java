@@ -87,6 +87,10 @@ public class AdhanForegroundService extends Service {
             .setContentIntent(contentPi)
             .addAction(0, "إيقاف الصوت", stopPi);
 
+        if (isPrayerCritical) {
+            builder.setFullScreenIntent(contentPi, true);
+        }
+
         if (largeIcon != null) {
             builder.setLargeIcon(largeIcon);
         }
@@ -149,6 +153,17 @@ public class AdhanForegroundService extends Service {
         adhanCh.setLightColor(Color.parseColor("#C9A227"));
         adhanCh.enableVibration(true);
         adhanCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        adhanCh.setBypassDnd(true);
+        Uri alarmSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        if (alarmSoundUri != null) {
+            adhanCh.setSound(
+                alarmSoundUri,
+                new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            );
+        }
         nm.createNotificationChannel(adhanCh);
 
         NotificationChannel remCh = new NotificationChannel(
@@ -211,12 +226,12 @@ public class AdhanForegroundService extends Service {
             });
             mediaPlayer.setOnCompletionListener(mp -> {
                 stopAudio();
-                stopForeground(STOP_FOREGROUND_DETACH);
+                stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
             });
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
                 stopAudio();
-                stopForeground(STOP_FOREGROUND_DETACH);
+                stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 return true;
             });
