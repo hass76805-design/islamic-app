@@ -19,6 +19,8 @@ import {
   openNativeExactAlarmSettings,
   openNativeOverlaySettings,
   readRealPermissionsSnapshot,
+  requestRealLocationPermission,
+  requestRealNotificationPermission,
 } from '../utils/permissions';
 
 export interface PermissionsViewProps {
@@ -156,32 +158,25 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
 
     if (type === 'location') {
       onRequestGps?.();
-      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-        navigator.geolocation.getCurrentPosition(
-          () => {
-            void checkPerms();
-          },
-          () => {
-            void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
-          },
-          {timeout: 6000, enableHighAccuracy: true},
-        );
-      } else {
+      const locRes = await requestRealLocationPermission();
+      if (locRes === 'granted') {
+        void checkPerms();
+      } else if (locRes === 'denied') {
         void launchAndroidSettingIntent('android.settings.LOCATION_SOURCE_SETTINGS');
       }
     } else if (type === 'notif') {
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        const res = await Notification.requestPermission();
-        if (res === 'granted') {
-          if (onActivateAdhanEngine) await onActivateAdhanEngine();
-          void checkPerms();
-          return;
-        }
+      const notifRes = await requestRealNotificationPermission();
+      if (notifRes === 'granted') {
+        if (onActivateAdhanEngine) await onActivateAdhanEngine();
+        void checkPerms();
+        return;
       }
-      void launchAndroidSettingIntent(
-        'android.settings.APP_NOTIFICATION_SETTINGS',
-        'package:com.islami',
-      );
+      if (notifRes === 'denied') {
+        void launchAndroidSettingIntent(
+          'android.settings.APP_NOTIFICATION_SETTINGS',
+          'package:com.alzahabi.adhan.app',
+        );
+      }
     } else if (type === 'bg') {
       // إظهار الرسالة المطلوبة قبل فتح إعدادات البطارية
       setShowBatteryDialog(true);
@@ -220,25 +215,17 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     triggerHaptic();
     const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // 1. الموقع
+    // 1. الموقع (Capacitor Geolocation / المتصفح)
     try {
-      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-        navigator.geolocation.getCurrentPosition(
-          () => {},
-          () => {},
-          {timeout: 3000},
-        );
-      }
+      await requestRealLocationPermission();
     } catch {
       // ignore
     }
     await delay(800);
 
-    // 2. الإشعارات
+    // 2. الإشعارات (Capacitor LocalNotifications / المتصفح)
     try {
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        await Notification.requestPermission().catch(() => {});
-      }
+      await requestRealNotificationPermission();
       if (onActivateAdhanEngine) {
         await onActivateAdhanEngine();
       }

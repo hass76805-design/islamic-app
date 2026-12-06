@@ -44,6 +44,8 @@ interface AdhanLiveModalProps {
   postAdhanDuaEnabled?: boolean;
   iqamahVoice?: AdhanVoice;
   iqamahMinutes?: number;
+  adhanVolume?: number;
+  iqamahVolume?: number;
   postAdhanDuaVoice?: AdhanVoice;
   postAdhanDuaDelaySeconds?: number;
   onConfirmPrayed?: () => void;
@@ -125,7 +127,9 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   isPreview = false,
   postAdhanDuaEnabled = true,
   iqamahVoice,
-  iqamahMinutes = 15,
+  iqamahMinutes = 20,
+  adhanVolume = 100,
+  iqamahVolume = 100,
   postAdhanDuaVoice,
   postAdhanDuaDelaySeconds = 135,
   onConfirmPrayed,
@@ -148,7 +152,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   const [isPlayingDua, setIsPlayingDua] = useState(mode === 'dua');
   const [hudHidden, setHudHidden] = useState(false);
 
-  const effectiveIqamahMinutes = Math.min(30, Math.max(5, iqamahMinutes || 15));
+  const effectiveIqamahMinutes = Math.min(30, Math.max(5, iqamahMinutes || 20));
   const activeIqamahVoice = iqamahVoice || IQAMAH_VOICES_3[0];
   const activeDuaUrl = postAdhanDuaVoice?.url || POST_ADHAN_DUA.audioUrl;
   const activeDuaFallbackUrl =
@@ -358,7 +362,8 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
     setProgress(0);
     setCurrentSec(0);
     setDurationSec(0);
-    audio.volume = 1;
+    const rawPercent = activeMode === 'iqamah' ? iqamahVolume : adhanVolume;
+    audio.volume = Math.max(0, Math.min(1, rawPercent / 100));
 
     let cancelled = false;
 
@@ -465,8 +470,10 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
     setActiveMode(targetMode);
     if (!audio) return;
     const targetUrl = isTargetingDua ? activeDuaUrl : activeIqamahVoice.url;
+    const rawPercent = isTargetingDua ? adhanVolume : iqamahVolume;
     audio.pause();
     audio.currentTime = 0;
+    audio.volume = Math.max(0, Math.min(1, rawPercent / 100));
     void resolveOfflinePlayableUrl(targetUrl).then((playableUrl) => {
       audio.src = playableUrl;
       audio.load();

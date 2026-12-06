@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
-import {PermissionsView} from './components/PermissionsView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
@@ -111,12 +110,14 @@ import {
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   requestAllRealPermissions,
+  requestRealLocationPermission,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
 } from './utils/permissions';
 import {
   dismissNativePrayerReminder,
   getDesktopBridge,
+  subscribeNativeLocalNotificationEvents,
   syncAlertsToNativePlatform,
   triggerBrandedNativeNotification,
 } from './utils/nativeBridge';
@@ -253,11 +254,15 @@ const DEFAULT_SETTINGS: AppSettings = {
     isha: 'iqamah-alafasy',
   },
   iqamahEnabled: true,
-  iqamahMinutes: 15,
+  iqamahMinutes: 20,
   postAdhanDuaEnabled: true,
   preferredPostAdhanDua: 'dua-makkah',
   postAdhanDuaDelaySeconds: 135,
   qiyamEnabled: true,
+  qiyamTimeMode: '2am',
+  adhanVolume: 100,
+  iqamahVolume: 100,
+  autoLocationEnabled: true,
   preferredPreAdhanSound: 'pre-sheikh-alafasy',
   preferredTawasih: 'tawasih-naqshabandi-1',
   preferredEidTakbeer: 'eid-makkah-1',
@@ -327,7 +332,6 @@ function AppContent({
   }, []);
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [moreSubPage, setMoreSubPage] = useState<MoreSubPageId>('menu');
-  const [adhanPermNotice, setAdhanPermNotice] = useState<string | null>(null);
   const [storyCategory, setStoryCategory] =
     useState<StoryCategoryId>('prophets');
   const [quranDirective, setQuranDirective] =
@@ -644,38 +648,28 @@ function AppContent({
     }
   }, [location.isGps, location.city, setLocation, setSettings]);
 
-  // Immediately request GPS permission on launch so times & Qibla calibrate automatically
+  // Immediately request GPS permission on launch via Capacitor Geolocation (native) or browser geolocation
   const gpsAutoRequestedRef = useRef(false);
   useEffect(() => {
     if (gpsAutoRequestedRef.current) return;
     gpsAutoRequestedRef.current = true;
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const {latitude, longitude} = pos.coords;
-        const nearest = findNearestCity(latitude, longitude);
-        setLocation({
-          latitude,
-          longitude,
-          city: nearest.city,
-          country: nearest.country,
-          isGps: true,
-        });
-        if (nearest.country === 'مصر') {
-          setSettings((s) =>
-            s.calculationMethod === 'Egyptian'
-              ? s
-              : {...s, calculationMethod: 'Egyptian'},
-          );
-        }
-      },
-      () => {
-        // Fall back seamlessly to saved location / Cairo default
-      },
-      {enableHighAccuracy: true, timeout: 8000, maximumAge: 180000},
-    );
+    void requestRealLocationPermission(({latitude, longitude}) => {
+      const nearest = findNearestCity(latitude, longitude);
+      setLocation({
+        latitude,
+        longitude,
+        city: nearest.city,
+        country: nearest.country,
+        isGps: true,
+      });
+      if (nearest.country === 'مصر') {
+        setSettings((s) =>
+          s.calculationMethod === 'Egyptian'
+            ? s
+            : {...s, calculationMethod: 'Egyptian'},
+        );
+      }
+    });
   }, [setLocation, setSettings]);
 
   // Unlock background Web Audio + keep-alive loop cleanly on first user interaction
@@ -924,14 +918,14 @@ function AppContent({
     [],
   );
 
-  const playManagedAudio = useCallback((url: string) => {
+  const playManagedAudio = useCallback((url: string, volumePercent = 100) => {
     if (!adhanAudioRef.current) {
       adhanAudioRef.current = new Audio();
       adhanAudioRef.current.preload = 'auto';
     }
     const el = adhanAudioRef.current;
     el.pause();
-    el.volume = 1;
+    el.volume = Math.max(0, Math.min(1, volumePercent / 100));
     el.muted = false;
     el.onended = null;
     void resolveOfflinePlayableUrl(url).then((playableUrl) => {
@@ -1166,6 +1160,43 @@ function AppContent({
         })
       : undefined;
 
+    const unsubNativeNotif = subscribeNativeLocalNotificationEvents(
+      (payload) => {
+        if (showSplashRef.current) return;
+        const matchedVoice =
+          MUEZZIN_POPUP_VOICES_5.find((v) => v.id === payload.voiceId) ||
+          ADHAN_VOICES_30.find((v) => v.id === payload.voiceId) ||
+          IQAMAH_VOICES_10.find((v) => v.id === payload.voiceId) ||
+          POST_ADHAN_DUA_VOICES_10.find((v) => v.id === payload.voiceId) ||
+          PRE_ADHAN_VOICES_10.find((v) => v.id === payload.voiceId) ||
+          MUEZZIN_POPUP_VOICES_5.find((v) => v.url === payload.audioUrl) ||
+          ADHAN_VOICES_30.find((v) => v.url === payload.audioUrl);
+        if (matchedVoice) {
+          const isIqamahMode =
+            payload.type === 'iqamah' ||
+            IQAMAH_VOICES_10.some((i) => i.id === matchedVoice.id);
+          const isDuaMode =
+            payload.type === 'post-adhan-dua' ||
+            POST_ADHAN_DUA_VOICES_10.some((d) => d.id === matchedVoice.id);
+          setLiveAdhanModal({
+            prayerNameAr: payload.prayerNameAr || 'الصلاة',
+            prayerKey: (payload.prayerKey || undefined) as
+              | TrackablePrayer
+              | undefined,
+            voice: matchedVoice,
+            mode: isDuaMode ? 'dua' : isIqamahMode ? 'iqamah' : 'adhan',
+          });
+        } else {
+          setAdhanBanner({
+            text: payload.title || 'الإسلامي الذهبي — تنبيه',
+          });
+          if (payload.audioUrl) {
+            playManagedAudio(payload.audioUrl, settings.adhanVolume ?? 100);
+          }
+        }
+      },
+    );
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         setNow(new Date());
@@ -1183,6 +1214,7 @@ function AppContent({
     window.addEventListener('pageshow', onFocusOrPageShow);
     return () => {
       unsubDesktopAudio?.();
+      unsubNativeNotif();
       if (hasSw) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
@@ -1190,7 +1222,7 @@ function AppContent({
       window.removeEventListener('focus', onFocusOrPageShow);
       window.removeEventListener('pageshow', onFocusOrPageShow);
     };
-  }, [playManagedAudio, setPrayerLog]);
+  }, [playManagedAudio, setPrayerLog, settings.adhanVolume]);
 
   // Sync Today + Next 30 Days Prayer Times Cache (Cairo + Current Location) + Native / Service Worker Alerts
   const scheduleDateKey = getDateKey(now);
@@ -1231,10 +1263,18 @@ function AppContent({
     const activePostDuaVoice = resolvePostAdhanDuaVoiceById(
       settings.preferredPostAdhanDua,
     );
-    const iqamahDelayMin = Math.max(1, settings.iqamahMinutes || 15);
+    const iqamahDelayMin = Math.max(1, settings.iqamahMinutes || 20);
     const postDuaDelaySec = Math.max(
       5,
       settings.postAdhanDuaDelaySeconds ?? 135,
+    );
+    const adhanVolRatio = Math.max(
+      0,
+      Math.min(1, (settings.adhanVolume ?? 100) / 100),
+    );
+    const iqamahVolRatio = Math.max(
+      0,
+      Math.min(1, (settings.iqamahVolume ?? 100) / 100),
     );
     const activeKahfVoice =
       FRIDAY_KAHF_VOICES_3.find((k) => k.id === settings.preferredFridayKahf) ||
@@ -1251,6 +1291,7 @@ function AppContent({
       type: string;
       dateKey?: string;
       prayerKey?: string;
+      volume?: number;
     }> = [];
 
     const nowMs = Date.now();
@@ -1304,6 +1345,7 @@ function AppContent({
             type: 'adhan',
             dateKey: dayKey,
             prayerKey,
+            volume: adhanVolRatio,
           });
         }
 
@@ -1371,6 +1413,7 @@ function AppContent({
               type: 'iqamah',
               dateKey: dayKey,
               prayerKey,
+              volume: iqamahVolRatio,
             });
           }
         }
@@ -1450,27 +1493,41 @@ function AppContent({
         }
       }
 
-      // Qiyam al-Layl (Last Third of the Night)
+      // Qiyam al-Layl (2:00 AM or 30 min before Fajr)
       if (settings.qiyamEnabled ?? true) {
-        const qiyamData = computeQiyamAlLaylTime(
-          location.latitude,
-          location.longitude,
-          targetDate,
-          settings.calculationMethod,
-          settings.madhab,
-          settings.prayerOffsets,
-        );
-        const qiyamTs = qiyamData.lastThirdStart.getTime();
+        const qiyamMode = settings.qiyamTimeMode || '2am';
+        let qiyamTs: number;
+        let qiyamBody: string;
+        if (qiyamMode === 'before_fajr') {
+          const fajrItem = schedule.find((s) => s.key === 'fajr');
+          qiyamTs = fajrItem
+            ? fajrItem.time.getTime() - 30 * 60 * 1000
+            : computeQiyamAlLaylTime(
+                location.latitude,
+                location.longitude,
+                targetDate,
+                settings.calculationMethod,
+                settings.madhab,
+                settings.prayerOffsets,
+              ).lastThirdStart.getTime();
+          qiyamBody = 'تنبيه قيام الليل قبل أذان الفجر بـ 30 دقيقة — قم وصلِّ ركعتين';
+        } else {
+          const twoAmDate = new Date(targetDate);
+          twoAmDate.setHours(2, 0, 0, 0);
+          qiyamTs = twoAmDate.getTime();
+          qiyamBody = 'الساعة 2:00 ليلاً — وقت السحر وقيام الليل واستجابة الدعاء';
+        }
         if (qiyamTs > nowMs) {
           alerts.push({
             tag: `qiyam-${dayKey}`,
-            title: 'قيام الليل — الثلث الأخير من الليل',
-            body: 'وقت السحر واستجابة الدعاء — قم وصلِّ ركعتين في جوف الليل',
+            title: 'قيام الليل — وقت السحر المبارك',
+            body: qiyamBody,
             prayerName: 'قيام الليل',
             voiceId: 'pre-chime',
             timestamp: qiyamTs,
             audioUrl: '/audio/pre-chime.mp3',
             type: 'qiyam',
+            volume: adhanVolRatio,
           });
         }
       }
@@ -1615,6 +1672,9 @@ function AppContent({
     settings.calculationMethod,
     settings.madhab,
     settings.prayerOffsets,
+    settings.adhanVolume,
+    settings.iqamahVolume,
+    settings.qiyamTimeMode,
   ]);
 
   const dailyPrayerData = useMemo(
@@ -1661,7 +1721,7 @@ function AppContent({
     const activePostDuaVoice = resolvePostAdhanDuaVoiceById(
       settings.preferredPostAdhanDua,
     );
-    const iqamahDelayMin = Math.max(1, settings.iqamahMinutes || 15);
+    const iqamahDelayMin = Math.max(1, settings.iqamahMinutes || 20);
     const postDuaDelaySec = Math.max(
       5,
       settings.postAdhanDuaDelaySeconds ?? 135,
@@ -1850,32 +1910,47 @@ function AppContent({
     }
 
     if (settings.adhanEnabled && (settings.qiyamEnabled ?? true)) {
-      const qiyamData = computeQiyamAlLaylTime(
-        location.latitude,
-        location.longitude,
-        now,
-        settings.calculationMethod,
-        settings.madhab,
-        settings.prayerOffsets,
-      );
-      const qiyamSec = Math.floor(qiyamData.lastThirdStart.getTime() / 1000);
-      const qiyamKey = `qiyam-${todayStr}`;
+      const qiyamMode = settings.qiyamTimeMode || '2am';
+      let qiyamMs: number;
+      let qiyamMsg: string;
+      if (qiyamMode === 'before_fajr') {
+        const fajrToday = schedule.find((s) => s.key === 'fajr');
+        qiyamMs = fajrToday
+          ? fajrToday.time.getTime() - 30 * 60 * 1000
+          : computeQiyamAlLaylTime(
+              location.latitude,
+              location.longitude,
+              now,
+              settings.calculationMethod,
+              settings.madhab,
+              settings.prayerOffsets,
+            ).lastThirdStart.getTime();
+        qiyamMsg = 'تنبيه قيام الليل — قبل أذان الفجر بـ 30 دقيقة';
+      } else {
+        const twoAmToday = new Date(now);
+        twoAmToday.setHours(2, 0, 0, 0);
+        qiyamMs = twoAmToday.getTime();
+        qiyamMsg = 'الساعة 2:00 ليلاً — وقت قيام الليل واستجابة الدعاء';
+      }
+      const qiyamSec = Math.floor(qiyamMs / 1000);
+      const qiyamKey = `qiyam-${todayStr}-${qiyamMode}`;
       if (
         isDueWithinWindow(qiyamSec, 300) &&
         !triggeredAlertsRef.current.has(qiyamKey)
       ) {
         markAlertHandled(qiyamKey);
         showSystemNotification(
-          'قيام الليل — الثلث الأخير من الليل',
-          'وقت النزول الإلهي واستجابة الدعاء — أقم صلاة القيام الآن',
+          'قيام الليل — وقت السحر المبارك',
+          qiyamMsg,
           qiyamKey,
         );
         setAdhanBanner({
-          text: 'بدأ الثلث الأخير من الليل — وقت قيام الليل المبارك',
+          text: qiyamMsg,
           actionLabel: 'نغمة التنبيه',
-          onAction: () => playManagedAudio('/audio/pre-chime.mp3'),
+          onAction: () =>
+            playManagedAudio('/audio/pre-chime.mp3', settings.adhanVolume ?? 100),
         });
-        playManagedAudio('/audio/pre-chime.mp3');
+        playManagedAudio('/audio/pre-chime.mp3', settings.adhanVolume ?? 100);
       }
     }
 
@@ -1965,6 +2040,8 @@ function AppContent({
     settings.salawatIntervalMinutes,
     settings.preferredSalawatTrack,
     settings.prayerConfirmReminderEnabled,
+    settings.adhanVolume,
+    settings.qiyamTimeMode,
     prayerLog,
     playManagedAudio,
     showSystemNotification,
@@ -2111,34 +2188,28 @@ function AppContent({
   }, [unlockAudioEngine, setLocation, setSettings]);
 
   const handleRequestGps = useCallback(() => {
-    if (!('geolocation' in navigator)) {
-      setGpsError('المتصفح لا يدعم تحديد الموقع الجغرافي');
-      return;
-    }
     setGpsLoading(true);
     setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const {latitude, longitude} = pos.coords;
-        const nearest = findNearestCity(latitude, longitude);
-        setLocation({
-          latitude,
-          longitude,
-          city: nearest.city,
-          country: nearest.country,
-          isGps: true,
-        });
-        if (nearest.country === 'مصر') {
-          setSettings((s) => ({...s, calculationMethod: 'Egyptian'}));
-        }
-        setGpsLoading(false);
-      },
-      () => {
+    let updatedCoords = false;
+    void requestRealLocationPermission(({latitude, longitude}) => {
+      updatedCoords = true;
+      const nearest = findNearestCity(latitude, longitude);
+      setLocation({
+        latitude,
+        longitude,
+        city: nearest.city,
+        country: nearest.country,
+        isGps: true,
+      });
+      if (nearest.country === 'مصر') {
+        setSettings((s) => ({...s, calculationMethod: 'Egyptian'}));
+      }
+    }).then((status) => {
+      if (status !== 'granted' && !updatedCoords) {
         setGpsError('تعذر الوصول إلى GPS — يمكنك اختيار المدينة يدويًا');
-        setGpsLoading(false);
-      },
-      {enableHighAccuracy: true, timeout: 10000, maximumAge: 300000},
-    );
+      }
+      setGpsLoading(false);
+    });
   }, [setLocation, setSettings]);
 
   const handleToggleBookmark = useCallback(
@@ -2272,43 +2343,7 @@ function AppContent({
     };
   }, [dailyPrayerData, now]);
 
-  const checkArePermissionsReady = async (): Promise<boolean> => {
-    try {
-      let loc = false;
-      if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
-        try {
-          const res = await navigator.permissions.query({name: 'geolocation'});
-          if (res.state === 'granted') loc = true;
-        } catch {
-          // ignore
-        }
-      }
-      let notif = false;
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        if (Notification.permission === 'granted') notif = true;
-      }
-      const snap = await readRealPermissionsSnapshot();
-      const finalLoc = loc || Boolean(snap?.location?.granted);
-      const finalNotif = notif || Boolean(snap?.notifications?.granted);
-      const finalBg = Boolean(snap?.battery?.granted);
-      const finalExact = Boolean(snap?.exactAlarm?.granted);
-      const finalOverlay = Boolean(snap?.overlay?.granted);
-
-      return finalLoc && finalNotif && finalBg && finalExact && finalOverlay;
-    } catch {
-      return false;
-    }
-  };
-
-  const handleTabSelect = async (tab: TabId) => {
-    if (tab === 'adhan') {
-      const ready = await checkArePermissionsReady();
-      if (!ready) {
-        setAdhanPermNotice('فعّل الاذونات الاول عشان الاذان يشتغل صح');
-      } else {
-        setAdhanPermNotice(null);
-      }
-    }
+  const handleTabSelect = (tab: TabId) => {
     navigateForward({
       activeTab: tab,
       moreSubPage: tab === 'settings' ? 'settings' : 'menu',
@@ -2316,21 +2351,7 @@ function AppContent({
     });
   };
 
-  const handleSelectMoreSubPage = async (sub: MoreSubPageId) => {
-    if (sub === 'adhan') {
-      const ready = await checkArePermissionsReady();
-      if (!ready) {
-        setAdhanPermNotice('فعّل الاذونات الاول عشان الاذان يشتغل صح');
-        navigateForward({
-          activeTab: 'more',
-          moreSubPage: 'permissions',
-          tag: 'tab-permissions',
-        });
-        return;
-      } else {
-        setAdhanPermNotice(null);
-      }
-    }
+  const handleSelectMoreSubPage = (sub: MoreSubPageId) => {
     if (sub === 'settings') {
       navigateForward({
         activeTab: 'settings',
@@ -2830,11 +2851,15 @@ function AppContent({
           )}
 
           {activeTab === 'adhan' && (
-            <PermissionsView
-              onBack={() => setActiveTab('home')}
+            <AdhanMuezzinView
+              now={now}
+              location={location}
+              onSelectLocation={setLocation}
               onRequestGps={handleRequestGps}
+              gpsLoading={gpsLoading}
+              settings={settings}
+              onUpdateSettings={setSettings}
               onActivateAdhanEngine={handleActivateAllPermissions}
-              noticeMessage={adhanPermNotice}
             />
           )}
 
@@ -2942,7 +2967,9 @@ function AppContent({
                     settings.preferredIqamah
                 : settings.preferredIqamah,
             )}
-            iqamahMinutes={settings.iqamahMinutes || 15}
+            iqamahMinutes={settings.iqamahMinutes || 20}
+            adhanVolume={settings.adhanVolume ?? 100}
+            iqamahVolume={settings.iqamahVolume ?? 100}
             postAdhanDuaVoice={resolvePostAdhanDuaVoiceById(
               settings.preferredPostAdhanDua,
             )}
@@ -3050,6 +3077,14 @@ export default function App() {
         DEFAULT_SETTINGS.postAdhanDuaDelaySeconds,
       iqamahMinutes:
         rawSettings?.iqamahMinutes ?? DEFAULT_SETTINGS.iqamahMinutes,
+      adhanVolume:
+        rawSettings?.adhanVolume ?? DEFAULT_SETTINGS.adhanVolume,
+      iqamahVolume:
+        rawSettings?.iqamahVolume ?? DEFAULT_SETTINGS.iqamahVolume,
+      qiyamTimeMode:
+        rawSettings?.qiyamTimeMode || DEFAULT_SETTINGS.qiyamTimeMode,
+      autoLocationEnabled:
+        rawSettings?.autoLocationEnabled ?? DEFAULT_SETTINGS.autoLocationEnabled,
       qiyamEnabled: rawSettings?.qiyamEnabled ?? true,
       prayerConfirmReminderEnabled:
         rawSettings?.prayerConfirmReminderEnabled ?? true,

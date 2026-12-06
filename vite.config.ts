@@ -36,7 +36,7 @@ export default defineConfig(({command}) => {
           'adhan-sounds/egyptian.mp3',
         ],
         workbox: {
-          maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
@@ -229,6 +229,21 @@ export default defineConfig(({command}) => {
             },
           ]),
       {
+        name: 'rename-vite-entry-html',
+        apply: 'build' as const,
+        generateBundle(
+          _options: unknown,
+          bundle: Record<string, {fileName: string}>,
+        ) {
+          const viteEntry = bundle['index.vite.html'];
+          if (viteEntry) {
+            viteEntry.fileName = 'index.html';
+            bundle['index.html'] = viteEntry;
+            delete bundle['index.vite.html'];
+          }
+        },
+      },
+      {
         name: 'copy-unbundled-src-assets',
         apply: 'build' as const,
         closeBundle(error?: Error): void {
@@ -241,6 +256,189 @@ export default defineConfig(({command}) => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          // Ensure dist/index.html exists cleanly if bundler wrote dist/index.vite.html
+          const distViteHtml = path.join(distDir, 'index.vite.html');
+          const distIndexHtml = path.join(distDir, 'index.html');
+          if (fs.existsSync(distViteHtml) && !fs.existsSync(distIndexHtml)) {
+            fs.renameSync(distViteHtml, distIndexHtml);
+          }
+
+          // Build standalone single-file /index.html in repo root for GitHub Pages
+          if (!fs.existsSync(distIndexHtml)) {
+            return;
+          }
+          const assetsDir = path.join(distDir, 'assets');
+          const assetFiles = fs.existsSync(assetsDir)
+            ? fs.readdirSync(assetsDir)
+            : [];
+          const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
+          const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
+
+          let singleHtml = fs.readFileSync(distIndexHtml, 'utf-8');
+
+          // 1. Inline bundled CSS
+          const bundledCss = cssFiles
+            .map((f) =>
+              fs
+                .readFileSync(path.join(assetsDir, f), 'utf-8')
+                .replace(/<\/style/gi, '<\\/style'),
+            )
+            .join('\n');
+          singleHtml = singleHtml.replace(
+            /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["'][^"']*\/assets\/[^"']+\.css["'][^>]*>\s*/gi,
+            '',
+          );
+          if (bundledCss) {
+            singleHtml = singleHtml.replace('</head>', () => `<style data-app-styles>\n${bundledCss}\n</style>\n</head>`);
+          }
+
+          // 2. Inline local fonts.css with dual ./public/fonts & ./fonts fallback URLs
+          const fontsCssPath = path.resolve(__dirname, 'public/fonts/fonts.css');
+          if (fs.existsSync(fontsCssPath)) {
+            const rawFontsCss = fs.readFileSync(fontsCssPath, 'utf-8');
+            const rewrittenFontsCss = rawFontsCss.replace(
+              /url\(\s*['"]?\/fonts\/([^)'"]+)['"]?\s*\)\s*format\((['"][^'"]+['"])\)/gi,
+              (_m, fontFile: string, fmt: string) =>
+                `url(./public/fonts/${fontFile}) format(${fmt}), url(./fonts/${fontFile}) format(${fmt})`,
+            );
+            singleHtml = singleHtml.replace(
+              /<link\b[^>]*href=["']\/fonts\/fonts\.css["'][^>]*>\s*/gi,
+              () => `<style data-local-fonts>\n${rewrittenFontsCss}\n</style>\n`,
+            );
+          }
+
+          // 3. Inline adhan.js engine
+          const adhanJsPath = path.resolve(__dirname, 'public/adhan.js');
+          if (fs.existsSync(adhanJsPath)) {
+            const adhanJsCode = fs
+              .readFileSync(adhanJsPath, 'utf-8')
+              .replace(/<\/script/gi, '<\\/script');
+            singleHtml = singleHtml.replace(
+              /<script\b[^>]*src=["']\/adhan\.js["'][^>]*><\/script>/gi,
+              () => `<script data-adhan-engine>\n${adhanJsCode}\n</script>`,
+            );
+          }
+
+          // 4. Remove modulepreload / external bundled script tags and inline bundled JS
+          singleHtml = singleHtml.replace(
+            /<link\b[^>]*rel=["']modulepreload["'][^>]*>\s*/gi,
+            '',
+          );
+          singleHtml = singleHtml.replace(
+            /<script\b[^>]*type=["']module["'][^>]*src=["'][^"']*\/assets\/[^"']+\.js["'][^>]*><\/script>\s*/gi,
+            '',
+          );
+
+          const bundledJs = jsFiles
+            .map((f) =>
+              fs
+                .readFileSync(path.join(assetsDir, f), 'utf-8')
+                .replace(/<\/script/gi, '<\\/script'),
+            )
+            .join('\n');
+
+          if (bundledJs) {
+            singleHtml = singleHtml.replace(
+              '</body>',
+              () => `<script type="module">\n${bundledJs}\n</script>\n</body>`,
+            );
+          }
+
+          // 5. Make root head icon/manifest/meta links relative to ./public/ for GitHub Pages root hosting
+          singleHtml = singleHtml
+            .replace(/content="\/pwa-512x512\.png"/g, 'content="./public/pwa-512x512.png"')
+            .replace(/href="\/manifest\.webmanifest"/g, 'href="./public/manifest.webmanifest"')
+            .replace(/href="\/apple-touch-icon\.png"/g, 'href="./public/apple-touch-icon.png"')
+            .replace(/href="\/icon\.svg"/g, 'href="./public/icon.svg"')
+            .replace(/href="\/pwa-192x192\.png"/g, 'href="./public/pwa-192x192.png"')
+            .replace(/href="\/pwa-512x512\.png"/g, 'href="./public/pwa-512x512.png"');
+
+          // 6. Inject GitHub Pages root-asset path shim for runtime /data, /audio, /sheikhs, /adhan-sounds, /pwa-* calls
+          const ghPagesShim = `<script data-gh-pages-shim>
+(function () {
+  window.__ALZAHABI_SINGLEFILE__ = true;
+  var PUBLIC_RE = /^\\/(?:data|audio|adhan-sounds|sheikhs|fonts|runners|assets\\/aistudio|pwa-|icon|apple-touch-icon|manifest\\.webmanifest|offline)/;
+  function rewritePublicUrl(u) {
+    if (typeof u !== 'string') return u;
+    if (PUBLIC_RE.test(u)) return './public' + u;
+    return u;
+  }
+  if (typeof window.fetch === 'function') {
+    var origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      if (typeof input === 'string' && PUBLIC_RE.test(input)) {
+        var primaryUrl = './public' + input;
+        return origFetch(primaryUrl, init).then(function (res) {
+          if (res && res.status === 404) {
+            return origFetch('.' + input, init).catch(function () { return res; });
+          }
+          return res;
+        }).catch(function () {
+          return origFetch('.' + input, init);
+        });
+      }
+      if (typeof Request !== 'undefined' && input instanceof Request) {
+        try {
+          var parsed = new URL(input.url, window.location.href);
+          if (parsed.origin === window.location.origin && PUBLIC_RE.test(parsed.pathname)) {
+            var nextReq = new Request('./public' + parsed.pathname + parsed.search, input);
+            return origFetch(nextReq, init);
+          }
+        } catch (e) {}
+      }
+      return origFetch(input, init);
+    };
+  }
+  if (typeof window.Audio === 'function') {
+    var OrigAudio = window.Audio;
+    var PatchedAudio = function (src) {
+      return new OrigAudio(src ? rewritePublicUrl(src) : src);
+    };
+    PatchedAudio.prototype = OrigAudio.prototype;
+    window.Audio = PatchedAudio;
+  }
+  function patchSrcProp(proto) {
+    if (!proto) return;
+    var desc = Object.getOwnPropertyDescriptor(proto, 'src');
+    if (desc && desc.set && desc.get) {
+      Object.defineProperty(proto, 'src', {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: function () { return desc.get.call(this); },
+        set: function (val) { return desc.set.call(this, rewritePublicUrl(val)); }
+      });
+    }
+  }
+  patchSrcProp(typeof HTMLImageElement !== 'undefined' && HTMLImageElement.prototype);
+  patchSrcProp(typeof HTMLMediaElement !== 'undefined' && HTMLMediaElement.prototype);
+  patchSrcProp(typeof HTMLSourceElement !== 'undefined' && HTMLSourceElement.prototype);
+  if (typeof Element !== 'undefined' && Element.prototype && Element.prototype.setAttribute) {
+    var origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      if ((name === 'src' || name === 'href') && typeof value === 'string') {
+        value = rewritePublicUrl(value);
+      }
+      return origSetAttr.call(this, name, value);
+    };
+  }
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker && typeof navigator.serviceWorker.register === 'function') {
+    var origReg = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+    navigator.serviceWorker.register = function (scriptURL, options) {
+      if (typeof scriptURL === 'string' && /^\\/?(?:sw\\.js|adhan-sw)/.test(scriptURL)) {
+        return Promise.reject(new Error('Service worker skipped in single-file mode'));
+      }
+      return origReg(scriptURL, options);
+    };
+  }
+})();
+</script>`;
+          singleHtml = singleHtml.replace(
+            '<meta charset="UTF-8" />',
+            () => `<meta charset="UTF-8" />\n    ${ghPagesShim}`,
+          );
+
+          fs.writeFileSync(path.resolve(__dirname, 'index.html'), singleHtml, 'utf-8');
         },
       },
       {
@@ -274,8 +472,19 @@ export default defineConfig(({command}) => {
     },
     build: {
       sourcemap: false,
+      cssCodeSplit: false,
+      assetsInlineLimit: 100 * 1024 * 1024,
+      rolldownOptions: {
+        input: path.resolve(__dirname, 'index.vite.html'),
+        output: {
+          inlineDynamicImports: true,
+        },
+      },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true,
       hmr: false as const,
       ws: false as const,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},

@@ -562,8 +562,27 @@ async function startServer() {
   if (isDev) {
     const {createServer} = await import('vite');
     const vite = await createServer({
-      server: {middlewareMode: true, hmr: false, ws: false},
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        allowedHosts: true,
+      },
       appType: 'spa',
+    });
+    app.get(['/', '/index.html'], async (req, res, next) => {
+      try {
+        const templatePath = path.resolve(__dirname, 'index.vite.html');
+        const rawHtml = fs.readFileSync(templatePath, 'utf-8');
+        const transformedHtml = await vite.transformIndexHtml(
+          req.originalUrl,
+          rawHtml,
+        );
+        res.status(200).set({'Content-Type': 'text/html'}).end(transformedHtml);
+      } catch (e) {
+        vite.ssrFixStacktrace(e as Error);
+        next(e);
+      }
     });
     app.use(vite.middlewares);
   } else {

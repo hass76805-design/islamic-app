@@ -1,0 +1,31 @@
+{
+	"appId": "com.alzahabi.adhan.app",
+	"appName": "الإسلامي الذهبي",
+	"webDir": "dist",
+	"plugins": {
+		"LocalNotifications": {
+			"smallIcon": "ic_stat_icon_config_sample",
+			"iconColor": "#C9A227",
+			"sound": "adhan.mp3"
+		},
+		"PushNotifications": {
+			"presentationOptions": [
+				"badge",
+				"sound",
+				"alert"
+			]
+		},
+		"BackgroundRunner": {
+			"label": "com.alzahabi.adhan.background",
+			"src": "runners/background.js",
+			"event": "adhanPeriodicCheck",
+			"repeat": true,
+			"interval": 15,
+			"autoStart": true
+		}
+	},
+	"server": {
+		"androidScheme": "https",
+		"cleartext": true
+	}
+}

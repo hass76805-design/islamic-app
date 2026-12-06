@@ -19,8 +19,18 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "SystemPermissions")
+@CapacitorPlugin(
+    name = "SystemPermissions",
+    permissions = {
+        @Permission(
+            alias = "notifications",
+            strings = { Manifest.permission.POST_NOTIFICATIONS }
+        )
+    }
+)
 public class SystemPermissionsPlugin extends Plugin {
 
     private JSObject buildSnapshot() {
@@ -144,6 +154,26 @@ public class SystemPermissionsPlugin extends Plugin {
         }
         Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
         startActivityForResult(call, intent, "onSystemSettingsResult");
+    }
+
+    @PluginMethod
+    public void requestPostNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            call.resolve(buildSnapshot());
+            return;
+        }
+        if (getPermissionState("notifications") == com.getcapacitor.PermissionState.GRANTED) {
+            call.resolve(buildSnapshot());
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "onNotificationsPermissionResult");
+    }
+
+    @PermissionCallback
+    private void onNotificationsPermissionResult(PluginCall call) {
+        if (call != null) {
+            call.resolve(buildSnapshot());
+        }
     }
 
     @PluginMethod

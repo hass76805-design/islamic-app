@@ -382,4 +382,8 @@ export interface AppSettings {
   salawatReminderEnabled?: boolean;
   salawatIntervalMinutes?: number;
   preferredSalawatTrack?: string;
+  adhanVolume?: number;
+  iqamahVolume?: number;
+  qiyamTimeMode?: '2am' | 'before_fajr';
+  autoLocationEnabled?: boolean;
 }

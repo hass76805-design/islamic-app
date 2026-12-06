@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -102,8 +103,11 @@ public class AdhanForegroundService extends Service {
         Notification notif = builder.build();
         startForeground(FOREGROUND_ID, notif);
 
+        float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
+        float clampedVolume = Math.max(0.0f, Math.min(1.0f, volume));
+
         if (audioUrl != null && !audioUrl.isEmpty()) {
-            playAlarmAudio(audioUrl);
+            playAlarmAudio(audioUrl, clampedVolume);
         } else {
             stopSelfLater(15_000L);
         }
@@ -160,7 +164,7 @@ public class AdhanForegroundService extends Service {
         nm.createNotificationChannel(remCh);
     }
 
-    private void playAlarmAudio(String audioUrl) {
+    private void playAlarmAudio(String audioUrl, float volume) {
         stopAudio();
         try {
             mediaPlayer = new MediaPlayer();
@@ -171,18 +175,40 @@ public class AdhanForegroundService extends Service {
                     .build()
             );
 
-            int rawAdhanId = getResources().getIdentifier("adhan", "raw", getPackageName());
+            boolean sourceSet = false;
             if (audioUrl != null && audioUrl.startsWith("http")) {
                 mediaPlayer.setDataSource(audioUrl);
-            } else if (rawAdhanId != 0) {
-                Uri rawUri = Uri.parse("android.resource://" + getPackageName() + "/" + rawAdhanId);
-                mediaPlayer.setDataSource(this, rawUri);
-            } else {
-                Uri fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                mediaPlayer.setDataSource(this, fallbackUri);
+                sourceSet = true;
+            } else if (audioUrl != null && !audioUrl.isEmpty()) {
+                String cleanPath = audioUrl.startsWith("/") ? audioUrl.substring(1) : audioUrl;
+                try {
+                    AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
+                    mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                    afd.close();
+                    sourceSet = true;
+                } catch (Exception ignored) {
+                }
             }
 
-            mediaPlayer.setOnPreparedListener(MediaPlayer::start);
+            if (!sourceSet) {
+                int rawAdhanId = getResources().getIdentifier("adhan", "raw", getPackageName());
+                if (rawAdhanId != 0) {
+                    Uri rawUri = Uri.parse("android.resource://" + getPackageName() + "/" + rawAdhanId);
+                    mediaPlayer.setDataSource(this, rawUri);
+                } else {
+                    Uri fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                    if (fallbackUri == null) {
+                        fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                    }
+                    mediaPlayer.setDataSource(this, fallbackUri);
+                }
+            }
+
+            mediaPlayer.setVolume(volume, volume);
+            mediaPlayer.setOnPreparedListener(mp -> {
+                mp.setVolume(volume, volume);
+                mp.start();
+            });
             mediaPlayer.setOnCompletionListener(mp -> {
                 stopAudio();
                 stopForeground(STOP_FOREGROUND_DETACH);

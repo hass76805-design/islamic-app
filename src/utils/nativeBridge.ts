@@ -12,6 +12,7 @@ export interface ScheduledNativeAlert {
   type: string;
   dateKey?: string;
   prayerKey?: string;
+  volume?: number;
 }
 
 export interface DesktopNativeBridge {
@@ -302,6 +303,87 @@ export async function triggerBrandedNativeNotification(
     }
   }
   return false;
+}
+
+export interface NativeNotificationTriggerPayload {
+  title?: string;
+  body?: string;
+  tag?: string;
+  type?: string;
+  audioUrl?: string;
+  prayerNameAr?: string;
+  voiceId?: string;
+  dateKey?: string;
+  prayerKey?: string;
+}
+
+/**
+ * Listens for native Android/iOS Capacitor LocalNotifications received or tapped events
+ */
+export function subscribeNativeLocalNotificationEvents(
+  onTrigger: (payload: NativeNotificationTriggerPayload) => void,
+): () => void {
+  const platform = detectRuntimePlatform();
+  if (
+    (platform !== 'capacitor-android' && platform !== 'capacitor-ios') ||
+    !Capacitor.isPluginAvailable('LocalNotifications')
+  ) {
+    return () => {};
+  }
+
+  const handles: Array<{remove: () => Promise<void>}> = [];
+  let disposed = false;
+
+  void LocalNotifications.addListener('localNotificationReceived', (notif) => {
+    const extra = (notif.extra || {}) as Record<string, string | undefined>;
+    onTrigger({
+      title: notif.title,
+      body: notif.body,
+      tag: extra.tag,
+      type: extra.type,
+      audioUrl: extra.audioUrl,
+      prayerNameAr: extra.prayerNameAr,
+      voiceId: extra.voiceId,
+      dateKey: extra.dateKey,
+      prayerKey: extra.prayerKey,
+    });
+  })
+    .then((h) => {
+      if (disposed) void h.remove();
+      else handles.push(h);
+    })
+    .catch(() => {});
+
+  void LocalNotifications.addListener(
+    'localNotificationActionPerformed',
+    (event) => {
+      const notif = event.notification;
+      const extra = (notif?.extra || {}) as Record<string, string | undefined>;
+      onTrigger({
+        title: notif?.title,
+        body: notif?.body,
+        tag: extra.tag,
+        type: extra.type,
+        audioUrl: extra.audioUrl,
+        prayerNameAr: extra.prayerNameAr,
+        voiceId: extra.voiceId,
+        dateKey: extra.dateKey,
+        prayerKey: extra.prayerKey,
+      });
+    },
+  )
+    .then((h) => {
+      if (disposed) void h.remove();
+      else handles.push(h);
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    for (const h of handles) {
+      void h.remove().catch(() => {});
+    }
+  };
 }
 
 export function exportAllLocalStorageBackup(): string {

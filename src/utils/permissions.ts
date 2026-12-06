@@ -66,6 +66,9 @@ interface SystemPermissionsNativePlugin {
   requestDoNotDisturbPermission(): Promise<
     Partial<Record<AppPermissionKey, string>>
   >;
+  requestPostNotifications?(): Promise<
+    Partial<Record<AppPermissionKey, string>>
+  >;
   openAppSettings(): Promise<Partial<Record<AppPermissionKey, string>>>;
 }
 
@@ -525,7 +528,7 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
 }
 
 export async function requestRealNotificationPermission(): Promise<RealPermissionStatus> {
-  if (isNativeCapacitor() && Capacitor.isPluginAvailable('LocalNotifications')) {
+  if (isNativeCapacitor()) {
     try {
       const current = await LocalNotifications.checkPermissions();
       if (current.display === 'granted') {
@@ -536,10 +539,33 @@ export async function requestRealNotificationPermission(): Promise<RealPermissio
       const mapped = mapCapacitorPermission(res.display);
       if (mapped === 'granted') {
         await ensureNativeAdhanChannels();
+        return 'granted';
+      }
+      if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+        try {
+          const sysRes = await SystemPermissions.requestPostNotifications?.();
+          const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
+          if (sysMapped === 'granted') {
+            await ensureNativeAdhanChannels();
+            return 'granted';
+          }
+          if (sysMapped) return sysMapped;
+        } catch {
+          // ignore
+        }
       }
       return mapped;
     } catch {
-      // fall through
+      if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+        try {
+          const sysRes = await SystemPermissions.requestPostNotifications?.();
+          const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
+          if (sysMapped) return sysMapped;
+        } catch {
+          // ignore
+        }
+      }
+      return 'prompt';
     }
   }
 
@@ -597,7 +623,7 @@ async function ensureNativeAdhanChannels() {
 export async function requestRealLocationPermission(
   onSuccessCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionStatus> {
-  if (isNativeCapacitor() && Capacitor.isPluginAvailable('Geolocation')) {
+  if (isNativeCapacitor()) {
     try {
       const res = await Geolocation.requestPermissions({
         permissions: ['location', 'coarseLocation'],
@@ -624,7 +650,7 @@ export async function requestRealLocationPermission(
       if (res.location === 'denied') return 'denied';
       return 'prompt';
     } catch {
-      // fall through
+      return 'prompt';
     }
   }
 
@@ -678,15 +704,6 @@ export async function openNativeBatterySettings(): Promise<void> {
     // ignore
   }
 
-  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    try {
-      await IslamiSettings.openBatterySettings();
-      return;
-    } catch {
-      // fallback
-    }
-  }
-
   if (hasSystemPermissionsPlugin()) {
     try {
       await SystemPermissions.requestBatteryOptimization();
@@ -696,15 +713,23 @@ export async function openNativeBatterySettings(): Promise<void> {
     }
   }
 
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+    try {
+      await IslamiSettings.openBatterySettings();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
   await launchAndroidSettingIntent(
     'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS',
-    'package:com.islami',
+    'package:com.alzahabi.adhan.app',
   );
 }
 
 /**
  * 2. فتح إعدادات المنبه الدقيق (ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
- * باستخدام Intent حقيقي من MainActivity.java
  */
 export async function openNativeExactAlarmSettings(): Promise<void> {
   try {
@@ -713,9 +738,9 @@ export async function openNativeExactAlarmSettings(): Promise<void> {
     // ignore
   }
 
-  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+  if (hasSystemPermissionsPlugin()) {
     try {
-      await IslamiSettings.openExactAlarmSettings();
+      await SystemPermissions.requestExactAlarmPermission();
       return;
     } catch {
       // fallback
@@ -731,9 +756,9 @@ export async function openNativeExactAlarmSettings(): Promise<void> {
     }
   }
 
-  if (hasSystemPermissionsPlugin()) {
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
     try {
-      await SystemPermissions.requestExactAlarmPermission();
+      await IslamiSettings.openExactAlarmSettings();
       return;
     } catch {
       // fallback
@@ -742,28 +767,18 @@ export async function openNativeExactAlarmSettings(): Promise<void> {
 
   await launchAndroidSettingIntent(
     'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-    'package:com.islami',
+    'package:com.alzahabi.adhan.app',
   );
 }
 
 /**
  * 3. فتح إعدادات الظهور فوق التطبيقات (ACTION_MANAGE_OVERLAY_PERMISSION)
- * باستخدام Intent حقيقي من MainActivity.java
  */
 export async function openNativeOverlaySettings(): Promise<void> {
   try {
     if ('vibrate' in navigator) navigator.vibrate(35);
   } catch {
     // ignore
-  }
-
-  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    try {
-      await IslamiSettings.openOverlaySettings();
-      return;
-    } catch {
-      // fallback
-    }
   }
 
   if (hasSystemPermissionsPlugin()) {
@@ -775,9 +790,18 @@ export async function openNativeOverlaySettings(): Promise<void> {
     }
   }
 
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+    try {
+      await IslamiSettings.openOverlaySettings();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
   await launchAndroidSettingIntent(
     'android.settings.action.MANAGE_OVERLAY_PERMISSION',
-    'package:com.islami',
+    'package:com.alzahabi.adhan.app',
   );
 }
 
@@ -860,9 +884,22 @@ export async function requestPermissionByKey(
 export async function requestAllRealPermissions(
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionSnapshot> {
+  // 1. السماح بالإشعارات (نظام أندرويد / آيفون / المتصفح)
   await requestRealNotificationPermission();
+
+  // 2. السماح بالموقع الجغرافي (نظام أندرويد / آيفون / المتصفح)
   await requestRealLocationPermission(onGpsCoords);
 
+  // 3. استمرارية التخزين والتشغيل في الخلفية على الويب/PWA
+  if (
+    typeof navigator !== 'undefined' &&
+    'storage' in navigator &&
+    typeof navigator.storage?.persist === 'function'
+  ) {
+    await navigator.storage.persist().catch(() => false);
+  }
+
+  // 4. أذونات أندرويد الحقيقية للمنبه الدقيق والخلفية والوضع الصامت
   if (isNativeCapacitorAndroid()) {
     const current = await readRealPermissionsSnapshot();
     if (!current.exactAlarm.granted) {
@@ -870,6 +907,9 @@ export async function requestAllRealPermissions(
     }
     if (!current.battery.granted) {
       await openNativeBatterySettings();
+    }
+    if (!current.doNotDisturb.granted) {
+      await requestRealDoNotDisturbPermission();
     }
     if (!current.overlay.granted) {
       await openNativeOverlaySettings();

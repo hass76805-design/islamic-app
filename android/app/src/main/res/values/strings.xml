@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">الإسلامي الذهبي</string>
+    <string name="title_activity_main">الإسلامي الذهبي</string>
+    <string name="package_name">com.alzahabi.adhan.app</string>
+    <string name="custom_url_scheme">com.alzahabi.adhan.app</string>
+</resources>

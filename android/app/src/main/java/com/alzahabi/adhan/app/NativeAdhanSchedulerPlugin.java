@@ -158,6 +158,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 intent.putExtra("voiceId", item.optString("voiceId", ""));
                 intent.putExtra("dateKey", dateKey);
                 intent.putExtra("prayerKey", prayerKey);
+                intent.putExtra("volume", (float) item.optDouble("volume", 1.0));
 
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT |
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
