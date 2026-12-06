@@ -264,15 +264,11 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </div>
 
         {subPage === 'adhan' && (
-          <AdhanMuezzinView
-            now={now}
-            location={location}
-            onSelectLocation={onSelectLocation}
+          <PermissionsView
+            onBack={() => onSelectSubPage('menu')}
             onRequestGps={onRequestGps}
-            gpsLoading={gpsLoading}
-            settings={settings}
-            onUpdateSettings={onUpdateSettings}
             onActivateAdhanEngine={onActivateAdhanEngine}
+            noticeMessage="فعّل الاذونات الاول عشان الاذان يشتغل صح"
           />
         )}
         {subPage === 'quran_audio' && (

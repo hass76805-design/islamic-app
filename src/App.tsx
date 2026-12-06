@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
+import {PermissionsView} from './components/PermissionsView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
@@ -326,6 +327,7 @@ function AppContent({
   }, []);
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [moreSubPage, setMoreSubPage] = useState<MoreSubPageId>('menu');
+  const [adhanPermNotice, setAdhanPermNotice] = useState<string | null>(null);
   const [storyCategory, setStoryCategory] =
     useState<StoryCategoryId>('prophets');
   const [quranDirective, setQuranDirective] =
@@ -2270,7 +2272,50 @@ function AppContent({
     };
   }, [dailyPrayerData, now]);
 
-  const handleTabSelect = (tab: TabId) => {
+  const checkArePermissionsReady = async (): Promise<boolean> => {
+    try {
+      let loc = false;
+      if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
+        try {
+          const res = await navigator.permissions.query({name: 'geolocation'});
+          if (res.state === 'granted') loc = true;
+        } catch {
+          // ignore
+        }
+      }
+      let notif = false;
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') notif = true;
+      }
+      const bg =
+        typeof window !== 'undefined' &&
+        localStorage.getItem('alzahabi_bg_granted') === 'true';
+      const exact =
+        typeof window !== 'undefined' &&
+        localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
+
+      const snap = await readRealPermissionsSnapshot();
+      const finalLoc = loc || Boolean(snap?.location?.granted);
+      const finalNotif = notif || Boolean(snap?.notifications?.granted);
+      const finalBg =
+        bg || Boolean(snap?.battery?.granted || snap?.exactAlarm?.granted);
+      const finalExact = exact || Boolean(snap?.exactAlarm?.granted);
+
+      return finalLoc && finalNotif && finalBg && finalExact;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleTabSelect = async (tab: TabId) => {
+    if (tab === 'adhan') {
+      const ready = await checkArePermissionsReady();
+      if (!ready) {
+        setAdhanPermNotice('فعّل الاذونات الاول عشان الاذان يشتغل صح');
+      } else {
+        setAdhanPermNotice(null);
+      }
+    }
     navigateForward({
       activeTab: tab,
       moreSubPage: tab === 'settings' ? 'settings' : 'menu',
@@ -2278,7 +2323,21 @@ function AppContent({
     });
   };
 
-  const handleSelectMoreSubPage = (sub: MoreSubPageId) => {
+  const handleSelectMoreSubPage = async (sub: MoreSubPageId) => {
+    if (sub === 'adhan') {
+      const ready = await checkArePermissionsReady();
+      if (!ready) {
+        setAdhanPermNotice('فعّل الاذونات الاول عشان الاذان يشتغل صح');
+        navigateForward({
+          activeTab: 'more',
+          moreSubPage: 'permissions',
+          tag: 'tab-permissions',
+        });
+        return;
+      } else {
+        setAdhanPermNotice(null);
+      }
+    }
     if (sub === 'settings') {
       navigateForward({
         activeTab: 'settings',
@@ -2778,15 +2837,11 @@ function AppContent({
           )}
 
           {activeTab === 'adhan' && (
-            <AdhanMuezzinView
-              now={now}
-              location={location}
-              onSelectLocation={setLocation}
+            <PermissionsView
+              onBack={() => setActiveTab('home')}
               onRequestGps={handleRequestGps}
-              gpsLoading={gpsLoading}
-              settings={settings}
-              onUpdateSettings={setSettings}
               onActivateAdhanEngine={handleActivateAllPermissions}
+              noticeMessage={adhanPermNotice}
             />
           )}
 

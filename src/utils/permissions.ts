@@ -114,7 +114,7 @@ function mapCapacitorPermission(
 export function formatPermissionStatusAr(status: RealPermissionStatus): string {
   if (status === 'granted') return 'مفعل ✓';
   if (status === 'denied') return 'محظور - افتح الإعدادات';
-  if (status === 'unsupported') return 'يتطلب تطبيق أندرويد';
+  if (status === 'unsupported') return 'اضغط للتفعيل من الإعدادات';
   return 'غير مفعل - اضغط للتفعيل';
 }
 
@@ -123,7 +123,7 @@ export function formatShortPermissionBadgeAr(
 ): string {
   if (status === 'granted') return 'مفعل ✓';
   if (status === 'denied') return 'محظور - افتح الإعدادات';
-  if (status === 'unsupported') return 'يتطلب أندرويد';
+  if (status === 'unsupported') return 'اضغط للتفعيل من الإعدادات';
   return 'غير مفعل - اضغط للتفعيل';
 }
 

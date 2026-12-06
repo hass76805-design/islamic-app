@@ -576,7 +576,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       setStatusNote('تم تفعيل الظهور فوق التطبيقات الأخرى ✓');
     } else if (res === 'unsupported') {
       setStatusNote(
-        'هذا الإذن خاص بتطبيق الأندرويد (Capacitor APK) ويفتح شاشة النظام على الهاتف',
+        'اضغط للتفعيل من إعدادات النظام على الهاتف',
       );
     }
   };
@@ -853,7 +853,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
         <section className="space-y-3.5">
           <div className="rounded-3xl bg-[#0F2225] p-4 text-white">
             <h2 className="text-lg font-extrabold text-[#E8DCC8]">
-              الأذونات الحقيقية للنظام (Capacitor)
+              أذونات النظام الحقيقية
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#E8DCC8]/85">
               تُعرض هنا حالة أذونات النظام الحقيقية مباشرة — اضغط على أي إذن لفتح نافذة السماح الرسمية في أندرويد.

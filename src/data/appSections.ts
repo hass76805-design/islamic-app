@@ -213,9 +213,9 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   },
   voice_test: {
     id: 'voice_test',
-    labelAr: 'اختبر صوتك في التلاوة (سجل صوتي)',
-    descAr: 'نطق الآيات والكلمات بصوت الشيخ وحفظ التسجيلات محليًا بدون نت',
-    moreDescAr: 'سجّل تلاوتك ليحدد السورة تلقائيًا ويصححها ويحفظ المقطع بصوتك',
+    labelAr: 'سجل القران بصوتي',
+    descAr: 'سجّل قراءتك للقرآن بصوتك آية آية أو سورة كاملة مع معالجة نقاء الصوت وحفظها في مصحفي',
+    moreDescAr: 'سجّل القرآن بصوتك · استمع وعالج نقاء الصوت مع صدى مسجد خفيف واحفظ في مصحفي',
     iconKey: 'audio_lines',
     inMoreMenu: true,
     estimatedMb: 90,

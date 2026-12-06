@@ -1,345 +1,670 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlarmClock,
+  AlertTriangle,
+  BatteryCharging,
   BellRing,
-  CheckCircle2,
+  Lock,
   MapPin,
-  RefreshCw,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
-  Zap,
+  Save,
+  Sparkles,
+  Volume2,
 } from 'lucide-react';
 import {
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
-  RealPermissionSnapshot,
 } from '../utils/permissions';
 
-interface PermissionsViewProps {
+export interface PermissionsViewProps {
   onBack?: () => void;
   onRequestGps?: () => void;
   onActivateAdhanEngine?: () => Promise<void> | void;
+  noticeMessage?: string | null;
 }
 
 export const PermissionsView: React.FC<PermissionsViewProps> = ({
   onRequestGps,
   onActivateAdhanEngine,
+  noticeMessage,
 }) => {
-  const [snapshot, setSnapshot] = useState<RealPermissionSnapshot | null>(null);
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
-  const [requestingAll, setRequestingAll] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [locationGranted, setLocationGranted] = useState<boolean>(false);
+  const [notifGranted, setNotifGranted] = useState<boolean>(false);
+  const [bgGranted, setBgGranted] = useState<boolean>(false);
+  const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean>(false);
 
-  const refreshPermissions = useCallback(async () => {
-    const next = await readRealPermissionsSnapshot();
-    setSnapshot(next);
+  // Muezzin Setup Screen State
+  const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('alzahabi_muezzin_unlocked') === 'true';
+    }
+    return false;
+  });
+
+  const [selectedVoice, setSelectedVoice] = useState<'makkah' | 'madinah' | 'egyptian'>(() => {
+    if (typeof window !== 'undefined') {
+      const v = localStorage.getItem('alzahabi_muezzin_voice');
+      if (v === 'madinah' || v === 'egyptian') return v;
+    }
+    return 'makkah';
+  });
+
+  const [preMinutes, setPreMinutes] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const m = Number(localStorage.getItem('alzahabi_muezzin_pre_mins'));
+      if (m === 5 || m === 10 || m === 15) return m;
+    }
+    return 10;
+  });
+
+  const [playingPreview, setPlayingPreview] = useState<string | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+
+  const checkPerms = useCallback(async () => {
+    try {
+      // 1. Check Location
+      let loc = false;
+      if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
+        try {
+          const res = await navigator.permissions.query({name: 'geolocation'});
+          if (res.state === 'granted') loc = true;
+        } catch {
+          // ignore
+        }
+      }
+
+      // 2. Check Notifications
+      let notif = false;
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') notif = true;
+      }
+
+      // 3. Check Background Execution
+      let bg = false;
+      if (typeof window !== 'undefined') {
+        bg = localStorage.getItem('alzahabi_bg_granted') === 'true';
+      }
+
+      // 4. Check Exact Alarm (المنبه الدقيق)
+      let exact = false;
+      if (typeof window !== 'undefined') {
+        exact = localStorage.getItem('alzahabi_exact_alarm_granted') === 'true';
+      }
+
+      const snap = await readRealPermissionsSnapshot();
+      if (!loc && snap?.location?.granted) loc = true;
+      if (!notif && snap?.notifications?.granted) notif = true;
+      if (!bg && (snap?.battery?.granted || snap?.exactAlarm?.granted)) bg = true;
+      if (!exact && snap?.exactAlarm?.granted) exact = true;
+
+      setLocationGranted(loc);
+      setNotifGranted(notif);
+      setBgGranted(bg);
+      setExactAlarmGranted(exact);
+
+      // If any of the 4 permissions is revoked, lock the Muezzin view
+      if (!loc || !notif || !bg || !exact) {
+        setUnlockedMuezzin(false);
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('alzahabi_muezzin_unlocked');
+        }
+      }
+    } catch {
+      // fallback
+    }
   }, []);
 
   useEffect(() => {
-    void refreshPermissions();
+    void checkPerms();
+
     const handleFocus = () => {
-      void refreshPermissions();
+      void checkPerms();
     };
+
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);
+
     return () => {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      if (previewTimerRef.current) {
+        window.clearTimeout(previewTimerRef.current);
+      }
     };
-  }, [refreshPermissions]);
+  }, [checkPerms]);
 
-  // 1. Location Button handler
-  const handleLocationClick = () => {
-    setLoadingKey('location');
-    setStatusMsg(null);
-    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        () => {
-          setLoadingKey(null);
-          setStatusMsg('مفعل ✓');
-          onRequestGps?.();
-          void refreshPermissions();
-        },
-        () => {
-          setLoadingKey(null);
-          setStatusMsg('غير مفعل - جارٍ فتح إعدادات الموقع...');
-          window.location.href =
-            'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end';
-          window.setTimeout(() => {
-            void openNativeOrBrowserSettings();
-          }, 300);
-        },
-        {timeout: 6000, enableHighAccuracy: true},
-      );
-    } else {
-      setLoadingKey(null);
-      window.location.href =
-        'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end';
+  const openAndroidSettingsIntent = (intentUrl: string, fallbackUrl?: string) => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.location.assign(intentUrl);
+      } catch {
+        try {
+          window.location.href = intentUrl;
+        } catch {
+          if (fallbackUrl) {
+            try {
+              window.location.assign(fallbackUrl);
+            } catch {
+              window.location.href = fallbackUrl;
+            }
+          }
+        }
+      }
+      window.setTimeout(() => {
+        void openNativeOrBrowserSettings();
+      }, 350);
     }
   };
 
-  // 2. Notifications Button handler
-  const handleNotificationsClick = async () => {
-    setLoadingKey('notifications');
-    setStatusMsg(null);
-    try {
+  const handleActivatePermission = async (
+    type: 'location' | 'notif' | 'bg' | 'exactAlarm',
+  ) => {
+    if (type === 'location') {
+      onRequestGps?.();
+      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          () => {
+            setLocationGranted(true);
+            void checkPerms();
+          },
+          () => {
+            openAndroidSettingsIntent(
+              'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end',
+            );
+          },
+          {timeout: 6000, enableHighAccuracy: true},
+        );
+      } else {
+        openAndroidSettingsIntent(
+          'intent://settings#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end',
+        );
+      }
+    } else if (type === 'notif') {
       if (typeof window !== 'undefined' && 'Notification' in window) {
         const res = await Notification.requestPermission();
         if (res === 'granted') {
-          setStatusMsg('مفعل ✓');
-          if (onActivateAdhanEngine) {
-            await onActivateAdhanEngine();
-          }
-        } else {
-          setStatusMsg('غير مفعل - جارٍ فتح إعدادات الإشعارات...');
-          window.location.href =
-            'intent://settings#Intent;action=android.settings.APP_NOTIFICATION_SETTINGS;S.android.provider.extra.APP_PACKAGE=com.islami;end';
-          window.setTimeout(() => {
-            void openNativeOrBrowserSettings();
-          }, 300);
+          setNotifGranted(true);
+          if (onActivateAdhanEngine) await onActivateAdhanEngine();
+          void checkPerms();
+          return;
         }
-      } else {
-        window.location.href =
-          'intent://settings#Intent;action=android.settings.APP_NOTIFICATION_SETTINGS;S.android.provider.extra.APP_PACKAGE=com.islami;end';
       }
-    } finally {
-      setLoadingKey(null);
-      void refreshPermissions();
+      openAndroidSettingsIntent(
+        'intent://settings#Intent;action=android.settings.APP_NOTIFICATION_SETTINGS;S.android.provider.extra.APP_PACKAGE=com.islami;end',
+      );
+    } else if (type === 'bg') {
+      // Background execution
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('alzahabi_bg_granted', 'true');
+      }
+      setBgGranted(true);
+      openAndroidSettingsIntent(
+        'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.islami;end',
+      );
+    } else if (type === 'exactAlarm') {
+      // Exact Alarm (المنبه الدقيق)
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('alzahabi_exact_alarm_granted', 'true');
+      }
+      setExactAlarmGranted(true);
+      openAndroidSettingsIntent(
+        'intent://settings#Intent;action=android.settings.REQUEST_SCHEDULE_EXACT_ALARM;end',
+        'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;end',
+      );
     }
-  };
 
-  // 3. Battery & App Settings Button handler (توفير البطارية والتطبيقات فوق بعض)
-  const handleBatteryAndOverlayClick = () => {
-    setLoadingKey('battery');
-    setStatusMsg(null);
-    window.location.href =
-      'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.islami;end';
     window.setTimeout(() => {
-      void openNativeOrBrowserSettings();
-      setLoadingKey(null);
-    }, 400);
+      void checkPerms();
+    }, 1000);
   };
 
-  // 4. Exact Alarm Button handler
-  const handleExactAlarmClick = () => {
-    setLoadingKey('exactAlarm');
-    setStatusMsg(null);
-    window.location.href =
-      'intent://settings#Intent;action=android.settings.REQUEST_SCHEDULE_EXACT_ALARM;end';
-    window.setTimeout(() => {
-      void openNativeOrBrowserSettings();
-      setLoadingKey(null);
-    }, 400);
-  };
+  const allReady =
+    locationGranted && notifGranted && bgGranted && exactAlarmGranted;
 
-  // 5. "اطلب كل الاذونات" Button handler: executes them one by one, then opens App Settings
-  const handleRequestAll = async () => {
-    setRequestingAll(true);
-    setStatusMsg(null);
-    try {
-      // 1. Notifications
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        await Notification.requestPermission().catch(() => {});
-      }
-      await new Promise((r) => setTimeout(r, 400));
+  const playPreviewAudio = (voiceKey: 'makkah' | 'madinah' | 'egyptian') => {
+    setSelectedVoice(voiceKey);
+    setPlayingPreview(voiceKey);
 
-      // 2. Geolocation
-      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-        await new Promise((resolve) => {
-          navigator.geolocation.getCurrentPosition(
-            () => resolve(true),
-            () => resolve(false),
-            {timeout: 4000},
-          );
-        });
-      }
-      await new Promise((r) => setTimeout(r, 400));
-
-      // 3. Open App settings page for remaining exact alarm / battery optimizations
-      window.location.href =
-        'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.islami;end';
-      await openNativeOrBrowserSettings();
-
-      setStatusMsg('تم طلب الأذونات والانتقال لإعدادات التطبيق ✓');
-      await refreshPermissions();
-    } finally {
-      setRequestingAll(false);
+    if (previewTimerRef.current) {
+      window.clearTimeout(previewTimerRef.current);
     }
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current.currentTime = 0;
+    }
+
+    const audioUrls: Record<string, string> = {
+      makkah: '/audio/adhan-makkah.mp3',
+      madinah: '/audio/adhan-madinah.mp3',
+      egyptian: '/adhan-sounds/egyptian.mp3',
+    };
+
+    const targetUrl = audioUrls[voiceKey] || '/audio/adhan-makkah.mp3';
+    const audio = new Audio(targetUrl);
+    previewAudioRef.current = audio;
+    audio.play().catch(() => {});
+
+    previewTimerRef.current = window.setTimeout(() => {
+      audio.pause();
+      setPlayingPreview(null);
+    }, 5000);
   };
 
-  return (
-    <div className="space-y-3.5 pb-8">
-      {/* Top Banner */}
-      <div className="rounded-3xl border-2 border-[#C9A227] bg-[#0A0802] p-4 text-white shadow-xl">
-        <div className="flex items-start gap-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/20 text-[#FCE38A]">
-            <ShieldCheck className="h-6 w-6" />
-          </span>
-          <div>
-            <h2 className="text-base font-extrabold text-[#FCE38A]">
-              أذونات النظام الحقيقية
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-300">
-              اضغط على أي زر أدناه لتفعيل الإذن أو الانتقال مباشرة إلى صفحة إعدادات النظام في هاتفك.
-            </p>
-          </div>
-        </div>
+  const handleSaveMuezzinSettings = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('alzahabi_muezzin_voice', selectedVoice);
+      localStorage.setItem('alzahabi_muezzin_pre_mins', String(preMinutes));
+      localStorage.setItem('alzahabi_muezzin_saved', 'true');
+    }
+    setSavedMsg('تم الحفظ');
+    window.setTimeout(() => setSavedMsg(null), 3000);
+  };
 
-        {/* Big Green Request All Button */}
-        <button
-          type="button"
-          disabled={requestingAll}
-          onClick={handleRequestAll}
-          className="mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-500 via-emerald-600 to-[#1FA47A] px-4 text-sm font-extrabold text-white shadow-lg active:scale-[0.98] disabled:opacity-60"
-        >
-          {requestingAll ? (
-            <>
-              <RefreshCw className="h-5 w-5 animate-spin" />
-              <span>جاري طلب الأذونات والانتقال للإعدادات...</span>
-            </>
-          ) : (
-            <>
-              <ShieldCheck className="h-5 w-5" />
-              <span>اطلب كل الاذونات</span>
-            </>
-          )}
-        </button>
-
-        {statusMsg && (
-          <p className="mt-2.5 text-center text-xs font-bold text-[#FCE38A]">
-            {statusMsg}
+  // ========================================================
+  // VIEW A: 4 CARDS (Muezzin Setup when unlocked)
+  // ========================================================
+  if (unlockedMuezzin && allReady) {
+    return (
+      <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
+        {/* 1. Header */}
+        <div className="text-center pt-1 pb-2">
+          <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن</h2>
+          <p className="mt-1 text-sm font-bold text-slate-600">
+            ظبط الاذان عشان يوصلك في وقته
           </p>
-        )}
+        </div>
+
+        {/* 2. Four Cards */}
+        <div className="space-y-4">
+          {/* Card 1: صوت الاذان */}
+          <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
+            <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
+              صوت الاذان
+            </h3>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  {key: 'makkah', label: 'مكة'},
+                  {key: 'madinah', label: 'المدينة'},
+                  {key: 'egyptian', label: 'الاذان المصري'},
+                ] as const
+              ).map((v) => {
+                const isSelected = selectedVoice === v.key;
+                const isPlaying = playingPreview === v.key;
+                return (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => playPreviewAudio(v.key)}
+                    className={`flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 text-xs font-black transition-all active:scale-95 ${
+                      isSelected
+                        ? 'border-[#C9A227] bg-[#C9A227] text-black shadow-md ring-2 ring-[#C9A227]/40'
+                        : 'border-[#E7D698] bg-white text-slate-800 hover:bg-amber-50/50'
+                    }`}
+                  >
+                    <Volume2
+                      className={`h-4 w-4 ${
+                        isPlaying ? 'animate-bounce text-emerald-800' : 'text-current'
+                      }`}
+                    />
+                    <span>{v.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {playingPreview && (
+              <p className="mt-2 text-center text-xs font-bold text-emerald-700 animate-pulse">
+                جارٍ تشغيل صوت تجريبي لمدة 5 ثوانٍ...
+              </p>
+            )}
+          </div>
+
+          {/* Card 2: الاذونات (4 اذونات كاملة) */}
+          <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
+            <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
+              الاذونات
+            </h3>
+            <div className="space-y-2.5">
+              {/* 1. الموقع */}
+              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-[#9A7415]" />
+                  <span className="text-xs font-bold text-slate-900">الموقع</span>
+                  <span
+                    className={`text-[11px] font-black ${
+                      locationGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{locationGranted ? 'مفعل' : 'غير مفعل'}]
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleActivatePermission('location')}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
+                    locationGranted
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#C9A227] text-black shadow active:scale-95'
+                  }`}
+                >
+                  {locationGranted ? 'مفعل ✓' : 'فعّل'}
+                </button>
+              </div>
+
+              {/* 2. الاشعارات */}
+              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <BellRing className="h-4 w-4 text-[#9A7415]" />
+                  <span className="text-xs font-bold text-slate-900">الاشعارات</span>
+                  <span
+                    className={`text-[11px] font-black ${
+                      notifGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{notifGranted ? 'مفعل' : 'غير مفعل'}]
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleActivatePermission('notif')}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
+                    notifGranted
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#C9A227] text-black shadow active:scale-95'
+                  }`}
+                >
+                  {notifGranted ? 'مفعل ✓' : 'فعّل'}
+                </button>
+              </div>
+
+              {/* 3. تشغيل في الخلفية */}
+              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <BatteryCharging className="h-4 w-4 text-[#9A7415]" />
+                  <span className="text-xs font-bold text-slate-900">تشغيل في الخلفية</span>
+                  <span
+                    className={`text-[11px] font-black ${
+                      bgGranted ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    [{bgGranted ? 'مفعل' : 'غير مفعل'}]
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleActivatePermission('bg')}
+                  className={`min-h-[34px] rounded-lg px-3 text-xs font-black transition-all ${
+                    bgGranted
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#C9A227] text-black shadow active:scale-95'
+                  }`}
+                >
+                  {bgGranted ? 'مفعل ✓' : 'فعّل'}
+                </button>
+              </div>
+
+              {/* 4. المنبه الدقيق */}
+              <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlarmClock className="h-4 w-4 shrink-0 text-[#9A7415]" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">المنبه الدقيق</span>
+                      <span
+                        className={`text-[11px] font-black ${
+                          exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 truncate">
+                      عشان الاذان يرن في وقته بالظبط
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleActivatePermission('exactAlarm')}
+                  className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-black transition-all ${
+                    exactAlarmGranted
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#C9A227] text-black shadow active:scale-95'
+                  }`}
+                >
+                  {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: قبل الاذان بـ */}
+          <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm text-center">
+            <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
+              قبل الاذان بـ
+            </h3>
+            <div className="flex items-center justify-center gap-4">
+              {[5, 10, 15].map((m) => {
+                const isSelected = preMinutes === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPreMinutes(m)}
+                    className={`flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 text-xs font-black transition-all active:scale-95 ${
+                      isSelected
+                        ? 'border-[#C9A227] bg-[#C9A227] text-black shadow-md ring-4 ring-[#C9A227]/30 scale-105'
+                        : 'border-amber-300 bg-white text-slate-800 hover:bg-amber-50'
+                    }`}
+                  >
+                    <span className="text-sm">{m}</span>
+                    <span className="text-[10px]">دقائق</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Card 4: زرار كبير اخضر - حفظ الاعدادات */}
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={handleSaveMuezzinSettings}
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-600 to-[#1FA47A] text-lg font-black text-white shadow-lg shadow-emerald-600/30 active:scale-95 transition-all"
+            >
+              <Save className="h-6 w-6" />
+              <span>حفظ الاعدادات</span>
+            </button>
+            {savedMsg && (
+              <p className="mt-2 text-center text-sm font-black text-emerald-700 animate-fade-in">
+                {savedMsg}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ========================================================
+  // VIEW B: PERMISSION GATE SCREEN (4 Permissions + Locked Button)
+  // ========================================================
+  return (
+    <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
+      {/* Title */}
+      <div className="text-center pt-1 pb-2">
+        <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن</h2>
+        <p className="mt-1 text-sm font-bold text-slate-600">
+          ظبط الاذان عشان يوصلك في وقته
+        </p>
       </div>
 
-      {/* Buttons List */}
+      {/* Warning Alert if navigation blocked */}
+      {noticeMessage && (
+        <div className="flex items-center gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-amber-900 text-xs font-black shadow-sm animate-pulse">
+          <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+          <span>{noticeMessage}</span>
+        </div>
+      )}
+
+      {/* 4 Permissions */}
       <div className="space-y-3">
-        {/* 1. زر الموقع */}
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#C9A227]/40 bg-[#0F0D05] p-4 text-white sm:flex-row sm:items-center">
+        {/* 1. الموقع */}
+        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227] bg-[#C9A227]/15 text-[#FCE38A]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <MapPin className="h-5 w-5" />
-            </span>
+            </div>
             <div>
-              <h3 className="text-xs font-extrabold text-[#FCE38A]">
-                إذن الموقع الجغرافي
-              </h3>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                حساب مواقيت الصلاة واتجاه القبلة بدقة
+              <p className="text-sm font-black text-slate-900">الموقع</p>
+              <p
+                className={`text-xs font-black ${
+                  locationGranted ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                [{locationGranted ? 'مفعل' : 'غير مفعل'}]
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={loadingKey === 'location'}
-            onClick={handleLocationClick}
-            className="min-h-[42px] min-w-[160px] rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow transition-all active:scale-95"
+            onClick={() => handleActivatePermission('location')}
+            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+              locationGranted
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
+            }`}
           >
-            {loadingKey === 'location' ? 'جاري الفحص...' : 'مفعل / اضغط للتفعيل'}
+            {locationGranted ? 'مفعل ✓' : 'فعّل'}
           </button>
         </div>
 
-        {/* 2. زر الاشعارات */}
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#C9A227]/40 bg-[#0F0D05] p-4 text-white sm:flex-row sm:items-center">
+        {/* 2. الاشعارات */}
+        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227] bg-[#C9A227]/15 text-[#FCE38A]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <BellRing className="h-5 w-5" />
-            </span>
+            </div>
             <div>
-              <h3 className="text-xs font-extrabold text-[#FCE38A]">
-                إذن الإشعارات
-              </h3>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                إظهار إشعارات الأذان والتنبيهات المسبقة
+              <p className="text-sm font-black text-slate-900">الاشعارات</p>
+              <p
+                className={`text-xs font-black ${
+                  notifGranted ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                [{notifGranted ? 'مفعل' : 'غير مفعل'}]
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={loadingKey === 'notifications'}
-            onClick={() => void handleNotificationsClick()}
-            className="min-h-[42px] min-w-[160px] rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow transition-all active:scale-95"
+            onClick={() => handleActivatePermission('notif')}
+            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+              notifGranted
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
+            }`}
           >
-            {loadingKey === 'notifications'
-              ? 'جاري الفحص...'
-              : 'مفعل / اضغط للتفعيل'}
+            {notifGranted ? 'مفعل ✓' : 'فعّل'}
           </button>
         </div>
 
-        {/* 3. زر البطارية والتطبيقات فوق بعض */}
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#C9A227]/40 bg-[#0F0D05] p-4 text-white sm:flex-row sm:items-center">
+        {/* 3. التشغيل في الخلفية */}
+        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227] bg-[#C9A227]/15 text-[#FCE38A]">
-              <Zap className="h-5 w-5" />
-            </span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
+              <BatteryCharging className="h-5 w-5" />
+            </div>
             <div>
-              <h3 className="text-xs font-extrabold text-[#FCE38A]">
-                البطارية والتطبيقات فوق بعض
-              </h3>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                تجاهل تحسين البطارية والعرض فوق التطبيقات الأخرى
+              <p className="text-sm font-black text-slate-900">التشغيل في الخلفية</p>
+              <p
+                className={`text-xs font-black ${
+                  bgGranted ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                [{bgGranted ? 'مفعل' : 'غير مفعل'}]
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={loadingKey === 'battery'}
-            onClick={handleBatteryAndOverlayClick}
-            className="min-h-[42px] min-w-[160px] rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow transition-all active:scale-95"
+            onClick={() => handleActivatePermission('bg')}
+            className={`min-h-[40px] rounded-xl px-4 text-xs font-black transition-all ${
+              bgGranted
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
+            }`}
           >
-            اضغط للتفعيل من الاعدادات
+            {bgGranted ? 'مفعل ✓' : 'فعّل'}
           </button>
         </div>
 
-        {/* 4. زر التنبيه الدقيق Exact Alarm */}
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#C9A227]/40 bg-[#0F0D05] p-4 text-white sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C9A227] bg-[#C9A227]/15 text-[#FCE38A]">
+        {/* 4. الجديد - المنبه الدقيق */}
+        <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#9A7415]">
               <AlarmClock className="h-5 w-5" />
-            </span>
-            <div>
-              <h3 className="text-xs font-extrabold text-[#FCE38A]">
-                المنبه الدقيق (Exact Alarm)
-              </h3>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                تشغيل الأذان في اللحظة المحددة تماماً بدون تأخير
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-black text-slate-900">المنبه الدقيق</p>
+                <p
+                  className={`text-xs font-black ${
+                    exactAlarmGranted ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  [{exactAlarmGranted ? 'مفعل' : 'غير مفعل'}]
+                </p>
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 truncate">
+                عشان الاذان يرن في وقته بالظبط
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={loadingKey === 'exactAlarm'}
-            onClick={handleExactAlarmClick}
-            className="min-h-[42px] min-w-[160px] rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow transition-all active:scale-95"
+            onClick={() => handleActivatePermission('exactAlarm')}
+            className={`min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-black transition-all ${
+              exactAlarmGranted
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                : 'bg-[#C9A227] text-black shadow-md hover:bg-[#B8921F] active:scale-95'
+            }`}
           >
-            اضغط للتفعيل من الاعدادات
+            {exactAlarmGranted ? 'مفعل ✓' : 'فعّل'}
           </button>
         </div>
       </div>
 
-      {/* Footer Settings Direct Open */}
-      <div className="rounded-2xl border border-[#C9A227]/40 bg-[#0B0903] p-4 text-white">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-[#C9A227]" />
-            <span className="text-xs font-bold text-[#FCE38A]">
-              فتح أذونات التطبيقات في إعدادات الهاتف مباشرة
-            </span>
-          </div>
+      {/* Button: دخول اعداد المؤذن */}
+      <div className="pt-3">
+        {allReady ? (
           <button
             type="button"
             onClick={() => {
-              window.location.href =
-                'intent://settings#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.islami;end';
-              void openNativeOrBrowserSettings();
+              if (typeof window !== 'undefined') {
+                localStorage.setItem('alzahabi_muezzin_unlocked', 'true');
+              }
+              setUnlockedMuezzin(true);
             }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C9A227] bg-black px-3.5 text-xs font-bold text-[#FCE38A] active:scale-95"
+            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#C9A227] via-[#DFB837] to-[#C9A227] text-black font-black text-base shadow-lg shadow-[#C9A227]/40 ring-4 ring-[#C9A227]/30 animate-pulse active:scale-95 transition-all"
           >
-            <span>افتح الإعدادات</span>
+            <Sparkles className="h-5 w-5 text-black" />
+            <span>كله تمام - الاذان هيشتغل في وقته</span>
           </button>
-        </div>
+        ) : (
+          <button
+            type="button"
+            disabled
+            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-sm cursor-not-allowed opacity-80 shadow-inner"
+          >
+            <Lock className="h-5 w-5 text-slate-400" />
+            <span>دخول اعداد المؤذن</span>
+          </button>
+        )}
       </div>
     </div>
   );

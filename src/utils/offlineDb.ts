@@ -50,6 +50,18 @@ export interface StoredVoiceAyahResult {
   isAyahCorrect: boolean;
 }
 
+export interface MushafiRecord {
+  id: string;
+  createdAt: number;
+  surahNumber: number;
+  surahName: string;
+  recitationMode: 'ayah' | 'surah';
+  totalAyahs: number;
+  durationSec: number;
+  isEnhanced: boolean;
+  audioBlob: Blob | null;
+}
+
 export interface VoiceHistoryRecord {
   id: string;
   createdAt: number;
@@ -452,6 +464,73 @@ export async function listVoiceHistoryRecords(): Promise<VoiceHistoryRecord[]> {
 }
 
 export async function deleteVoiceHistoryRecord(id: string): Promise<void> {
+  const db = await openOfflineDb();
+  if (!db || !id) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_VOICE_HISTORY, 'readwrite');
+      const store = tx.objectStore(STORE_VOICE_HISTORY);
+      store.delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+const MUSHAFI_IDB_PREFIX = 'mushafi_';
+
+export async function saveMushafiRecord(record: MushafiRecord): Promise<void> {
+  const db = await openOfflineDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_VOICE_HISTORY, 'readwrite');
+      const store = tx.objectStore(STORE_VOICE_HISTORY);
+      const id = record.id.startsWith(MUSHAFI_IDB_PREFIX)
+        ? record.id
+        : `${MUSHAFI_IDB_PREFIX}${record.id}`;
+      store.put({...record, id});
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function listMushafiRecords(): Promise<MushafiRecord[]> {
+  const db = await openOfflineDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_VOICE_HISTORY, 'readonly');
+      const store = tx.objectStore(STORE_VOICE_HISTORY);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const raw = Array.isArray(req.result) ? req.result : [];
+        const items = raw.filter(
+          (r: unknown): r is MushafiRecord =>
+            Boolean(
+              r &&
+                typeof r === 'object' &&
+                'id' in r &&
+                typeof (r as {id: unknown}).id === 'string' &&
+                (r as {id: string}).id.startsWith(MUSHAFI_IDB_PREFIX),
+            ),
+        );
+        items.sort((a, b) => b.createdAt - a.createdAt);
+        resolve(items);
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+export async function deleteMushafiRecord(id: string): Promise<void> {
   const db = await openOfflineDb();
   if (!db || !id) return;
   return new Promise((resolve) => {

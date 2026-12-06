@@ -411,9 +411,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     },
     {
       id: 'voice_test',
-      titleAr: 'اختبر صوتك',
-      subtitleAr: 'سجل تلاوتك وصحح الأخطاء',
-      badgeAr: 'مصحح صوتي',
+      titleAr: 'سجل القران بصوتي',
+      subtitleAr: 'سجل قراءتك للقرآن واحفظها في مصحفي',
+      badgeAr: 'مصحفي الصوتي',
       icon: <AudioLines className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('voice_test'),
     },
