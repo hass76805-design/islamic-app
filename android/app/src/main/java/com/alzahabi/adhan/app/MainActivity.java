@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SystemPermissionsPlugin.class);
         registerPlugin(NativeAdhanSchedulerPlugin.class);
+        registerPlugin(com.islami.MainActivity.IslamiSettingsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

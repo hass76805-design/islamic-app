@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import {
   launchAndroidSettingIntent,
+  openNativeBatterySettings,
+  openNativeExactAlarmSettings,
+  openNativeOverlaySettings,
   readRealPermissionsSnapshot,
-  requestRealBatteryPersistencePermission,
-  requestRealExactAlarmPermission,
-  requestRealOverlayPermission,
 } from '../utils/permissions';
 
 export interface PermissionsViewProps {
@@ -33,19 +33,20 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   onActivateAdhanEngine,
   noticeMessage,
 }) => {
-  // 5 Permissions state (Real values only - no fake localStorage)
+  // حالة الأذونات الخمسة الحقيقية (بدون أي أذونات وهمية أو localStorage متسرع)
   const [locationGranted, setLocationGranted] = useState<boolean>(false);
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
   const [bgGranted, setBgGranted] = useState<boolean>(false);
   const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean>(false);
   const [overlayGranted, setOverlayGranted] = useState<boolean>(false);
 
-  // Background Permission Prompt Dialog
+  // نافذة تأكيد إذن تشغيل في الخلفية
   const [showBatteryDialog, setShowBatteryDialog] = useState<boolean>(false);
 
-  // Muezzin Setup Screen State
+  // فتح صفحة إعداد المؤذن عند اكتمال الأذونات
   const [unlockedMuezzin, setUnlockedMuezzin] = useState<boolean>(false);
 
+  // خيارات المؤذن
   const [selectedVoice, setSelectedVoice] = useState<'makkah' | 'madinah' | 'egyptian'>(() => {
     if (typeof window !== 'undefined') {
       const v = localStorage.getItem('alzahabi_muezzin_voice');
@@ -67,7 +68,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimerRef = useRef<number | null>(null);
 
-  // Haptic feedback vibration
+  // اهتزاز لمسي خفيف
   const triggerHaptic = () => {
     try {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -78,10 +79,10 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
   };
 
-  // Check real state of all 5 permissions from real Android / Browser APIs
+  // فحص الحالة الحقيقية من أندرويد والمتصفح
   const checkPerms = useCallback(async () => {
     try {
-      // 1. Check Location
+      // 1. فحص الموقع
       let loc = false;
       if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
         try {
@@ -92,13 +93,13 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         }
       }
 
-      // 2. Check Notifications
+      // 2. فحص الإشعارات
       let notif = false;
       if (typeof window !== 'undefined' && 'Notification' in window) {
         if (Notification.permission === 'granted') notif = true;
       }
 
-      // 3, 4, 5. Real Android snapshot from native plugins / system APIs
+      // 3، 4، 5. الاستعلام الحقيقي من أندرويد عبر البلاجن الأصلي
       const snap = await readRealPermissionsSnapshot();
       if (!loc && snap?.location?.granted) loc = true;
       if (!notif && snap?.notifications?.granted) notif = true;
@@ -113,7 +114,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
       setExactAlarmGranted(exact);
       setOverlayGranted(overlay);
 
-      // If any of the 5 is revoked or not granted, lock Muezzin view
+      // إذا فُقد أي إذن يُعاد إغلاق صفحة المؤذن تلقائياً
       if (!loc || !notif || !bg || !exact || !overlay) {
         setUnlockedMuezzin(false);
       }
@@ -122,7 +123,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
   }, []);
 
-  // Re-check automatically whenever user returns from Android Settings
+  // فحص تلقائي فور العودة للتطبيق من إعدادات أندرويد
   useEffect(() => {
     void checkPerms();
 
@@ -146,8 +147,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   }, [checkPerms]);
 
   // ========================================================
-  // Individual Permission Activation Handlers
-  // No fake localStorage - only triggers real intent/request
+  // معالجات تفعيل الأذونات باستخدام Native Intent حقيقي
   // ========================================================
   const handleActivatePermission = async (
     type: 'location' | 'notif' | 'bg' | 'exactAlarm' | 'overlay',
@@ -183,24 +183,14 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         'package:com.islami',
       );
     } else if (type === 'bg') {
-      // Show required message dialog before opening battery settings
+      // إظهار الرسالة المطلوبة قبل فتح إعدادات البطارية
       setShowBatteryDialog(true);
     } else if (type === 'exactAlarm') {
-      // Request exact alarm via native plugin & launch real Android Intent
-      // NOTE: Does NOT write "مفعل" prematurely. Only checks when user returns!
-      void requestRealExactAlarmPermission();
-      void launchAndroidSettingIntent(
-        'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-        'package:com.islami',
-      );
+      // استدعاء دالة Native Java الحقيقية عبر Intent المنبه الدقيق
+      await openNativeExactAlarmSettings();
     } else if (type === 'overlay') {
-      // Request overlay permission via native plugin & launch real Android Intent
-      // NOTE: Does NOT write "مفعل" prematurely. Only checks when user returns!
-      void requestRealOverlayPermission();
-      void launchAndroidSettingIntent(
-        'android.settings.action.MANAGE_OVERLAY_PERMISSION',
-        'package:com.islami',
-      );
+      // استدعاء دالة Native Java الحقيقية عبر Intent الظهور فوق التطبيقات
+      await openNativeOverlaySettings();
     }
 
     window.setTimeout(() => {
@@ -208,36 +198,29 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }, 1000);
   };
 
-  // Confirm Battery Exemption: Opens real battery settings
-  // Does NOT write "مفعل" prematurely; only updates when user returns!
-  const handleConfirmBatteryPermission = () => {
+  // تأكيد إذن البطارية: فتح صفحة تجاهل تحسين البطارية عبر Intent حقيقي
+  const handleConfirmBatteryPermission = async () => {
     triggerHaptic();
     setShowBatteryDialog(false);
-    void requestRealBatteryPersistencePermission();
-    void launchAndroidSettingIntent(
-      'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-      'package:com.islami',
-    );
+    await openNativeBatterySettings();
     window.setTimeout(() => {
       void checkPerms();
     }, 800);
   };
 
-  // Cancel Battery Exemption
   const handleCancelBatteryPermission = () => {
     triggerHaptic();
     setShowBatteryDialog(false);
   };
 
   // ========================================================
-  // "افتح كل الاذونات مرة واحدة" - Sequentially opens all 5
-  // Waiting 800ms between each one without premature return!
+  // زرار "افتح كل الاذونات مرة واحدة" - تتابع الـ 5 بالترتيب مع 800ms
   // ========================================================
   const handleOpenAllPermissionsAtOnce = async () => {
     triggerHaptic();
     const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // 1. الموقع (Location)
+    // 1. الموقع
     try {
       if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.getCurrentPosition(
@@ -251,7 +234,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
     await delay(800);
 
-    // 2. الاشعارات (Notifications)
+    // 2. الإشعارات
     try {
       if (typeof window !== 'undefined' && 'Notification' in window) {
         await Notification.requestPermission().catch(() => {});
@@ -264,37 +247,25 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
     }
     await delay(800);
 
-    // 3. البطارية (Battery Optimization)
+    // 3. البطارية عبر Native Intent
     try {
-      void requestRealBatteryPersistencePermission();
-      void launchAndroidSettingIntent(
-        'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-        'package:com.islami',
-      );
+      await openNativeBatterySettings();
     } catch {
       // ignore
     }
     await delay(800);
 
-    // 4. المنبه الدقيق (Exact Alarm)
+    // 4. المنبه الدقيق عبر Native Intent
     try {
-      void requestRealExactAlarmPermission();
-      void launchAndroidSettingIntent(
-        'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-        'package:com.islami',
-      );
+      await openNativeExactAlarmSettings();
     } catch {
       // ignore
     }
     await delay(800);
 
-    // 5. فوق التطبيقات (Overlay)
+    // 5. الظهور فوق التطبيقات عبر Native Intent
     try {
-      void requestRealOverlayPermission();
-      void launchAndroidSettingIntent(
-        'android.settings.action.MANAGE_OVERLAY_PERMISSION',
-        'package:com.islami',
-      );
+      await openNativeOverlaySettings();
     } catch {
       // ignore
     }
@@ -353,12 +324,12 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   };
 
   // ========================================================
-  // VIEW A: 4 CARDS (Muezzin Setup when unlocked)
+  // الواجهة (أ): الـ 4 كروت عند اكتمال الأذونات ودخول إعداد المؤذن
   // ========================================================
   if (unlockedMuezzin && allReady) {
     return (
       <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
-        {/* 1. Header */}
+        {/* عنوان رئيسي */}
         <div className="text-center pt-1 pb-2">
           <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن</h2>
           <p className="mt-1 text-sm font-bold text-slate-600">
@@ -366,9 +337,9 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
           </p>
         </div>
 
-        {/* 2. Four Cards */}
+        {/* الكروت الأربعة */}
         <div className="space-y-4">
-          {/* Card 1: صوت الاذان */}
+          {/* الكارت الأول: صوت الاذان */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
               صوت الاذان
@@ -411,7 +382,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             )}
           </div>
 
-          {/* Card 2: الاذونات (الـ 5 كاملة) */}
+          {/* الكارت الثاني: الاذونات (الـ 5 كاملة) */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
               الاذونات
@@ -521,7 +492,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
                 </button>
               </div>
 
-              {/* 5. الظهور فوق التطبيقات */}
+              {/* 5. الظهور فوق التطبيقات الاخرى */}
               <div className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-white px-3 py-2">
                 <div className="flex items-center gap-2">
                   <Layers className="h-4 w-4 text-[#9A7415]" />
@@ -549,7 +520,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             </div>
           </div>
 
-          {/* Card 3: قبل الاذان بـ */}
+          {/* الكارت الثالث: قبل الاذان بـ */}
           <div className="rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-4 shadow-sm text-center">
             <h3 className="mb-3 text-base font-extrabold text-[#8A6710]">
               قبل الاذان بـ
@@ -579,7 +550,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             </div>
           </div>
 
-          {/* Card 4: زرار كبير اخضر - حفظ الاعدادات */}
+          {/* الكارت الرابع: زرار كبير اخضر - حفظ الاعدادات */}
           <div className="pt-2">
             <button
               type="button"
@@ -601,11 +572,11 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
   }
 
   // ========================================================
-  // VIEW B: PERMISSION GATE SCREEN (5 Permissions + Locked Button)
+  // الواجهة (ب): شاشة قفل الأذونات الـ 5 حتى يتم تفعيلها
   // ========================================================
   return (
     <div className="mx-auto max-w-lg space-y-4 rounded-3xl bg-white p-5 text-slate-900 shadow-xl border border-amber-100">
-      {/* Title */}
+      {/* عنوان رئيسي */}
       <div className="text-center pt-1 pb-1">
         <h2 className="text-2xl font-black text-[#9A7415]">إعداد المؤذن والأذونات</h2>
         <p className="mt-1 text-sm font-bold text-slate-600">
@@ -613,7 +584,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </p>
       </div>
 
-      {/* Button: افتح كل الاذونات مرة واحدة (Sequential with 800ms delay) */}
+      {/* زرار: افتح كل الاذونات مرة واحدة */}
       <div>
         <button
           type="button"
@@ -625,7 +596,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </button>
       </div>
 
-      {/* Warning Alert if navigation blocked */}
+      {/* تنبيه تحذيري إذا حاول المستخدم التخطي */}
       {noticeMessage && (
         <div className="flex items-center gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-amber-900 text-xs font-black shadow-sm animate-pulse">
           <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
@@ -633,7 +604,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </div>
       )}
 
-      {/* 5 Permissions */}
+      {/* قائمة الأذونات الخمسة */}
       <div className="space-y-3">
         {/* 1. الموقع */}
         <div className="flex items-center justify-between rounded-2xl border-2 border-[#E7D698] bg-[#FFFDF5] p-3.5 shadow-sm">
@@ -776,7 +747,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
             </button>
           </div>
 
-          {/* Red warning note if exact alarm not granted */}
+          {/* تنبيه تحذيري أحمر عند عدم تفعيل المنبه الدقيق */}
           {!exactAlarmGranted && (
             <div className="flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 animate-pulse">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -821,7 +792,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         </div>
       </div>
 
-      {/* Button: دخول اعداد المؤذن */}
+      {/* زرار: دخول اعداد المؤذن */}
       <div className="pt-3">
         {allReady ? (
           <button
@@ -847,9 +818,7 @@ export const PermissionsView: React.FC<PermissionsViewProps> = ({
         )}
       </div>
 
-      {/* ========================================================
-          MODAL: REQUIRED BATTERY MESSAGE BEFORE OPENING SETTINGS
-      ======================================================== */}
+      {/* نافذة تأكيد إذن البطارية والتشغيل في الخلفية */}
       {showBatteryDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-5 shadow-2xl border-2 border-[#C9A227] text-center">

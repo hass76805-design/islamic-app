@@ -1,5 +1,9 @@
 import {App} from '@capacitor/app';
-import {Capacitor, type PermissionState as CapPermissionState, registerPlugin} from '@capacitor/core';
+import {
+  Capacitor,
+  type PermissionState as CapPermissionState,
+  registerPlugin,
+} from '@capacitor/core';
 import {Geolocation} from '@capacitor/geolocation';
 import {LocalNotifications} from '@capacitor/local-notifications';
 
@@ -27,6 +31,25 @@ export type RealPermissionSnapshot = Record<
   PermissionEntryState
 >;
 
+// =========================================================================
+// 1. تعريف بلاجن IslamiSettings المكتوب في MainActivity.java
+// =========================================================================
+export interface IslamiSettingsNativePlugin {
+  openBatterySettings(): Promise<{success: boolean}>;
+  openExactAlarmSettings(): Promise<{success: boolean}>;
+  openOverlaySettings(): Promise<{success: boolean}>;
+  checkPermissionsStatus?(): Promise<
+    Partial<Record<AppPermissionKey, string>>
+  >;
+}
+
+export const IslamiSettings = registerPlugin<IslamiSettingsNativePlugin>(
+  'IslamiSettings',
+);
+
+// =========================================================================
+// 2. بلاجن SystemPermissions الإضافي
+// =========================================================================
 interface SystemPermissionsNativePlugin {
   checkSpecialPermissions(): Promise<
     Partial<Record<AppPermissionKey, string>>
@@ -46,7 +69,7 @@ interface SystemPermissionsNativePlugin {
   openAppSettings(): Promise<Partial<Record<AppPermissionKey, string>>>;
 }
 
-const SystemPermissions = registerPlugin<SystemPermissionsNativePlugin>(
+export const SystemPermissions = registerPlugin<SystemPermissionsNativePlugin>(
   'SystemPermissions',
 );
 
@@ -89,6 +112,17 @@ export function isDesktopElectron(): boolean {
     (window as unknown as {desktopNative?: {isElectron?: boolean}})
       .desktopNative?.isElectron,
   );
+}
+
+function hasIslamiSettingsPlugin(): boolean {
+  try {
+    return (
+      Capacitor.isNativePlatform() &&
+      Capacitor.isPluginAvailable('IslamiSettings')
+    );
+  } catch {
+    return false;
+  }
 }
 
 function hasSystemPermissionsPlugin(): boolean {
@@ -239,6 +273,9 @@ export const INITIAL_REAL_PERMISSION_SNAPSHOT: RealPermissionSnapshot = {
   },
 };
 
+// =========================================================================
+// قراءة حالة الأذونات الحقيقية من نظام أندرويد / المتصفح بدون أي قيم وهمية
+// =========================================================================
 export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnapshot> {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return INITIAL_REAL_PERMISSION_SNAPSHOT;
@@ -249,15 +286,30 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   const legacyStatus = getLegacyNativeBridge()?.getPermissionStatus?.() || {};
 
   let specialNativeStatus: Partial<Record<AppPermissionKey, string>> = {};
-  if (hasSystemPermissionsPlugin()) {
+
+  // 0. الاستعلام من بلاجن IslamiSettings الحقيقي في MainActivity.java أولاً
+  if (hasIslamiSettingsPlugin()) {
     try {
-      specialNativeStatus = await SystemPermissions.checkSpecialPermissions();
+      const islamiSnap = await IslamiSettings.checkPermissionsStatus?.();
+      if (islamiSnap) {
+        specialNativeStatus = {...specialNativeStatus, ...islamiSnap};
+      }
     } catch {
-      specialNativeStatus = {};
+      // ignore
     }
   }
 
-  // 1. Notifications (POST_NOTIFICATIONS via Electron / @capacitor/local-notifications / Browser Notification API)
+  // 1. الاستعلام من بلاجن SystemPermissions
+  if (hasSystemPermissionsPlugin()) {
+    try {
+      const sysSnap = await SystemPermissions.checkSpecialPermissions();
+      specialNativeStatus = {...specialNativeStatus, ...sysSnap};
+    } catch {
+      // ignore
+    }
+  }
+
+  // 1. Notifications (POST_NOTIFICATIONS)
   let notifStatus: RealPermissionStatus = 'unsupported';
   const specialNotif = normalizeBridgeStatus(specialNativeStatus.notifications);
   const legacyNotif = normalizeBridgeStatus(legacyStatus.notifications);
@@ -286,7 +338,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     if (permState) notifStatus = permState;
   }
 
-  // 2. Location (ACCESS_FINE_LOCATION via @capacitor/geolocation or Browser Geolocation)
+  // 2. Location (ACCESS_FINE_LOCATION)
   let locStatus: RealPermissionStatus = 'unsupported';
   const specialLoc = normalizeBridgeStatus(specialNativeStatus.location);
   const legacyLoc = normalizeBridgeStatus(legacyStatus.location);
@@ -316,7 +368,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     else locStatus = 'prompt';
   }
 
-  // 3. Exact Alarm (SCHEDULE_EXACT_ALARM via @capacitor/local-notifications / Android AlarmManager)
+  // 3. Exact Alarm (SCHEDULE_EXACT_ALARM via AlarmManager)
   let exactAlarmStatus: RealPermissionStatus = nativeAndroid
     ? 'prompt'
     : 'unsupported';
@@ -335,7 +387,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     exactAlarmStatus = legacyExact;
   }
 
-  // 4. Battery Optimization Exemption (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+  // 4. Battery Optimization Exemption (IGNORE_BATTERY_OPTIMIZATIONS)
   let batteryStatus: RealPermissionStatus = nativeAndroid
     ? 'prompt'
     : 'unsupported';
@@ -439,7 +491,7 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
     }
   }
 
-  // Re-sync real OS permissions when returning from Android System Dialogs / Settings
+  // إعادة مزامنة الأذونات الحقيقية تلقائياً بمجرد عودة المستخدم من إعدادات النظام
   if (isNativeCapacitor() && Capacitor.isPluginAvailable('App')) {
     try {
       const stateHandlePromise = App.addListener('appStateChange', ({isActive}) => {
@@ -453,7 +505,7 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
         void resumeHandlePromise.then((h) => h.remove()).catch(() => {});
       });
     } catch {
-      // ignore if App plugin listener unavailable
+      // ignore
     }
   }
 
@@ -564,7 +616,7 @@ export async function requestRealLocationPermission(
               longitude: pos.coords.longitude,
             });
           } catch {
-            // ignore GPS fix timeout when permission itself succeeded
+            // ignore GPS fix timeout
           }
         }
         return 'granted';
@@ -572,7 +624,7 @@ export async function requestRealLocationPermission(
       if (res.location === 'denied') return 'denied';
       return 'prompt';
     } catch {
-      // fall through to web geolocation
+      // fall through
     }
   }
 
@@ -611,68 +663,140 @@ export async function requestRealLocationPermission(
   });
 }
 
-export async function requestRealExactAlarmPermission(): Promise<RealPermissionStatus> {
-  if (isNativeCapacitorAndroid() && Capacitor.isPluginAvailable('LocalNotifications')) {
+// =========================================================================
+// دوال الاستدعاء المباشر لكود Native Java عبر بلاجن IslamiSettings
+// =========================================================================
+
+/**
+ * 1. فتح إعدادات تحسين البطارية (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+ * باستخدام Intent حقيقي من MainActivity.java
+ */
+export async function openNativeBatterySettings(): Promise<void> {
+  try {
+    if ('vibrate' in navigator) navigator.vibrate(35);
+  } catch {
+    // ignore
+  }
+
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
     try {
-      const before = await LocalNotifications.checkExactNotificationSetting();
-      if (before.exact_alarm === 'granted') return 'granted';
-      const after = await LocalNotifications.changeExactNotificationSetting();
-      return mapCapacitorPermission(after.exact_alarm);
+      await IslamiSettings.openBatterySettings();
+      return;
     } catch {
-      // fall through
+      // fallback
     }
   }
 
   if (hasSystemPermissionsPlugin()) {
     try {
-      const snap = await SystemPermissions.requestExactAlarmPermission();
-      return normalizeBridgeStatus(snap.exactAlarm) || 'prompt';
+      await SystemPermissions.requestBatteryOptimization();
+      return;
     } catch {
-      return 'prompt';
+      // fallback
     }
   }
 
-  return isNativeCapacitorAndroid() ? 'prompt' : 'unsupported';
+  await launchAndroidSettingIntent(
+    'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS',
+    'package:com.islami',
+  );
+}
+
+/**
+ * 2. فتح إعدادات المنبه الدقيق (ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+ * باستخدام Intent حقيقي من MainActivity.java
+ */
+export async function openNativeExactAlarmSettings(): Promise<void> {
+  try {
+    if ('vibrate' in navigator) navigator.vibrate(35);
+  } catch {
+    // ignore
+  }
+
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+    try {
+      await IslamiSettings.openExactAlarmSettings();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
+  if (isNativeCapacitorAndroid() && Capacitor.isPluginAvailable('LocalNotifications')) {
+    try {
+      await LocalNotifications.changeExactNotificationSetting();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
+  if (hasSystemPermissionsPlugin()) {
+    try {
+      await SystemPermissions.requestExactAlarmPermission();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
+  await launchAndroidSettingIntent(
+    'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
+    'package:com.islami',
+  );
+}
+
+/**
+ * 3. فتح إعدادات الظهور فوق التطبيقات (ACTION_MANAGE_OVERLAY_PERMISSION)
+ * باستخدام Intent حقيقي من MainActivity.java
+ */
+export async function openNativeOverlaySettings(): Promise<void> {
+  try {
+    if ('vibrate' in navigator) navigator.vibrate(35);
+  } catch {
+    // ignore
+  }
+
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+    try {
+      await IslamiSettings.openOverlaySettings();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
+  if (hasSystemPermissionsPlugin()) {
+    try {
+      await SystemPermissions.requestOverlayPermission();
+      return;
+    } catch {
+      // fallback
+    }
+  }
+
+  await launchAndroidSettingIntent(
+    'android.settings.action.MANAGE_OVERLAY_PERMISSION',
+    'package:com.islami',
+  );
+}
+
+export async function requestRealExactAlarmPermission(): Promise<RealPermissionStatus> {
+  await openNativeExactAlarmSettings();
+  const snap = await readRealPermissionsSnapshot();
+  return snap.exactAlarm.status;
 }
 
 export async function requestRealBatteryPersistencePermission(): Promise<RealPermissionStatus> {
-  if (hasSystemPermissionsPlugin()) {
-    try {
-      const snap = await SystemPermissions.requestBatteryOptimization();
-      return normalizeBridgeStatus(snap.battery) || 'prompt';
-    } catch {
-      return 'prompt';
-    }
-  }
-
-  const bridge = getLegacyNativeBridge();
-  if (bridge?.requestPermission) {
-    const res = await bridge.requestPermission('battery').catch(() => null);
-    if (res === true || res === 'granted') return 'granted';
-    if (res === false || res === 'denied') return 'denied';
-  }
-
-  return isNativeCapacitorAndroid() ? 'prompt' : 'unsupported';
+  await openNativeBatterySettings();
+  const snap = await readRealPermissionsSnapshot();
+  return snap.battery.status;
 }
 
 export async function requestRealOverlayPermission(): Promise<RealPermissionStatus> {
-  if (hasSystemPermissionsPlugin()) {
-    try {
-      const snap = await SystemPermissions.requestOverlayPermission();
-      return normalizeBridgeStatus(snap.overlay) || 'prompt';
-    } catch {
-      return 'prompt';
-    }
-  }
-
-  const bridge = getLegacyNativeBridge();
-  if (bridge?.requestPermission) {
-    const res = await bridge.requestPermission('overlay').catch(() => null);
-    if (res === true || res === 'granted') return 'granted';
-    if (res === false || res === 'denied') return 'denied';
-  }
-
-  return isNativeCapacitorAndroid() ? 'prompt' : 'unsupported';
+  await openNativeOverlaySettings();
+  const snap = await readRealPermissionsSnapshot();
+  return snap.overlay.status;
 }
 
 export async function requestRealDoNotDisturbPermission(): Promise<RealPermissionStatus> {
@@ -699,7 +823,6 @@ export async function requestPermissionByKey(
   key: AppPermissionKey,
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionStatus> {
-  // If permission is already denied or prompt was blocked, open native/browser settings directly
   const snap = await readRealPermissionsSnapshot();
   if (snap[key]?.status === 'denied') {
     await openNativeOrBrowserSettings();
@@ -737,23 +860,19 @@ export async function requestPermissionByKey(
 export async function requestAllRealPermissions(
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionSnapshot> {
-  // 1. Notifications (LocalNotifications.requestPermissions)
   await requestRealNotificationPermission();
-
-  // 2. Geolocation (Geolocation.requestPermissions)
   await requestRealLocationPermission(onGpsCoords);
 
-  // 3. Exact Alarm (SCHEDULE_EXACT_ALARM) — only on native Android when not yet granted
   if (isNativeCapacitorAndroid()) {
     const current = await readRealPermissionsSnapshot();
     if (!current.exactAlarm.granted) {
-      await requestRealExactAlarmPermission();
+      await openNativeExactAlarmSettings();
     }
     if (!current.battery.granted) {
-      await requestRealBatteryPersistencePermission();
+      await openNativeBatterySettings();
     }
     if (!current.overlay.granted) {
-      await requestRealOverlayPermission();
+      await openNativeOverlaySettings();
     }
   }
 
@@ -793,13 +912,16 @@ export const OPEN_SETTINGS_STEPS_AR = [
   '٤. على الكمبيوتر (Windows / Mac): تأكد من السماح بإشعارات النظام للتطبيق وسيعمل في شريط المهام تلقائيًا.',
 ];
 
+/**
+ * فتح روابط الـ Intent الخاصة بإعدادات أندرويد
+ * يمرر أولاً عبر البلاجن الحقيقي ثم عبر روابط الـ Intent
+ */
 export async function launchAndroidSettingIntent(
   action: string,
   dataUri?: string,
 ): Promise<void> {
   if (typeof window === 'undefined') return;
 
-  // 1. Light haptic vibration
   try {
     if ('vibrate' in navigator) {
       navigator.vibrate(35);
@@ -808,13 +930,32 @@ export async function launchAndroidSettingIntent(
     // ignore
   }
 
+  // إذا كان التطبيق يعمل في بيئة أندرويد وكان البلاجن متوفراً: نوجه إلى دالة Intent الأصلية فوراً
+  if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
+    if (action.includes('REQUEST_SCHEDULE_EXACT_ALARM')) {
+      await IslamiSettings.openExactAlarmSettings();
+      return;
+    }
+    if (
+      action.includes('IGNORE_BATTERY_OPTIMIZATION') ||
+      action.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')
+    ) {
+      await IslamiSettings.openBatterySettings();
+      return;
+    }
+    if (action.includes('MANAGE_OVERLAY_PERMISSION')) {
+      await IslamiSettings.openOverlaySettings();
+      return;
+    }
+  }
+
   const packageData = dataUri || 'package:com.islami';
   const intentUrlWithData = `intent:#Intent;action=${action};data=${packageData};end`;
   const intentUrlPlain = `intent:#Intent;action=${action};end`;
 
   let opened = false;
 
-  // 2. Try Capacitor App.openUrl
+  // 1. تجربة Capacitor App.openUrl مع الـ Intent
   try {
     const appAny = App as unknown as {
       openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>;
@@ -829,7 +970,7 @@ export async function launchAndroidSettingIntent(
     opened = false;
   }
 
-  // 3. Fallback: try anchor click dispatch
+  // 2. بديل: محاكاة النقر على رابط Intent
   if (!opened) {
     try {
       const a = document.createElement('a');
@@ -844,7 +985,7 @@ export async function launchAndroidSettingIntent(
     }
   }
 
-  // 4. Fallback: direct window.location
+  // 3. بديل: window.location
   if (!opened) {
     try {
       window.location.assign(intentUrlWithData);
@@ -863,7 +1004,7 @@ export async function launchAndroidSettingIntent(
     }
   }
 
-  // 5. Fallback: if intent failed, open app-settings:
+  // 4. في حال لم تفتح صفحة الإعدادات الخاصة، افتح إعدادات التطبيق العامة
   window.setTimeout(async () => {
     try {
       const appAny = App as unknown as {
