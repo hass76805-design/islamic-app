@@ -18,6 +18,11 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import androidx.core.app.NotificationCompat;
 
 public class AdhanForegroundService extends Service {
@@ -29,6 +34,8 @@ public class AdhanForegroundService extends Service {
     private static final int FOREGROUND_ID = 7001;
 
     private MediaPlayer mediaPlayer;
+    private Vibrator vibrator;
+    private PowerManager.WakeLock wakeLock;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -50,20 +57,39 @@ public class AdhanForegroundService extends Service {
         String body = intent != null ? intent.getStringExtra("body") : null;
         String audioUrl = intent != null ? intent.getStringExtra("audioUrl") : "";
         String type = intent != null ? intent.getStringExtra("type") : "adhan";
+        String prayerName = intent != null ? intent.getStringExtra("prayerName") : "الصلاة";
+        String voiceId = intent != null ? intent.getStringExtra("voiceId") : "";
         String dateKey = intent != null ? intent.getStringExtra("dateKey") : "";
         String prayerKey = intent != null ? intent.getStringExtra("prayerKey") : "";
+        String tag = intent != null ? intent.getStringExtra("tag") : "";
 
         if (title == null || title.isEmpty()) title = "الإسلامي الذهبي";
         if (body == null || body.isEmpty()) body = "الإسلامي الذهبي — حان موعد التنبيه";
 
-        boolean isPrayerCritical = "adhan".equals(type) || "iqamah".equals(type);
+        boolean isPrayerCritical =
+            "adhan".equals(type)
+                || "iqamah".equals(type)
+                || "qiyam".equals(type)
+                || "test-adhan".equals(type);
         String channelId = isPrayerCritical ? CHANNEL_ADHAN : CHANNEL_REMINDERS;
 
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
-        openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        openAppIntent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+        );
+        openAppIntent.putExtra("triggerFullScreenAdhan", isPrayerCritical);
+        openAppIntent.putExtra("prayerName", prayerName != null ? prayerName : "الصلاة");
+        openAppIntent.putExtra("voiceId", voiceId != null ? voiceId : "");
+        openAppIntent.putExtra("audioUrl", audioUrl != null ? audioUrl : "");
+        openAppIntent.putExtra("type", type != null ? type : "adhan");
+        openAppIntent.putExtra("dateKey", dateKey != null ? dateKey : "");
+        openAppIntent.putExtra("prayerKey", prayerKey != null ? prayerKey : "");
+        openAppIntent.putExtra("tag", tag != null ? tag : "");
         PendingIntent contentPi = PendingIntent.getActivity(this, 10, openAppIntent, piFlags);
 
         Intent stopIntent = new Intent(this, AdhanForegroundService.class);
@@ -84,6 +110,7 @@ public class AdhanForegroundService extends Service {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setOngoing(isPrayerCritical)
             .setContentIntent(contentPi)
             .addAction(0, "إيقاف الصوت", stopPi);
 
@@ -107,16 +134,92 @@ public class AdhanForegroundService extends Service {
         Notification notif = builder.build();
         startForeground(FOREGROUND_ID, notif);
 
+        acquireAlarmWakeLock();
+        if (isPrayerCritical) {
+            startAlarmVibration();
+        }
+
         float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
         float clampedVolume = Math.max(0.0f, Math.min(1.0f, volume));
 
         if (audioUrl != null && !audioUrl.isEmpty()) {
             playAlarmAudio(audioUrl, clampedVolume);
+        } else if (isPrayerCritical) {
+            playAlarmAudio("/adhan-sounds/makkah.mp3", clampedVolume);
         } else {
             stopSelfLater(15_000L);
         }
 
         return START_NOT_STICKY;
+    }
+
+    private void acquireAlarmWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                return;
+            }
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::ForegroundAdhanLock");
+                wakeLock.acquire(240_000L);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void releaseAlarmWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
+        } catch (Exception ignored) {
+        }
+        wakeLock = null;
+    }
+
+    private void startAlarmVibration() {
+        stopAlarmVibration();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    vibrator = vm.getDefaultVibrator();
+                }
+            } else {
+                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            long[] pattern = new long[]{0L, 650L, 400L, 850L, 450L};
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibrationEffect effect = VibrationEffect.createWaveform(pattern, 0);
+                VibrationAttributes attrs = new VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build();
+                vibrator.vibrate(effect, attrs);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                VibrationEffect effect = VibrationEffect.createWaveform(pattern, 0);
+                vibrator.vibrate(
+                    effect,
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                );
+            } else {
+                vibrator.vibrate(pattern, 0);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void stopAlarmVibration() {
+        try {
+            if (vibrator != null) {
+                vibrator.cancel();
+            }
+        } catch (Exception ignored) {
+        }
+        vibrator = null;
     }
 
     private int resolveSmallIconRes() {
@@ -181,6 +284,7 @@ public class AdhanForegroundService extends Service {
 
     private void playAlarmAudio(String audioUrl, float volume) {
         stopAudio();
+        acquireAlarmWakeLock();
         try {
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setAudioAttributes(
@@ -243,12 +347,15 @@ public class AdhanForegroundService extends Service {
 
     private void stopSelfLater(long delayMs) {
         new android.os.Handler(getMainLooper()).postDelayed(() -> {
-            stopForeground(STOP_FOREGROUND_DETACH);
+            stopAudio();
+            stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         }, delayMs);
     }
 
     private void stopAudio() {
+        stopAlarmVibration();
+        releaseAlarmWakeLock();
         if (mediaPlayer != null) {
             try {
                 if (mediaPlayer.isPlaying()) {

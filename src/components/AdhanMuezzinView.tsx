@@ -40,7 +40,10 @@ import {
 } from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {triggerBrandedNativeNotification} from '../utils/nativeBridge';
+import {
+  scheduleTestAdhanIn30Seconds,
+  triggerBrandedNativeNotification,
+} from '../utils/nativeBridge';
 import {
   cacheAudioUrl,
   resolveOfflinePlayableUrl,
@@ -326,6 +329,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     voice: AdhanVoice;
     mode?: 'adhan' | 'iqamah' | 'dua';
   } | null>(null);
+  const [test30Countdown, setTest30Countdown] = useState<number | null>(null);
 
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -479,6 +483,23 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       countdown: formatCountdown(dailyData.nextPrayer.remainingMs),
     };
   }, [dailyData, timeFormat]);
+
+  useEffect(() => {
+    if (test30Countdown === null) return;
+    if (test30Countdown <= 0) {
+      setTest30Countdown(null);
+      setVideoPreview({
+        prayerNameAr: `اختبار الأذان — ${nextPrayerInfo.nameAr}`,
+        voice: selectedAdhanVoice,
+        mode: 'adhan',
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setTest30Countdown((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [test30Countdown, nextPrayerInfo.nameAr, selectedAdhanVoice]);
 
   // Curated voice options putting offline Madinah / Makkah / Alafasy right at top
   const allSelectableVoices = useMemo(() => {
@@ -698,6 +719,25 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       mode: 'adhan',
     });
     setStatusToast('تم إرسال إشعار تجريبي وتشغيل صوت الأذان ✓');
+  };
+
+  const handleScheduleTestAdhan30s = async () => {
+    setSessionAudioUnlocked(true);
+    void cacheAudioUrl(selectedAdhanVoice.url);
+    if (selectedAdhanVoice.fallbackUrl) {
+      void cacheAudioUrl(selectedAdhanVoice.fallbackUrl);
+    }
+    await scheduleTestAdhanIn30Seconds({
+      prayerName: `اختبار ${nextPrayerInfo.nameAr}`,
+      voiceId: selectedAdhanVoice.id,
+      audioUrl: selectedAdhanVoice.url,
+      volume: (settings.adhanVolume ?? 100) / 100,
+      delaySeconds: 30,
+    });
+    setTest30Countdown(30);
+    setStatusToast(
+      'تم جدولة اختبار الأذان بعد 30 ثانية — أقفل التطبيق أو اسحبه من الخلفية وسيرن بملء الشاشة ✓',
+    );
   };
 
   const handleToggleIqamah20 = () => {
@@ -1071,6 +1111,19 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               {qiyamEnabled && <Check className="h-4 w-4 shrink-0" />}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void handleScheduleTestAdhan30s()}
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#F6D365]/75 bg-[#123528] px-4 py-2.5 text-sm font-extrabold text-[#FCE38A] shadow-md transition active:scale-[0.98]"
+          >
+            <AlarmClock className="h-4 w-4 shrink-0 text-[#F6D365]" />
+            <span>
+              {test30Countdown !== null
+                ? `سيرن الأذان بملء الشاشة خلال ${test30Countdown} ثانية (يمكنك إغلاق التطبيق)`
+                : 'جرب الاذان بعد 30 ثانية'}
+            </span>
+          </button>
         </div>
       ) : (
         /* ==================== ADHAN SETTINGS SCREEN ==================== */
@@ -1394,7 +1447,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
             </div>
             <p className="mt-1 text-center text-[11px] font-medium text-[#D6CEB8]/90">
-              يمكنك تفعيل الأذونات أو الحفظ والمتابعة في أي وقت — جاهز لـ Android APK و iPhone
+              أذونات النظام الإلزامية للأذان الدقيق وتجاوز البطارية والظهور بملء الشاشة — جاهز لـ Google Play و App Store و PWABuilder
             </p>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1512,14 +1565,28 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleTestLiveAdhanAndNotification()}
-              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95"
-            >
-              <Play className="h-4 w-4" />
-              <span>تجربة الأذان وإشعار النظام الآن</span>
-            </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => void handleTestLiveAdhanAndNotification()}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95"
+              >
+                <Play className="h-4 w-4" />
+                <span>تجربة الأذان الآن</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleScheduleTestAdhan30s()}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#FCE38A] bg-[#1D4B38] px-3 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+              >
+                <AlarmClock className="h-4 w-4" />
+                <span>
+                  {test30Countdown !== null
+                    ? `خلال ${test30Countdown} ث...`
+                    : 'جرب الاذان بعد 30 ثانية'}
+                </span>
+              </button>
+            </div>
           </section>
 
           {/* Save Button */}

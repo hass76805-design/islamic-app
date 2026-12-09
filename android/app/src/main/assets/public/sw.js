@@ -97,7 +97,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "e29331195c6d45afd4e058387bd2b253"
   }, {
     "url": "index.html",
-    "revision": "37090b58ce79dce7425d5820826600de"
+    "revision": "7cfef134dab401b9535442b6e9f49385"
   }, {
     "url": "icon.svg",
     "revision": "2d30a0f66eead5f6b4d579d97f73b596"
@@ -115,7 +115,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "74e08fdf9551eb092ce505044ab1fd8e"
   }, {
     "url": "adhan-sw-ext.js",
-    "revision": "c6963643059ce3447f6f6a3949a39998"
+    "revision": "af199c4f5b1404a4bf5443e75c9bb683"
   }, {
     "url": "sheikhs/thubayti.jpg",
     "revision": "8a96f145af2e811a148ff9c3acd75385"
@@ -264,10 +264,10 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "fonts/amiri-400-arabic-0.woff2",
     "revision": "b640f7cc591829e5c15f75cbce147288"
   }, {
-    "url": "assets/style-CG4OyoFb.css",
+    "url": "assets/style-DhMAgNdW.css",
     "revision": null
   }, {
-    "url": "assets/index.vite-DAwc1YN4.js",
+    "url": "assets/index.vite-8ycS8XH3.js",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG-20261206-WA5347_7ad88323.jpg",

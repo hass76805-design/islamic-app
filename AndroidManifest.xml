@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.alzahabi.adhan.app">
 
-    <!-- REAL ANDROID SYSTEM PERMISSIONS FOR EXACT ATHAN, LOCATION, OVERLAY & BACKGROUND SERVICE -->
+    <!-- REAL ANDROID SYSTEM PERMISSIONS FOR EXACT ADHAN, LOCATION, OVERLAY, LOCKSCREEN & BACKGROUND SERVICE -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
 
     <uses-feature
         android:name="android.hardware.location.gps"
@@ -27,7 +29,7 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="تسبيح - البرنامج الإسلامي الذهبي"
+        android:label="الإسلامي الذهبي"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
@@ -35,9 +37,9 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:exported="true"
-            android:label="تسبيح - البرنامج الإسلامي الذهبي"
+            android:label="الإسلامي الذهبي"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
@@ -48,19 +50,25 @@
             </intent-filter>
         </activity>
 
-        <!-- Broadcast receiver for restarting adhan alarms on phone reboot -->
         <receiver
             android:name=".AdhanBootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 
-        <!-- Foreground audio playback service for full adhan while locked -->
+        <receiver
+            android:name=".AdhanAlarmReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <service
             android:name=".AdhanForegroundService"
             android:enabled="true"

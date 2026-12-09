@@ -28,6 +28,13 @@ import com.getcapacitor.annotation.PermissionCallback;
         @Permission(
             alias = "notifications",
             strings = { Manifest.permission.POST_NOTIFICATIONS }
+        ),
+        @Permission(
+            alias = "location",
+            strings = {
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            }
         )
     }
 )
@@ -49,9 +56,6 @@ public class SystemPermissionsPlugin extends Plugin {
 
         boolean fineLocationGranted =
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean coarseLocationGranted =
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
 
         boolean exactAlarmGranted = true;
@@ -79,12 +83,29 @@ public class SystemPermissionsPlugin extends Plugin {
 
         JSObject ret = new JSObject();
         ret.put("notifications", notifGranted ? "granted" : "prompt");
-        ret.put("location", (fineLocationGranted || coarseLocationGranted) ? "granted" : "prompt");
+        ret.put("location", fineLocationGranted ? "granted" : "prompt");
+        ret.put("fineLocation", fineLocationGranted ? "granted" : "prompt");
         ret.put("exactAlarm", exactAlarmGranted ? "granted" : "prompt");
         ret.put("overlay", overlayGranted ? "granted" : "prompt");
         ret.put("battery", batteryGranted ? "granted" : "prompt");
         ret.put("doNotDisturb", dndGranted ? "granted" : "prompt");
         return ret;
+    }
+
+    private void launchSettingsIntentSafe(PluginCall call, Intent primaryIntent, Intent fallbackIntent) {
+        try {
+            startActivityForResult(call, primaryIntent, "onSystemSettingsResult");
+            return;
+        } catch (Exception ignored) {
+        }
+        if (fallbackIntent != null) {
+            try {
+                startActivityForResult(call, fallbackIntent, "onSystemSettingsResult");
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        openAppSettings(call);
     }
 
     @PluginMethod
@@ -102,7 +123,7 @@ public class SystemPermissionsPlugin extends Plugin {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:" + getContext().getPackageName())
         );
-        startActivityForResult(call, intent, "onSystemSettingsResult");
+        launchSettingsIntentSafe(call, intent, null);
     }
 
     @PluginMethod
@@ -111,16 +132,18 @@ public class SystemPermissionsPlugin extends Plugin {
             call.resolve(buildSnapshot());
             return;
         }
+        String pkg = getContext().getPackageName();
         PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
-        if (pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName())) {
+        if (pm != null && pm.isIgnoringBatteryOptimizations(pkg)) {
             call.resolve(buildSnapshot());
             return;
         }
-        Intent intent = new Intent(
+        Intent directIntent = new Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:" + getContext().getPackageName())
+            Uri.parse("package:" + pkg)
         );
-        startActivityForResult(call, intent, "onSystemSettingsResult");
+        Intent listIntent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        launchSettingsIntentSafe(call, directIntent, listIntent);
     }
 
     @PluginMethod
@@ -138,7 +161,7 @@ public class SystemPermissionsPlugin extends Plugin {
             Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             Uri.parse("package:" + getContext().getPackageName())
         );
-        startActivityForResult(call, intent, "onSystemSettingsResult");
+        launchSettingsIntentSafe(call, intent, null);
     }
 
     @PluginMethod
@@ -153,16 +176,21 @@ public class SystemPermissionsPlugin extends Plugin {
             return;
         }
         Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
-        startActivityForResult(call, intent, "onSystemSettingsResult");
+        launchSettingsIntentSafe(call, intent, null);
     }
 
     @PluginMethod
     public void requestPostNotifications(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            call.resolve(buildSnapshot());
+            if (NotificationManagerCompat.from(getContext()).areNotificationsEnabled()) {
+                call.resolve(buildSnapshot());
+            } else {
+                openNotificationSettings(call);
+            }
             return;
         }
-        if (getPermissionState("notifications") == com.getcapacitor.PermissionState.GRANTED) {
+        if (getPermissionState("notifications") == com.getcapacitor.PermissionState.GRANTED
+            && NotificationManagerCompat.from(getContext()).areNotificationsEnabled()) {
             call.resolve(buildSnapshot());
             return;
         }
@@ -177,12 +205,31 @@ public class SystemPermissionsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Context ctx = getContext();
+        String pkg = ctx.getPackageName();
+        Intent primary;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            primary = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            primary.putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
+        } else {
+            primary = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        }
+        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        launchSettingsIntentSafe(call, primary, fallback);
+    }
+
+    @PluginMethod
     public void openAppSettings(PluginCall call) {
-        Intent intent = new Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:" + getContext().getPackageName())
-        );
-        startActivityForResult(call, intent, "onSystemSettingsResult");
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            startActivityForResult(call, intent, "onSystemSettingsResult");
+        } catch (Exception e) {
+            call.resolve(buildSnapshot());
+        }
     }
 
     @ActivityCallback

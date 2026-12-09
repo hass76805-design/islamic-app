@@ -40,11 +40,34 @@ export interface DesktopNativeBridge {
   ) => () => void;
 }
 
+export interface NativeFullScreenAdhanPayload {
+  triggerFullScreenAdhan: boolean;
+  prayerName?: string;
+  voiceId?: string;
+  audioUrl?: string;
+  type?: string;
+  dateKey?: string;
+  prayerKey?: string;
+  tag?: string;
+}
+
 interface NativeAdhanSchedulerPlugin {
   scheduleAllAlerts(opts: {alertsJson: string}): Promise<{scheduled: number}>;
   cancelAllAlerts(): Promise<void>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
+  scheduleTestAdhan(opts: {
+    delaySeconds: number;
+    prayerName: string;
+    voiceId: string;
+    audioUrl: string;
+    volume?: number;
+  }): Promise<{scheduledAt: number}>;
+  consumePendingFullScreenAdhan(): Promise<NativeFullScreenAdhanPayload>;
+  addListener(
+    eventName: 'nativeFullScreenAdhan',
+    listenerFunc: (payload: NativeFullScreenAdhanPayload) => void,
+  ): Promise<{remove: () => Promise<void>}>;
 }
 
 const NativeAdhanScheduler = registerPlugin<NativeAdhanSchedulerPlugin>(
@@ -282,6 +305,19 @@ export async function syncAlertsToNativePlatform(
   }
 }
 
+export async function stopActiveNativeAdhan(): Promise<void> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.stopActiveAdhan();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export async function dismissNativePrayerReminder(
   dateKey: string,
   prayerKey: string,
@@ -430,6 +466,157 @@ export function subscribeNativeLocalNotificationEvents(
     for (const h of handles) {
       void h.remove().catch(() => {});
     }
+  };
+}
+
+export async function scheduleTestAdhanIn30Seconds(opts: {
+  prayerName: string;
+  voiceId: string;
+  audioUrl: string;
+  volume?: number;
+  delaySeconds?: number;
+}): Promise<number> {
+  const delaySeconds = opts.delaySeconds ?? 30;
+  const scheduledAt = Date.now() + delaySeconds * 1000;
+  const platform = detectRuntimePlatform();
+
+  if (
+    platform === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await ensureBrandedNativeChannels();
+      const res = await NativeAdhanScheduler.scheduleTestAdhan({
+        delaySeconds,
+        prayerName: opts.prayerName,
+        voiceId: opts.voiceId,
+        audioUrl: opts.audioUrl,
+        volume: opts.volume ?? 1.0,
+      });
+      return res?.scheduledAt || scheduledAt;
+    } catch {
+      // fall through to LocalNotifications
+    }
+  }
+
+  if (
+    (platform === 'capacitor-android' || platform === 'capacitor-ios') &&
+    Capacitor.isPluginAvailable('LocalNotifications')
+  ) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display === 'granted') {
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: stableNumericNotificationId('test-adhan-30s'),
+              title: '🕌 تجربة الأذان بملء الشاشة',
+              body: `اختبار الأذان — ${opts.prayerName}`,
+              schedule: {at: new Date(scheduledAt), allowWhileIdle: true},
+              channelId: 'alzahabi_adhan_channel',
+              sound: 'adhan.mp3',
+              smallIcon: 'ic_stat_icon_config_sample',
+              iconColor: '#C9A227',
+              extra: {
+                tag: 'test-adhan-30s',
+                type: 'adhan',
+                audioUrl: opts.audioUrl,
+                prayerNameAr: opts.prayerName,
+                voiceId: opts.voiceId,
+              },
+            },
+          ],
+        });
+        return scheduledAt;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const desktop = getDesktopBridge();
+  if (desktop) {
+    try {
+      await desktop.scheduleAlerts([
+        {
+          tag: 'test-adhan-30s',
+          title: '🕌 تجربة الأذان بملء الشاشة',
+          body: `اختبار الأذان — ${opts.prayerName}`,
+          prayerName: opts.prayerName,
+          voiceId: opts.voiceId,
+          timestamp: scheduledAt,
+          audioUrl: opts.audioUrl,
+          type: 'adhan',
+          volume: opts.volume ?? 1.0,
+        },
+      ]);
+      return scheduledAt;
+    } catch {
+      // ignore
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      reg.active?.postMessage({
+        type: 'SCHEDULE_TEST_ADHAN_30S',
+        payload: {
+          delayMs: delaySeconds * 1000,
+          prayerName: opts.prayerName,
+          voiceId: opts.voiceId,
+          audioUrl: opts.audioUrl,
+        },
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  return scheduledAt;
+}
+
+export async function consumePendingNativeFullScreenAdhan(): Promise<NativeFullScreenAdhanPayload | null> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return null;
+  }
+  try {
+    const res = await NativeAdhanScheduler.consumePendingFullScreenAdhan();
+    return res?.triggerFullScreenAdhan ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeNativeFullScreenAdhan(
+  onTrigger: (payload: NativeFullScreenAdhanPayload) => void,
+): () => void {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return () => {};
+  }
+  let disposed = false;
+  let handle: {remove: () => Promise<void>} | null = null;
+
+  void NativeAdhanScheduler.addListener('nativeFullScreenAdhan', (payload) => {
+    if (payload?.triggerFullScreenAdhan) {
+      onTrigger(payload);
+    }
+  })
+    .then((h) => {
+      if (disposed) void h.remove();
+      else handle = h;
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (handle) void handle.remove().catch(() => {});
   };
 }
 

@@ -1562,6 +1562,61 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (payload.type === 'SCHEDULE_TEST_ADHAN_30S') {
+    const testItem = payload.payload || payload;
+    const delayMs =
+      typeof testItem.delayMs === 'number' && testItem.delayMs >= 1000
+        ? testItem.delayMs
+        : 30000;
+    const triggerTs = Date.now() + delayMs;
+    const item = {
+      tag: 'test-adhan-30s',
+      title: testItem.title || '🕌 تجربة الأذان بملء الشاشة',
+      body: testItem.body || 'اختبار الأذان الفوري — الإسلامي الذهبي',
+      audioUrl: testItem.audioUrl || '/adhan-sounds/makkah.mp3',
+      type: 'adhan',
+      prayerNameAr: testItem.prayerName || 'اختبار الأذان',
+      voiceId: testItem.voiceId || '',
+      timestamp: triggerTs,
+    };
+    event.waitUntil(
+      (async () => {
+        if (typeof self.TimestampTrigger === 'function') {
+          try {
+            await self.registration.showNotification(item.title, {
+              ...buildNotificationOptions(item),
+              showTrigger: new self.TimestampTrigger(triggerTs),
+            });
+            return;
+          } catch {
+            // fallback to waitUntil timer below
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        await self.registration.showNotification(
+          item.title,
+          buildNotificationOptions(item),
+        );
+        const clientsArr = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of clientsArr) {
+          client.postMessage({
+            type: 'PLAY_ADHAN_FROM_NOTIFICATION',
+            fromNotificationClick: true,
+            audioUrl: item.audioUrl,
+            alertType: 'adhan',
+            prayerNameAr: item.prayerNameAr,
+            voiceId: item.voiceId,
+            title: item.title,
+          });
+        }
+      })(),
+    );
+    return;
+  }
+
   if (payload.type === 'START_FULL_OFFLINE_DOWNLOAD') {
     const urls = Array.isArray(payload.urls) ? payload.urls : [];
     const contentVersion =

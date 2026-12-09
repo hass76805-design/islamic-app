@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>تسبيح - البرنامج الإسلامي الذهبي</string>
+    <string>الإسلامي الذهبي</string>
     <key>CFBundleIdentifier</key>
     <string>com.alzahabi.adhan.app</string>
     <key>CFBundleName</key>
-    <string>تسبيح</string>
+    <string>الإسلامي الذهبي</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -29,6 +29,10 @@
     <string>يحتاج التطبيق إذن الموقع في الخلفية لتحديث مواقيت الصلاة والأذان بدقة عند تنقلك.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>يحتاج التطبيق للميكروفون في صفحة اختبار حفظ القرآن لتصحيح التلاوة صوتيًا للمستخدم.</string>
+    <key>NSUserNotificationsUsageDescription</key>
+    <string>يحتاج التطبيق إذن الإشعارات لتنبيهك بمواقيت الصلاة والأذان والإقامة والأذكار في وقتها.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>يحتاج التطبيق مستشعر الحركة والبوصلة لتحديد اتجاه القبلة بدقة.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>com.alzahabi.adhan.check</string>

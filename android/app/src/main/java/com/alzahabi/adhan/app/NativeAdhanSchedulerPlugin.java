@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import androidx.core.app.AlarmManagerCompat;
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -22,6 +23,97 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     public static final String KEY_ALERTS_JSON = "alerts_json";
     public static final String KEY_DISMISSED_JSON = "dismissed_prayers_json";
     public static final String KEY_SCHEDULED_IDS = "scheduled_request_codes";
+
+    private static NativeAdhanSchedulerPlugin activeInstance;
+    private static JSObject pendingFullScreenPayload;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
+
+    public static void dispatchFullScreenTrigger(Bridge bridge, Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("triggerFullScreenAdhan", false)) {
+            return;
+        }
+        JSObject payload = new JSObject();
+        payload.put("triggerFullScreenAdhan", true);
+        payload.put("prayerName", intent.getStringExtra("prayerName") != null ? intent.getStringExtra("prayerName") : "الصلاة");
+        payload.put("voiceId", intent.getStringExtra("voiceId") != null ? intent.getStringExtra("voiceId") : "");
+        payload.put("audioUrl", intent.getStringExtra("audioUrl") != null ? intent.getStringExtra("audioUrl") : "");
+        payload.put("type", intent.getStringExtra("type") != null ? intent.getStringExtra("type") : "adhan");
+        payload.put("dateKey", intent.getStringExtra("dateKey") != null ? intent.getStringExtra("dateKey") : "");
+        payload.put("prayerKey", intent.getStringExtra("prayerKey") != null ? intent.getStringExtra("prayerKey") : "");
+        payload.put("tag", intent.getStringExtra("tag") != null ? intent.getStringExtra("tag") : "");
+
+        intent.removeExtra("triggerFullScreenAdhan");
+        pendingFullScreenPayload = payload;
+        if (activeInstance != null) {
+            activeInstance.notifyListeners("nativeFullScreenAdhan", payload, true);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingFullScreenAdhan(PluginCall call) {
+        JSObject ret = pendingFullScreenPayload;
+        pendingFullScreenPayload = null;
+        if (ret == null) {
+            ret = new JSObject();
+            ret.put("triggerFullScreenAdhan", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void scheduleTestAdhan(PluginCall call) {
+        Context ctx = getContext();
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) {
+            call.reject("AlarmManager unavailable");
+            return;
+        }
+
+        int delaySeconds = call.getInt("delaySeconds", 30);
+        if (delaySeconds < 2) delaySeconds = 2;
+        long ts = System.currentTimeMillis() + (delaySeconds * 1000L);
+
+        String prayerName = call.getString("prayerName", "اختبار الأذان");
+        String voiceId = call.getString("voiceId", "");
+        String audioUrl = call.getString("audioUrl", "/adhan-sounds/makkah.mp3");
+        double volumeVal = call.getDouble("volume", 1.0);
+        String tag = "test-adhan-30s";
+        int reqCode = stableRequestCode(tag);
+
+        Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
+        intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        intent.putExtra("tag", tag);
+        intent.putExtra("title", "🕌 تجربة الأذان بملء الشاشة");
+        intent.putExtra("body", "اختبار الأذان الفوري — " + prayerName);
+        intent.putExtra("audioUrl", audioUrl);
+        intent.putExtra("type", "test-adhan");
+        intent.putExtra("prayerName", prayerName);
+        intent.putExtra("voiceId", voiceId);
+        intent.putExtra("volume", (float) volumeVal);
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT |
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
+            } else {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
+            }
+        } catch (SecurityException se) {
+            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("scheduledAt", ts);
+        call.resolve(ret);
+    }
 
     @PluginMethod
     public void scheduleAllAlerts(PluginCall call) {

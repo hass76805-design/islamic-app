@@ -69,6 +69,9 @@ interface SystemPermissionsNativePlugin {
   requestPostNotifications?(): Promise<
     Partial<Record<AppPermissionKey, string>>
   >;
+  openNotificationSettings?(): Promise<
+    Partial<Record<AppPermissionKey, string>>
+  >;
   openAppSettings(): Promise<Partial<Record<AppPermissionKey, string>>>;
 }
 
@@ -341,11 +344,27 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     if (permState) notifStatus = permState;
   }
 
-  // 2. Location (ACCESS_FINE_LOCATION)
+  // 2. Location (STRICT ACCESS_FINE_LOCATION on Android)
   let locStatus: RealPermissionStatus = 'unsupported';
   const specialLoc = normalizeBridgeStatus(specialNativeStatus.location);
+  const specialFineLoc = normalizeBridgeStatus(
+    (specialNativeStatus as Record<string, string | undefined>).fineLocation,
+  );
   const legacyLoc = normalizeBridgeStatus(legacyStatus.location);
-  if (native && Capacitor.isPluginAvailable('Geolocation')) {
+  if (nativeAndroid) {
+    if (specialFineLoc) {
+      locStatus = specialFineLoc;
+    } else if (Capacitor.isPluginAvailable('Geolocation')) {
+      try {
+        const capLoc = await Geolocation.checkPermissions();
+        locStatus = mapCapacitorPermission(capLoc.location);
+      } catch {
+        locStatus = specialLoc || legacyLoc || 'prompt';
+      }
+    } else {
+      locStatus = specialLoc || legacyLoc || 'prompt';
+    }
+  } else if (native && Capacitor.isPluginAvailable('Geolocation')) {
     try {
       const capLoc = await Geolocation.checkPermissions();
       const mapped = mapCapacitorPermission(capLoc.location);
@@ -620,16 +639,66 @@ async function ensureNativeAdhanChannels() {
   }
 }
 
+export const BENI_SUEF_COORDS = {
+  latitude: 29.0661,
+  longitude: 31.0994,
+  city: 'بني سويف',
+  country: 'مصر',
+};
+
+export async function openNativeNotificationSettings(): Promise<void> {
+  if (hasSystemPermissionsPlugin()) {
+    try {
+      await SystemPermissions.openNotificationSettings?.();
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  if (isNativeCapacitorAndroid()) {
+    await launchAndroidSettingIntent(
+      'android.settings.APP_NOTIFICATION_SETTINGS',
+      'package:com.alzahabi.adhan.app',
+    );
+    return;
+  }
+  await openNativeOrBrowserSettings();
+}
+
+export function getMilitaryRequiredKeys(): AppPermissionKey[] {
+  if (isNativeCapacitorAndroid()) {
+    return ['notifications', 'exactAlarm', 'overlay', 'battery', 'location'];
+  }
+  return ['notifications', 'location'];
+}
+
+export function areMilitaryAdhanPermissionsGranted(
+  snap: RealPermissionSnapshot | null,
+): boolean {
+  if (!snap) return false;
+  if (isNativeCapacitorAndroid()) {
+    return (
+      snap.notifications.granted &&
+      snap.exactAlarm.granted &&
+      snap.overlay.granted &&
+      snap.battery.granted &&
+      snap.location.granted
+    );
+  }
+  return snap.notifications.granted && snap.location.granted;
+}
+
 export async function requestRealLocationPermission(
   onSuccessCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionStatus> {
   if (isNativeCapacitor()) {
     try {
       const res = await Geolocation.requestPermissions({
-        permissions: ['location', 'coarseLocation'],
+        permissions: ['location'],
       });
-      const granted =
-        res.location === 'granted' || res.coarseLocation === 'granted';
+      const granted = isNativeCapacitorAndroid()
+        ? res.location === 'granted'
+        : res.location === 'granted' || res.coarseLocation === 'granted';
       if (granted) {
         if (onSuccessCoords) {
           try {

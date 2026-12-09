@@ -3,7 +3,9 @@ package com.alzahabi.adhan.app;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.PowerManager;
+import android.provider.Settings;
 import androidx.core.content.ContextCompat;
 
 public class AdhanAlarmReceiver extends BroadcastReceiver {
@@ -28,7 +30,7 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
         PowerManager.WakeLock wl = null;
         if (pm != null) {
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
-            wl.acquire(15_000L);
+            wl.acquire(20_000L);
         }
 
         try {
@@ -36,6 +38,32 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
             serviceIntent.putExtras(intent);
             ContextCompat.startForegroundService(context, serviceIntent);
+
+            String type = intent.getStringExtra("type");
+            boolean isCritical =
+                "adhan".equals(type)
+                    || "iqamah".equals(type)
+                    || "qiyam".equals(type)
+                    || "test-adhan".equals(type);
+
+            if (
+                isCritical
+                    && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                        || Settings.canDrawOverlays(context))
+            ) {
+                try {
+                    Intent fullScreenIntent = new Intent(context, MainActivity.class);
+                    fullScreenIntent.setFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    );
+                    fullScreenIntent.putExtras(intent);
+                    fullScreenIntent.putExtra("triggerFullScreenAdhan", true);
+                    context.startActivity(fullScreenIntent);
+                } catch (Exception ignored) {
+                }
+            }
         } finally {
             if (wl != null && wl.isHeld()) {
                 try {

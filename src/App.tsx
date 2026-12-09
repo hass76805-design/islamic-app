@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
+import {AdhanMilitaryLockScreen} from './components/AdhanMilitaryLockScreen';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
@@ -105,7 +106,10 @@ import {
 import {processPendingDownloadsIfReady} from './services/downloadManager';
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
+  areMilitaryAdhanPermissionsGranted,
+  INITIAL_REAL_PERMISSION_SNAPSHOT,
   OPEN_SETTINGS_STEPS_AR,
+  RealPermissionSnapshot,
   getOrCreateGlobalAudioContext,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
@@ -115,8 +119,11 @@ import {
   subscribePermissionChanges,
 } from './utils/permissions';
 import {
+  consumePendingNativeFullScreenAdhan,
   dismissNativePrayerReminder,
   getDesktopBridge,
+  stopActiveNativeAdhan,
+  subscribeNativeFullScreenAdhan,
   subscribeNativeLocalNotificationEvents,
   syncAlertsToNativePlatform,
   triggerBrandedNativeNotification,
@@ -358,12 +365,14 @@ function AppContent({
   const [permBannerDismissed, setPermBannerDismissed] = useState(false);
   const [showDeniedRecoveryDialog, setShowDeniedRecoveryDialog] =
     useState(false);
-  const [bgPromptDismissed, setBgPromptDismissed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
+  const [militarySnap, setMilitarySnap] = useState<RealPermissionSnapshot>(
+    INITIAL_REAL_PERMISSION_SNAPSHOT,
+  );
+  const [militaryChecked, setMilitaryChecked] = useState(false);
+  const [wasMilitaryArmed, setWasMilitaryArmed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
     try {
-      return (
-        window.localStorage.getItem('alzahabi_bg_perm_prompted_v1') === '1'
-      );
+      return window.localStorage.getItem('alzahabi_military_armed_v1') === '1';
     } catch {
       return false;
     }
@@ -371,10 +380,21 @@ function AppContent({
 
   useEffect(() => {
     let active = true;
-    const syncNotif = async () => {
+    const syncNotifAndMonitor = async () => {
       try {
         const snap = await readRealPermissionsSnapshot();
         if (!active) return;
+        setMilitarySnap(snap);
+        setMilitaryChecked(true);
+        const allOk = areMilitaryAdhanPermissionsGranted(snap);
+        if (allOk) {
+          setWasMilitaryArmed(true);
+          try {
+            window.localStorage.setItem('alzahabi_military_armed_v1', '1');
+          } catch {
+            // ignore
+          }
+        }
         const nStatus = snap.notifications.status;
         setNotifPermState(
           nStatus === 'granted'
@@ -386,18 +406,26 @@ function AppContent({
                 : 'default',
         );
       } catch {
+        if (!active) return;
+        setMilitaryChecked(true);
         if (typeof window !== 'undefined' && 'Notification' in window) {
           setNotifPermState(Notification.permission);
         }
       }
     };
-    void syncNotif();
+    void syncNotifAndMonitor();
     const unsub = subscribePermissionChanges(() => {
-      void syncNotif();
+      void syncNotifAndMonitor();
     });
+    const monitorTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncNotifAndMonitor();
+      }
+    }, 3500);
     return () => {
       active = false;
       unsub();
+      window.clearInterval(monitorTimer);
     };
   }, []);
 
@@ -1197,6 +1225,46 @@ function AppContent({
       },
     );
 
+    const openFromNativeFullScreenPayload = (payload: {
+      prayerName?: string;
+      voiceId?: string;
+      audioUrl?: string;
+      type?: string;
+      prayerKey?: string;
+    }) => {
+      const matchedVoice =
+        MUEZZIN_POPUP_VOICES_5.find((v) => v.id === payload.voiceId) ||
+        ADHAN_VOICES_30.find((v) => v.id === payload.voiceId) ||
+        IQAMAH_VOICES_10.find((v) => v.id === payload.voiceId) ||
+        POST_ADHAN_DUA_VOICES_10.find((v) => v.id === payload.voiceId) ||
+        MUEZZIN_POPUP_VOICES_5.find((v) => v.url === payload.audioUrl) ||
+        ADHAN_VOICES_30.find((v) => v.url === payload.audioUrl) ||
+        MUEZZIN_POPUP_VOICES_5[0];
+      const isIqamahMode =
+        payload.type === 'iqamah' ||
+        IQAMAH_VOICES_10.some((i) => i.id === matchedVoice.id);
+      const isDuaMode =
+        payload.type === 'post-adhan-dua' ||
+        POST_ADHAN_DUA_VOICES_10.some((d) => d.id === matchedVoice.id);
+      setLiveAdhanModal({
+        prayerNameAr: payload.prayerName || 'الأذان الآن',
+        prayerKey: (payload.prayerKey || undefined) as
+          | TrackablePrayer
+          | undefined,
+        voice: matchedVoice,
+        mode: isDuaMode ? 'dua' : isIqamahMode ? 'iqamah' : 'adhan',
+      });
+    };
+
+    const unsubNativeFullScreen = subscribeNativeFullScreenAdhan((payload) => {
+      openFromNativeFullScreenPayload(payload);
+    });
+    void consumePendingNativeFullScreenAdhan().then((pendingPayload) => {
+      if (pendingPayload) {
+        openFromNativeFullScreenPayload(pendingPayload);
+      }
+    });
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         setNow(new Date());
@@ -1215,6 +1283,7 @@ function AppContent({
     return () => {
       unsubDesktopAudio?.();
       unsubNativeNotif();
+      unsubNativeFullScreen();
       if (hasSw) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
@@ -2420,17 +2489,7 @@ function AppContent({
       !location.isGps ||
       !audioUnlocked);
 
-  const showPostSplashBgPermPrompt =
-    !showSplash && !bgPromptDismissed && notifPermState === 'default';
-
-  const dismissPostSplashBgPrompt = () => {
-    setBgPromptDismissed(true);
-    try {
-      window.localStorage.setItem('alzahabi_bg_perm_prompted_v1', '1');
-    } catch {
-      // ignore storage errors
-    }
-  };
+  const militaryLocked = !areMilitaryAdhanPermissionsGranted(militarySnap);
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-[#000000]">
@@ -2440,52 +2499,6 @@ function AppContent({
         }`}
       >
         {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
-
-        {showPostSplashBgPermPrompt && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="أذونات العمل في الخلفية للأذان"
-            className="fixed inset-0 z-[9000] flex items-end justify-center bg-black/85 p-3 sm:items-center"
-          >
-            <div className="w-full max-w-sm space-y-4 rounded-3xl border-2 border-[#C9A227] bg-[#080602] p-5 text-white shadow-[0_0_48px_rgba(201,162,39,0.35)]">
-              <div className="flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#FCE38A]">
-                  <BellRing className="h-5 w-5" />
-                </span>
-                <div className="space-y-1">
-                  <h2 className="text-sm font-extrabold text-[#FCE38A]">
-                    تشغيل الأذان في الخلفية
-                  </h2>
-                  <p className="text-xs leading-relaxed text-zinc-300">
-                    السماح للتطبيق بالعمل في الخلفية للأذان — تجاهل تحسين البطارية وتفعيل الإشعارات والتخزين الدائم.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    dismissPostSplashBgPrompt();
-                    void handleActivateAllPermissions();
-                  }}
-                  className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-3 text-xs font-extrabold text-black active:scale-95"
-                >
-                  <Check className="h-4 w-4" />
-                  <span>سماح وتفعيل</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={dismissPostSplashBgPrompt}
-                  className="flex min-h-[46px] items-center justify-center rounded-2xl border border-[#C9A227]/45 bg-black px-3 text-xs font-bold text-zinc-300 active:scale-95"
-                >
-                  لاحقًا
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {showDeniedRecoveryDialog && (
           <div
@@ -2796,7 +2809,11 @@ function AppContent({
           id="app-main-scroll"
           ref={mainScrollRef}
           className={`no-scrollbar w-full flex-1 overflow-y-auto overscroll-y-contain ${
-            activeTab === 'quran' ? 'px-1 pt-1 pb-1' : 'px-3 pt-2.5 pb-6'
+            activeTab === 'quran'
+              ? 'px-1 pt-1 pb-1'
+              : activeTab === 'adhan' && (!militaryChecked || militaryLocked)
+                ? 'bg-black px-0 pt-0 pb-0'
+                : 'px-3 pt-2.5 pb-6'
           }`}
         >
           {activeTab === 'home' && (
@@ -2848,18 +2865,49 @@ function AppContent({
             />
           )}
 
-          {activeTab === 'adhan' && (
-            <AdhanMuezzinView
-              now={now}
-              location={location}
-              onSelectLocation={setLocation}
-              onRequestGps={handleRequestGps}
-              gpsLoading={gpsLoading}
-              settings={settings}
-              onUpdateSettings={setSettings}
-              onActivateAdhanEngine={handleActivateAllPermissions}
-            />
-          )}
+          {activeTab === 'adhan' &&
+            (!militaryChecked ? (
+              <div className="min-h-full w-full bg-black" />
+            ) : militaryLocked ? (
+              <AdhanMilitaryLockScreen
+                snapshot={militarySnap}
+                isRevoked={wasMilitaryArmed}
+                onSaveLocation={(loc) => {
+                  setLocation(loc);
+                  setSettings((s) => ({
+                    ...s,
+                    calculationMethod:
+                      loc.country === 'مصر' ? 'Egyptian' : s.calculationMethod,
+                    autoLocationEnabled: true,
+                  }));
+                }}
+                onSnapshotUpdated={(snap) => setMilitarySnap(snap)}
+                onAllGranted={(snap) => {
+                  setMilitarySnap(snap);
+                  setWasMilitaryArmed(true);
+                  try {
+                    window.localStorage.setItem(
+                      'alzahabi_military_armed_v1',
+                      '1',
+                    );
+                  } catch {
+                    // ignore
+                  }
+                  void handleActivateAllPermissions();
+                }}
+              />
+            ) : (
+              <AdhanMuezzinView
+                now={now}
+                location={location}
+                onSelectLocation={setLocation}
+                onRequestGps={handleRequestGps}
+                gpsLoading={gpsLoading}
+                settings={settings}
+                onUpdateSettings={setSettings}
+                onActivateAdhanEngine={handleActivateAllPermissions}
+              />
+            ))}
 
           {activeTab === 'azkar' && (
             <AzkarView
@@ -3002,7 +3050,10 @@ function AppContent({
                 });
               }, 5 * 60 * 1000);
             }}
-            onClose={() => setLiveAdhanModal(null)}
+            onClose={() => {
+              void stopActiveNativeAdhan();
+              setLiveAdhanModal(null);
+            }}
             onPlayPostAzkar={
               settings.postPrayerAzkarEnabled ? playPostPrayerAzkar : undefined
             }
