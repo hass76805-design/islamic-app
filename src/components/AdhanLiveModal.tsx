@@ -29,6 +29,7 @@ import {
 import {AdhanVoice, PrayerScheduleItem} from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
+import {stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
 
@@ -448,6 +449,14 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
       });
     });
 
+    if (activeMode === 'adhan' && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([500, 300, 700, 300, 700]);
+      } catch {
+        // ignore vibration unsupported
+      }
+    }
+
     return () => {
       cancelled = true;
       audio.removeEventListener('play', onPlay);
@@ -518,6 +527,14 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // ignore
+    }
+    void stopActiveNativeAdhan();
     onClose();
   };
 
@@ -700,8 +717,8 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
                   : isEid
                     ? 'تكبيرات العيد المباركة'
                     : isPreview
-                      ? `الأذان الآن — ${prayerNameAr}`
-                      : `الأذان الآن — ${prayerNameAr}`}
+                      ? `حان الآن وقت ${prayerNameAr}`
+                      : `حان الآن وقت صلاة ${prayerNameAr.replace(/^صلاة\s+/, '')}`}
           </h2>
 
           <p className="flex items-center gap-1 truncate text-xs font-bold text-[#E8DCC8] drop-shadow">

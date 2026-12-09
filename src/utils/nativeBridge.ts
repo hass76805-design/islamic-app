@@ -74,6 +74,18 @@ const NativeAdhanScheduler = registerPlugin<NativeAdhanSchedulerPlugin>(
   'NativeAdhanScheduler',
 );
 
+interface AdhanNativeIosPlugin {
+  scheduleAdhanCalendarTriggers(opts: {
+    alertsJson: string;
+  }): Promise<{scheduled: number}>;
+  scheduleTestAdhanTimeInterval(opts: {
+    delaySeconds: number;
+    prayerName: string;
+  }): Promise<{scheduledAt: number}>;
+}
+
+const AdhanNativeIos = registerPlugin<AdhanNativeIosPlugin>('AdhanNative');
+
 export type RuntimePlatformKind =
   | 'electron'
   | 'capacitor-android'
@@ -297,6 +309,19 @@ export async function syncAlertsToNativePlatform(
             );
             await LocalNotifications.schedule({notifications});
           }
+
+          if (
+            platform === 'capacitor-ios' &&
+            Capacitor.isPluginAvailable('AdhanNative')
+          ) {
+            try {
+              await AdhanNativeIos.scheduleAdhanCalendarTriggers({
+                alertsJson: JSON.stringify(sliced),
+              });
+            } catch {
+              // ignore if plugin unavailable
+            }
+          }
         }
       } catch {
         // ignore Capacitor LocalNotifications errors
@@ -500,6 +525,20 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
   }
 
   if (
+    platform === 'capacitor-ios' &&
+    Capacitor.isPluginAvailable('AdhanNative')
+  ) {
+    try {
+      await AdhanNativeIos.scheduleTestAdhanTimeInterval({
+        delaySeconds,
+        prayerName: opts.prayerName,
+      });
+    } catch {
+      // ignore fallback to LocalNotifications
+    }
+  }
+
+  if (
     (platform === 'capacitor-android' || platform === 'capacitor-ios') &&
     Capacitor.isPluginAvailable('LocalNotifications')
   ) {
@@ -510,7 +549,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
           notifications: [
             {
               id: stableNumericNotificationId('test-adhan-30s'),
-              title: '🕌 تجربة الأذان بملء الشاشة',
+              title: `🕌 حان الآن وقت صلاة ${opts.prayerName}`,
               body: `اختبار الأذان — ${opts.prayerName}`,
               schedule: {at: new Date(scheduledAt), allowWhileIdle: true},
               channelId: 'alzahabi_adhan_channel',

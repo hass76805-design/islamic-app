@@ -6,6 +6,7 @@ import {
 } from '@capacitor/core';
 import {Geolocation} from '@capacitor/geolocation';
 import {LocalNotifications} from '@capacitor/local-notifications';
+import {PushNotifications} from '@capacitor/push-notifications';
 
 export type RealPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
@@ -79,6 +80,27 @@ export const SystemPermissions = registerPlugin<SystemPermissionsNativePlugin>(
   'SystemPermissions',
 );
 
+interface AdhanNativeIosPermPlugin {
+  requestNotificationPermissions(): Promise<{
+    granted: boolean;
+    status: string;
+    criticalAlert?: boolean;
+  }>;
+  requestLocationAlways(): Promise<{
+    granted: boolean;
+    status: string;
+    always?: boolean;
+  }>;
+  checkPermissionsStatus(): Promise<{
+    notifications: string;
+    location: string;
+    locationAlways?: boolean;
+  }>;
+  openAppSettings(): Promise<{opened: boolean}>;
+}
+
+const AdhanNativeIos = registerPlugin<AdhanNativeIosPermPlugin>('AdhanNative');
+
 interface LegacyNativeAdhanBridge {
   getPermissionStatus?: () => Partial<
     Record<AppPermissionKey, boolean | string>
@@ -136,6 +158,24 @@ function hasSystemPermissionsPlugin(): boolean {
     return (
       Capacitor.isNativePlatform() &&
       Capacitor.isPluginAvailable('SystemPermissions')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isNativeCapacitorIos(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
+  } catch {
+    return false;
+  }
+}
+
+function hasAdhanNativeIosPlugin(): boolean {
+  try {
+    return (
+      isNativeCapacitorIos() && Capacitor.isPluginAvailable('AdhanNative')
     );
   } catch {
     return false;
@@ -315,21 +355,55 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     }
   }
 
-  // 1. Notifications (POST_NOTIFICATIONS)
+  // 1b. الاستعلام من بلاجن AdhanNative الحقيقي على آيفون (UNUserNotificationCenter + CLLocationManager)
+  if (hasAdhanNativeIosPlugin()) {
+    try {
+      const iosSnap = await AdhanNativeIos.checkPermissionsStatus();
+      specialNativeStatus = {...specialNativeStatus, ...iosSnap};
+    } catch {
+      // ignore
+    }
+  }
+
+  // 1. Notifications (POST_NOTIFICATIONS via PushNotifications + LocalNotifications + UNUserNotificationCenter)
   let notifStatus: RealPermissionStatus = 'unsupported';
   const specialNotif = normalizeBridgeStatus(specialNativeStatus.notifications);
   const legacyNotif = normalizeBridgeStatus(legacyStatus.notifications);
   if (isDesktopElectron()) {
     notifStatus = 'granted';
-  } else if (native && Capacitor.isPluginAvailable('LocalNotifications')) {
-    try {
-      const capNotif = await LocalNotifications.checkPermissions();
-      notifStatus = mapCapacitorPermission(capNotif.display);
-      if (notifStatus !== 'granted' && specialNotif === 'granted') {
-        notifStatus = 'granted';
+  } else if (native) {
+    let pushState: RealPermissionStatus | null = null;
+    if (Capacitor.isPluginAvailable('PushNotifications')) {
+      try {
+        const capPush = await PushNotifications.checkPermissions();
+        pushState = mapCapacitorPermission(capPush.receive);
+      } catch {
+        pushState = null;
       }
-    } catch {
-      notifStatus = specialNotif || legacyNotif || 'prompt';
+    }
+    let localState: RealPermissionStatus | null = null;
+    if (Capacitor.isPluginAvailable('LocalNotifications')) {
+      try {
+        const capNotif = await LocalNotifications.checkPermissions();
+        localState = mapCapacitorPermission(capNotif.display);
+      } catch {
+        localState = null;
+      }
+    }
+    if (
+      specialNotif === 'granted' ||
+      pushState === 'granted' ||
+      localState === 'granted'
+    ) {
+      notifStatus = 'granted';
+    } else if (
+      specialNotif === 'denied' ||
+      pushState === 'denied' ||
+      localState === 'denied'
+    ) {
+      notifStatus = 'denied';
+    } else {
+      notifStatus = specialNotif || pushState || localState || legacyNotif || 'prompt';
     }
   } else if (specialNotif) {
     notifStatus = specialNotif;
@@ -344,7 +418,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     if (permState) notifStatus = permState;
   }
 
-  // 2. Location (STRICT ACCESS_FINE_LOCATION on Android)
+  // 2. Location (ACCESS_FINE_LOCATION + ACCESS_COARSE_LOCATION on Android; WhenInUse + Always on iOS)
   let locStatus: RealPermissionStatus = 'unsupported';
   const specialLoc = normalizeBridgeStatus(specialNativeStatus.location);
   const specialFineLoc = normalizeBridgeStatus(
@@ -352,12 +426,20 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   );
   const legacyLoc = normalizeBridgeStatus(legacyStatus.location);
   if (nativeAndroid) {
-    if (specialFineLoc) {
-      locStatus = specialFineLoc;
+    if (specialLoc === 'granted' || specialFineLoc === 'granted') {
+      locStatus = 'granted';
     } else if (Capacitor.isPluginAvailable('Geolocation')) {
       try {
         const capLoc = await Geolocation.checkPermissions();
-        locStatus = mapCapacitorPermission(capLoc.location);
+        const mapped = mapCapacitorPermission(capLoc.location);
+        const mappedCoarse = mapCapacitorPermission(capLoc.coarseLocation);
+        if (mapped === 'granted' || mappedCoarse === 'granted') {
+          locStatus = 'granted';
+        } else if (mapped === 'denied' && mappedCoarse === 'denied') {
+          locStatus = 'denied';
+        } else {
+          locStatus = specialLoc || mapped || 'prompt';
+        }
       } catch {
         locStatus = specialLoc || legacyLoc || 'prompt';
       }
@@ -369,9 +451,13 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       const capLoc = await Geolocation.checkPermissions();
       const mapped = mapCapacitorPermission(capLoc.location);
       const mappedCoarse = mapCapacitorPermission(capLoc.coarseLocation);
-      if (mapped === 'granted' || mappedCoarse === 'granted') {
+      if (
+        specialLoc === 'granted' ||
+        mapped === 'granted' ||
+        mappedCoarse === 'granted'
+      ) {
         locStatus = 'granted';
-      } else if (mapped === 'denied') {
+      } else if (specialLoc === 'denied' || mapped === 'denied') {
         locStatus = 'denied';
       } else {
         locStatus = 'prompt';
@@ -548,44 +634,85 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
 
 export async function requestRealNotificationPermission(): Promise<RealPermissionStatus> {
   if (isNativeCapacitor()) {
-    try {
-      const current = await LocalNotifications.checkPermissions();
-      if (current.display === 'granted') {
-        await ensureNativeAdhanChannels();
-        return 'granted';
+    // On iOS, request UNUserNotificationCenter with alert + sound + badge + criticalAlert (if available)
+    if (hasAdhanNativeIosPlugin()) {
+      try {
+        const iosRes = await AdhanNativeIos.requestNotificationPermissions();
+        if (iosRes.granted) {
+          return 'granted';
+        }
+        if (iosRes.status === 'denied') {
+          return 'denied';
+        }
+      } catch {
+        // fall through to PushNotifications / LocalNotifications
       }
-      const res = await LocalNotifications.requestPermissions();
-      const mapped = mapCapacitorPermission(res.display);
-      if (mapped === 'granted') {
-        await ensureNativeAdhanChannels();
-        return 'granted';
-      }
-      if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
-        try {
-          const sysRes = await SystemPermissions.requestPostNotifications?.();
-          const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
-          if (sysMapped === 'granted') {
+    }
+
+    // Request POST_NOTIFICATIONS via PushNotifications.requestPermissions() as well as LocalNotifications
+    if (Capacitor.isPluginAvailable('PushNotifications')) {
+      try {
+        const pushCur = await PushNotifications.checkPermissions();
+        if (pushCur.receive !== 'granted') {
+          const pushRes = await PushNotifications.requestPermissions();
+          if (pushRes.receive === 'granted') {
             await ensureNativeAdhanChannels();
             return 'granted';
           }
-          if (sysMapped) return sysMapped;
-        } catch {
-          // ignore
+          if (pushRes.receive === 'denied') {
+            // Confirm with LocalNotifications / native check below before giving up
+          }
+        } else {
+          await ensureNativeAdhanChannels();
+          return 'granted';
         }
+      } catch {
+        // fall through
       }
-      return mapped;
-    } catch {
-      if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
-        try {
-          const sysRes = await SystemPermissions.requestPostNotifications?.();
-          const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
-          if (sysMapped) return sysMapped;
-        } catch {
-          // ignore
-        }
-      }
-      return 'prompt';
     }
+
+    if (Capacitor.isPluginAvailable('LocalNotifications')) {
+      try {
+        const current = await LocalNotifications.checkPermissions();
+        if (current.display === 'granted') {
+          await ensureNativeAdhanChannels();
+          return 'granted';
+        }
+        const res = await LocalNotifications.requestPermissions();
+        const mapped = mapCapacitorPermission(res.display);
+        if (mapped === 'granted') {
+          await ensureNativeAdhanChannels();
+          return 'granted';
+        }
+        if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+          try {
+            const sysRes = await SystemPermissions.requestPostNotifications?.();
+            const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
+            if (sysMapped === 'granted') {
+              await ensureNativeAdhanChannels();
+              return 'granted';
+            }
+            if (sysMapped) return sysMapped;
+          } catch {
+            // ignore
+          }
+        }
+        return mapped;
+      } catch {
+        // fall through
+      }
+    }
+
+    if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+      try {
+        const sysRes = await SystemPermissions.requestPostNotifications?.();
+        const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
+        if (sysMapped) return sysMapped;
+      } catch {
+        // ignore
+      }
+    }
+    return 'prompt';
   }
 
   const bridge = getLegacyNativeBridge();
@@ -667,7 +794,7 @@ export async function openNativeNotificationSettings(): Promise<void> {
 
 export function getMilitaryRequiredKeys(): AppPermissionKey[] {
   if (isNativeCapacitorAndroid()) {
-    return ['notifications', 'exactAlarm', 'overlay', 'battery', 'location'];
+    return ['notifications', 'exactAlarm', 'battery', 'location'];
   }
   return ['notifications', 'location'];
 }
@@ -680,7 +807,6 @@ export function areMilitaryAdhanPermissionsGranted(
     return (
       snap.notifications.granted &&
       snap.exactAlarm.granted &&
-      snap.overlay.granted &&
       snap.battery.granted &&
       snap.location.granted
     );
@@ -693,12 +819,22 @@ export async function requestRealLocationPermission(
 ): Promise<RealPermissionStatus> {
   if (isNativeCapacitor()) {
     try {
+      if (hasAdhanNativeIosPlugin()) {
+        try {
+          const iosLoc = await AdhanNativeIos.requestLocationAlways();
+          if (!iosLoc.granted && iosLoc.status === 'denied') {
+            return 'denied';
+          }
+        } catch {
+          // fall through to Geolocation
+        }
+      }
+
       const res = await Geolocation.requestPermissions({
-        permissions: ['location'],
+        permissions: ['location', 'coarseLocation'],
       });
-      const granted = isNativeCapacitorAndroid()
-        ? res.location === 'granted'
-        : res.location === 'granted' || res.coarseLocation === 'granted';
+      const granted =
+        res.location === 'granted' || res.coarseLocation === 'granted';
       if (granted) {
         if (onSuccessCoords) {
           try {
@@ -716,7 +852,9 @@ export async function requestRealLocationPermission(
         }
         return 'granted';
       }
-      if (res.location === 'denied') return 'denied';
+      if (res.location === 'denied' || res.coarseLocation === 'denied') {
+        return 'denied';
+      }
       return 'prompt';
     } catch {
       return 'prompt';
@@ -1006,6 +1144,26 @@ export async function requestAllRealPermissions(
 }
 
 export async function openNativeOrBrowserSettings(): Promise<boolean> {
+  const appWithOptionalSettings = App as unknown as {
+    openAppSettings?: () => Promise<void>;
+    openUrl?: (opts: {url: string}) => Promise<{completed?: boolean}>;
+  };
+  if (isNativeCapacitor() && typeof appWithOptionalSettings.openAppSettings === 'function') {
+    try {
+      await appWithOptionalSettings.openAppSettings();
+      return true;
+    } catch {
+      // fall through
+    }
+  }
+  if (hasAdhanNativeIosPlugin()) {
+    try {
+      const iosOpened = await AdhanNativeIos.openAppSettings();
+      if (iosOpened?.opened) return true;
+    } catch {
+      // fall through
+    }
+  }
   if (hasSystemPermissionsPlugin()) {
     try {
       await SystemPermissions.openAppSettings();
@@ -1016,11 +1174,8 @@ export async function openNativeOrBrowserSettings(): Promise<boolean> {
   }
   if (isNativeCapacitor()) {
     try {
-      const appAny = App as unknown as {
-        openUrl?: (opts: {url: string}) => Promise<{completed?: boolean}>;
-      };
-      if (typeof appAny.openUrl === 'function') {
-        await appAny.openUrl({url: 'app-settings:'});
+      if (typeof appWithOptionalSettings.openUrl === 'function') {
+        await appWithOptionalSettings.openUrl({url: 'app-settings:'});
         return true;
       }
     } catch {

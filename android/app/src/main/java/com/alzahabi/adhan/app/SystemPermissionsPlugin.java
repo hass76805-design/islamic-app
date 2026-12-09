@@ -57,6 +57,9 @@ public class SystemPermissionsPlugin extends Plugin {
         boolean fineLocationGranted =
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
+        boolean coarseLocationGranted =
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
 
         boolean exactAlarmGranted = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -83,12 +86,16 @@ public class SystemPermissionsPlugin extends Plugin {
 
         JSObject ret = new JSObject();
         ret.put("notifications", notifGranted ? "granted" : "prompt");
-        ret.put("location", fineLocationGranted ? "granted" : "prompt");
+        ret.put("location", (fineLocationGranted || coarseLocationGranted) ? "granted" : "prompt");
         ret.put("fineLocation", fineLocationGranted ? "granted" : "prompt");
+        ret.put("coarseLocation", coarseLocationGranted ? "granted" : "prompt");
         ret.put("exactAlarm", exactAlarmGranted ? "granted" : "prompt");
         ret.put("overlay", overlayGranted ? "granted" : "prompt");
         ret.put("battery", batteryGranted ? "granted" : "prompt");
         ret.put("doNotDisturb", dndGranted ? "granted" : "prompt");
+        ret.put("canScheduleExactAlarms", exactAlarmGranted);
+        ret.put("isIgnoringBatteryOptimizations", batteryGranted);
+        ret.put("canDrawOverlays", overlayGranted);
         return ret;
     }
 

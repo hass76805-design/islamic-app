@@ -64,6 +64,11 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 } catch (Exception ignored) {
                 }
             }
+
+            if ("adhan".equals(type) || "iqamah".equals(type) || "qiyam".equals(type)) {
+                NativeAdhanSchedulerPlugin.scheduleAlertsFromStorage(context);
+                AdhanRescheduleWorker.enqueueImmediateReschedule(context);
+            }
         } finally {
             if (wl != null && wl.isHeld()) {
                 try {

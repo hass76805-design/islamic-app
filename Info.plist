@@ -24,13 +24,17 @@
         <string>remote-notification</string>
     </array>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>يحتاج التطبيق إذن الموقع لتحديد مواقيت الصلاة واتجاه القبلة بدقة بحسب مدينتك.</string>
+    <string>يحتاج التطبيق إذن الموقع لحساب مواقيت الصلاة بدقة حسب مدينتك (مثل بني سويف) وتحديد اتجاه القبلة.</string>
+    <key>NSLocationAlwaysUsageDescription</key>
+    <string>يحتاج التطبيق إذن الموقع الدائم لتحديث مواقيت الصلاة والأذان في الخلفية تلقائياً حتى عند إغلاق التطبيق.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>يحتاج التطبيق إذن الموقع في الخلفية لتحديث مواقيت الصلاة والأذان بدقة عند تنقلك.</string>
+    <string>يحتاج التطبيق إذن الموقع في الخلفية لتحديث مواقيت الصلاة والأذان بدقة أثناء التنقل.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>يحتاج التطبيق للميكروفون في صفحة اختبار حفظ القرآن لتصحيح التلاوة صوتيًا للمستخدم.</string>
     <key>NSUserNotificationsUsageDescription</key>
-    <string>يحتاج التطبيق إذن الإشعارات لتنبيهك بمواقيت الصلاة والأذان والإقامة والأذكار في وقتها.</string>
+    <string>يحتاج التطبيق إذن الإشعارات لتنبيهك بمواقيت الصلاة والأذان والإقامة حتى لو كان الهاتف مقفولاً.</string>
+    <key>UNUserNotificationCenter</key>
+    <true/>
     <key>NSMotionUsageDescription</key>
     <string>يحتاج التطبيق مستشعر الحركة والبوصلة لتحديد اتجاه القبلة بدقة.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>

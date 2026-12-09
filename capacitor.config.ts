@@ -22,8 +22,19 @@ const config: CapacitorConfig = {
       autoStart: true,
     },
   },
+  android: {
+    allowMixedContent: false,
+    captureInput: true,
+    webContentsDebuggingEnabled: false,
+  },
+  ios: {
+    contentInset: 'automatic',
+    allowsLinkPreview: false,
+    scrollEnabled: true,
+  },
   server: {
     androidScheme: 'https',
+    iosScheme: 'capacitor',
     cleartext: true,
   },
 };

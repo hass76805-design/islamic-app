@@ -103,6 +103,7 @@ import {
   hydrateMonthlyPrayerCacheFromIdb,
   precomputeMonthlyPrayerCache,
 } from './utils/prayerTimes';
+import {syncAladhanMonthlyPrayerTimes} from './utils/aladhanApi';
 import {processPendingDownloadsIfReady} from './services/downloadManager';
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
@@ -218,8 +219,10 @@ function createSilentWavBlobUrl(): string {
   return URL.createObjectURL(new Blob([buffer], {type: 'audio/wav'}));
 }
 
-const DEFAULT_CAIRO_CITY: UserLocation =
-  PRESET_CITIES.find((c) => c.city === 'القاهرة') || PRESET_CITIES[7];
+const DEFAULT_BENI_SUEF_CITY: UserLocation =
+  PRESET_CITIES.find((c) => c.city === 'بني سويف') ||
+  PRESET_CITIES.find((c) => c.city === 'القاهرة') ||
+  PRESET_CITIES[7];
 
 const DEFAULT_SETTINGS: AppSettings = {
   calculationMethod: 'Egyptian',
@@ -350,7 +353,7 @@ function AppContent({
 
   const [location, setLocation] = useLocalStorage<UserLocation>(
     'ana_muslim_location',
-    DEFAULT_CAIRO_CITY,
+    DEFAULT_BENI_SUEF_CITY,
   );
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -369,6 +372,21 @@ function AppContent({
     INITIAL_REAL_PERMISSION_SNAPSHOT,
   );
   const [militaryChecked, setMilitaryChecked] = useState(false);
+  const [aladhanTick, setAladhanTick] = useState(0);
+  const [adhanOnboardingSkipped, setAdhanOnboardingSkipped] = useState<boolean>(
+    () => {
+      if (typeof window === 'undefined') return false;
+      try {
+        return (
+          window.localStorage.getItem(
+            'alzahabi_adhan_onboarding_skipped_v1',
+          ) === '1'
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
   const [wasMilitaryArmed, setWasMilitaryArmed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -660,7 +678,7 @@ function AppContent({
       if (window.localStorage.getItem('alzahabi_cairo_default_v2') !== '1') {
         window.localStorage.setItem('alzahabi_cairo_default_v2', '1');
         if (!location.isGps && location.city === 'مكة المكرمة') {
-          setLocation(DEFAULT_CAIRO_CITY);
+          setLocation(DEFAULT_BENI_SUEF_CITY);
           setSettings((s) => ({
             ...s,
             calculationMethod: 'Egyptian',
@@ -1296,6 +1314,29 @@ function AppContent({
   // Sync Today + Next 30 Days Prayer Times Cache (Cairo + Current Location) + Native / Service Worker Alerts
   const scheduleDateKey = getDateKey(now);
   useEffect(() => {
+    let active = true;
+    void syncAladhanMonthlyPrayerTimes({
+      latitude: location.latitude,
+      longitude: location.longitude,
+      methodId: settings.calculationMethod,
+      school: settings.madhab,
+    }).then((res) => {
+      if (active && res) {
+        setAladhanTick((t) => t + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    location.latitude,
+    location.longitude,
+    settings.calculationMethod,
+    settings.madhab,
+    scheduleDateKey,
+  ]);
+
+  useEffect(() => {
     precomputeMonthlyPrayerCache(
       location.latitude,
       location.longitude,
@@ -1307,6 +1348,7 @@ function AppContent({
       Boolean(settings.dstEnabled),
     );
   }, [
+    aladhanTick,
     location.latitude,
     location.longitude,
     location.city,
@@ -1745,6 +1787,7 @@ function AppContent({
     settings.adhanVolume,
     settings.iqamahVolume,
     settings.qiyamTimeMode,
+    aladhanTick,
   ]);
 
   const dailyPrayerData = useMemo(
@@ -1762,6 +1805,7 @@ function AppContent({
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      aladhanTick,
       scheduleDateKey,
       location.latitude,
       location.longitude,
@@ -2489,7 +2533,14 @@ function AppContent({
       !location.isGps ||
       !audioUnlocked);
 
-  const militaryLocked = !areMilitaryAdhanPermissionsGranted(militarySnap);
+  const missingAdhanPermissions =
+    militaryChecked && !areMilitaryAdhanPermissionsGranted(militarySnap);
+  const showAdhanOnboardingScreen =
+    missingAdhanPermissions && !adhanOnboardingSkipped;
+  const showYellowAdhanMonitorBar =
+    !showSplash &&
+    missingAdhanPermissions &&
+    (wasMilitaryArmed || adhanOnboardingSkipped || activeTab !== 'adhan');
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-[#000000]">
@@ -2634,6 +2685,34 @@ function AppContent({
             </div>
           </div>
         </header>
+
+        {/* Smart Monitoring Yellow Strip when any real permission is turned off */}
+        {showYellowAdhanMonitorBar && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/70 bg-amber-400 px-3 py-1.5 text-black shadow-sm">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs font-black">
+              <BellRing className="h-4 w-4 shrink-0" />
+              <span className="truncate">الاذان متوقف - فعله تاني</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAdhanOnboardingSkipped(false);
+                try {
+                  window.localStorage.removeItem(
+                    'alzahabi_adhan_onboarding_skipped_v1',
+                  );
+                } catch {
+                  // ignore
+                }
+                handleTabSelect('adhan');
+                void handleActivateAllPermissions();
+              }}
+              className="min-h-[32px] shrink-0 rounded-xl bg-black px-3 text-xs font-black text-amber-300 transition active:scale-95"
+            >
+              تفعيل
+            </button>
+          </div>
+        )}
 
         {/* Active Prayer Confirmation / Adhan Alert / Download Progress Strip */}
         {(activeUnconfirmedPrayer ||
@@ -2811,7 +2890,7 @@ function AppContent({
           className={`no-scrollbar w-full flex-1 overflow-y-auto overscroll-y-contain ${
             activeTab === 'quran'
               ? 'px-1 pt-1 pb-1'
-              : activeTab === 'adhan' && (!militaryChecked || militaryLocked)
+              : activeTab === 'adhan' && (!militaryChecked || showAdhanOnboardingScreen)
                 ? 'bg-black px-0 pt-0 pb-0'
                 : 'px-3 pt-2.5 pb-6'
           }`}
@@ -2866,9 +2945,7 @@ function AppContent({
           )}
 
           {activeTab === 'adhan' &&
-            (!militaryChecked ? (
-              <div className="min-h-full w-full bg-black" />
-            ) : militaryLocked ? (
+            (showAdhanOnboardingScreen ? (
               <AdhanMilitaryLockScreen
                 snapshot={militarySnap}
                 isRevoked={wasMilitaryArmed}
@@ -2882,12 +2959,28 @@ function AppContent({
                   }));
                 }}
                 onSnapshotUpdated={(snap) => setMilitarySnap(snap)}
+                onSkip={() => {
+                  setAdhanOnboardingSkipped(true);
+                  try {
+                    window.localStorage.setItem(
+                      'alzahabi_adhan_onboarding_skipped_v1',
+                      '1',
+                    );
+                  } catch {
+                    // ignore
+                  }
+                }}
                 onAllGranted={(snap) => {
                   setMilitarySnap(snap);
                   setWasMilitaryArmed(true);
+                  setAdhanOnboardingSkipped(true);
                   try {
                     window.localStorage.setItem(
                       'alzahabi_military_armed_v1',
+                      '1',
+                    );
+                    window.localStorage.setItem(
+                      'alzahabi_adhan_onboarding_skipped_v1',
                       '1',
                     );
                   } catch {

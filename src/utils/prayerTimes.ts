@@ -15,6 +15,11 @@ import {
   PrayerOffsets,
   PrayerScheduleItem,
 } from '../types';
+import {
+  getAladhanTimeForPrayerKey,
+  getCachedAladhanDayTimings,
+  parseHHMMOnDate,
+} from './aladhanApi';
 import {readAppStateFromIdb, saveAppStateToIdb} from './offlineDb';
 
 export const KAABA_COORDS = {
@@ -188,13 +193,41 @@ export function computeDailyPrayerData(
 
   const dstMinutes = dstEnabled ? 60 : 0;
   const keys: PrayerKey[] = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  const todayApi =
+    methodId !== 'Custom'
+      ? getCachedAladhanDayTimings(latitude, longitude, now, methodId)
+      : null;
+  const tomorrowApi =
+    methodId !== 'Custom'
+      ? getCachedAladhanDayTimings(latitude, longitude, tomorrow, methodId)
+      : null;
+  const yesterdayApi =
+    methodId !== 'Custom'
+      ? getCachedAladhanDayTimings(latitude, longitude, yesterday, methodId)
+      : null;
+
+  const resolveKeyTime = (
+    dayRef: Date,
+    fallbackDate: Date,
+    apiDay: ReturnType<typeof getCachedAladhanDayTimings>,
+    key: PrayerKey,
+  ): Date => {
+    const offsetTotal = (offsets[key] || 0) + dstMinutes;
+    if (apiDay) {
+      const hhmm = getAladhanTimeForPrayerKey(apiDay, key);
+      const parsed = hhmm ? parseHHMMOnDate(dayRef, hhmm, offsetTotal) : null;
+      if (parsed) return parsed;
+    }
+    return addMinutes(fallbackDate, offsetTotal);
+  };
+
   const timesMap: Record<PrayerKey, Date> = {
-    fajr: addMinutes(todayTimes.fajr, (offsets.fajr || 0) + dstMinutes),
-    sunrise: addMinutes(todayTimes.sunrise, (offsets.sunrise || 0) + dstMinutes),
-    dhuhr: addMinutes(todayTimes.dhuhr, (offsets.dhuhr || 0) + dstMinutes),
-    asr: addMinutes(todayTimes.asr, (offsets.asr || 0) + dstMinutes),
-    maghrib: addMinutes(todayTimes.maghrib, (offsets.maghrib || 0) + dstMinutes),
-    isha: addMinutes(todayTimes.isha, (offsets.isha || 0) + dstMinutes),
+    fajr: resolveKeyTime(now, todayTimes.fajr, todayApi, 'fajr'),
+    sunrise: resolveKeyTime(now, todayTimes.sunrise, todayApi, 'sunrise'),
+    dhuhr: resolveKeyTime(now, todayTimes.dhuhr, todayApi, 'dhuhr'),
+    asr: resolveKeyTime(now, todayTimes.asr, todayApi, 'asr'),
+    maghrib: resolveKeyTime(now, todayTimes.maghrib, todayApi, 'maghrib'),
+    isha: resolveKeyTime(now, todayTimes.isha, todayApi, 'isha'),
   };
 
   // Determine next prayer strictly among Fajr, Dhuhr, Asr, Maghrib, Isha (and Sunrise if before Sunrise)
@@ -218,11 +251,11 @@ export function computeDailyPrayerData(
     prevTime =
       idx > 0
         ? timesMap[keys[idx - 1]]
-        : addMinutes(yesterdayTimes.isha, (offsets.isha || 0) + dstMinutes);
+        : resolveKeyTime(yesterday, yesterdayTimes.isha, yesterdayApi, 'isha');
   } else {
     // After Isha -> next is tomorrow's Fajr
     resolvedNextKey = 'fajr';
-    nextTime = addMinutes(tomorrowTimes.fajr, (offsets.fajr || 0) + dstMinutes);
+    nextTime = resolveKeyTime(tomorrow, tomorrowTimes.fajr, tomorrowApi, 'fajr');
     prevTime = timesMap.isha;
   }
 

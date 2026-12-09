@@ -723,12 +723,18 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
 
   const handleScheduleTestAdhan30s = async () => {
     setSessionAudioUnlocked(true);
+    const currentSnap = await readRealPermissionsSnapshot();
+    if (!currentSnap.notifications.granted) {
+      await requestAllRealPermissions();
+      const updatedSnap = await readRealPermissionsSnapshot();
+      setPermSnapshot(updatedSnap);
+    }
     void cacheAudioUrl(selectedAdhanVoice.url);
     if (selectedAdhanVoice.fallbackUrl) {
       void cacheAudioUrl(selectedAdhanVoice.fallbackUrl);
     }
     await scheduleTestAdhanIn30Seconds({
-      prayerName: `اختبار ${nextPrayerInfo.nameAr}`,
+      prayerName: nextPrayerInfo.nameAr,
       voiceId: selectedAdhanVoice.id,
       audioUrl: selectedAdhanVoice.url,
       volume: (settings.adhanVolume ?? 100) / 100,

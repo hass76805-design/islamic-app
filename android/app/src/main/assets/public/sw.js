@@ -97,7 +97,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "e29331195c6d45afd4e058387bd2b253"
   }, {
     "url": "index.html",
-    "revision": "7cfef134dab401b9535442b6e9f49385"
+    "revision": "c6a08e101fa14f9f5b5db501cdf8f6ba"
   }, {
     "url": "icon.svg",
     "revision": "2d30a0f66eead5f6b4d579d97f73b596"
@@ -264,10 +264,10 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "fonts/amiri-400-arabic-0.woff2",
     "revision": "b640f7cc591829e5c15f75cbce147288"
   }, {
-    "url": "assets/style-DhMAgNdW.css",
+    "url": "assets/style-swXArhfp.css",
     "revision": null
   }, {
-    "url": "assets/index.vite-8ycS8XH3.js",
+    "url": "assets/index.vite-Bbp_r1Ac.js",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG-20261206-WA5347_7ad88323.jpg",

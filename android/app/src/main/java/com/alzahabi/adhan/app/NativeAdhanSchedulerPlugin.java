@@ -270,6 +270,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
 
         prefs.edit().putString(KEY_SCHEDULED_IDS, scheduledIds.toString()).apply();
+        AdhanRescheduleWorker.ensurePeriodicWatchdog(ctx);
         return scheduledCount;
     }
 }
