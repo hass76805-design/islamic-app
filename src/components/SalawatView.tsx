@@ -20,6 +20,7 @@ import {
 } from '../data/reciters';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 import {AppSettings} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {setNativeSalawatConfig} from '../utils/nativeBridge';
 import {
   cacheAudioUrl,
@@ -94,6 +95,10 @@ function playShortSalawatOnce(track: SalawatAudioTrack) {
   audio.loop = false;
   sharedIsPlaying = true;
   notifySharedListeners();
+  registerExclusiveAudio(audio, () => {
+    sharedIsPlaying = false;
+    notifySharedListeners();
+  });
 
   audio.onended = () => {
     sharedIsPlaying = false;

@@ -1460,7 +1460,12 @@ async function prewarmEssentialOfflineShellInSw() {
     '/pwa-1024x1024.png',
     '/assets/aistudio/IMG-20261120-WA4940_5880b328.jpg',
   ];
-  const coreUrls = ['/data/quran.json', '/data/tafsir.json'];
+  const coreUrls = [
+    '/data/quran.json',
+    '/data/tafsir.json',
+    '/data/tafsir-saadi.json',
+    '/data/bukhari.json',
+  ];
   const essentialAudioUrls = [
     '/audio/splash-alafasy.mp3',
     '/audio/azan.mp3',
@@ -1477,9 +1482,18 @@ async function prewarmEssentialOfflineShellInSw() {
     '/audio/salawat-alafasy.mp3',
     '/audio/salawat-ghamdi.mp3',
     '/audio/salawat-abdulbasit.mp3',
-    '/audio/salawat-1.mp3',
-    '/audio/salawat-2.mp3',
-    '/audio/salawat-3.mp3',
+    '/audio/kahf-abdulbasit.mp3',
+    '/audio/kahf-alafasy.mp3',
+    '/audio/kahf-muaiqly.mp3',
+    '/audio/eid-jamaa.mp3',
+    '/audio/eid-makkah-1.mp3',
+    '/audio/eid-makkah-2.mp3',
+    '/audio/tawasih-naqshabandi-1.mp3',
+    '/audio/tawasih-naqshabandi-2.mp3',
+    '/audio/tawasih-naqshabandi-3.mp3',
+    '/audio/pre-adhan-illa-salati.mp3',
+    '/audio/pre-istighfar.mp3',
+    '/audio/pre-takbeer.mp3',
   ];
   try {
     const shellCache = await caches.open('alzahabi-app-shell-v1');

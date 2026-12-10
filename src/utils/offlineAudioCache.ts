@@ -279,10 +279,13 @@ export async function loadOfflineJson<T>(url: string): Promise<T> {
       }
     }
 
-    // 3. Network fetch when online -> persist permanently into IndexedDB & CacheStorage
+    // 3. Same-origin bundled JSON or online fetch -> persist permanently into IndexedDB & CacheStorage
+    const isSameOriginJson =
+      url.startsWith('/') ||
+      (typeof window !== 'undefined' && url.startsWith(window.location.origin));
     const isOnline =
       typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-    if (isOnline) {
+    if (isSameOriginJson || isOnline) {
       try {
         const res = await fetchWithTimeout(url, {}, 12000);
         if (res.ok) {
@@ -338,11 +341,7 @@ export async function prewarmCoreOfflineTextData(
   preferredReciter: ReciterId = 'alafasy',
 ): Promise<void> {
   await ensureInitialOfflineSeedData();
-  if (
-    prewarmStarted ||
-    typeof window === 'undefined' ||
-    (typeof navigator !== 'undefined' && !navigator.onLine)
-  ) {
+  if (prewarmStarted || typeof window === 'undefined') {
     return;
   }
   prewarmStarted = true;
@@ -353,6 +352,7 @@ export async function prewarmCoreOfflineTextData(
     loadOfflineJson('/data/quran.json'),
     loadOfflineJson('/data/tafsir.json'),
     loadOfflineJson('/data/tafsir-saadi.json'),
+    loadOfflineJson('/data/bukhari.json'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/index.html'),
     cacheAssetInBucket('alzahabi-app-shell-v1', '/offline.html'),
@@ -433,13 +433,13 @@ export async function cacheAssetInBucket(
       }
     }
 
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return false;
-    }
-
     const isSameOrigin =
       url.startsWith('/') ||
       (typeof window !== 'undefined' && url.startsWith(window.location.origin));
+
+    if (!isSameOrigin && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
 
     if (isSameOrigin) {
       const res = await fetchWithTimeout(url, {}, 15000);

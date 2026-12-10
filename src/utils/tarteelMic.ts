@@ -386,17 +386,6 @@ export async function startTarteelMic(
       .catch(() => {
         if (mySeq >= nextExpectedSeq) completedBySeq.set(mySeq, '');
         flushOrderedTranscripts();
-        if (
-          typeof navigator !== 'undefined' &&
-          !navigator.onLine &&
-          !offlineNotified
-        ) {
-          offlineNotified = true;
-          options.onError?.(
-            'network',
-            'يرجى الاتصال بالإنترنت للتصحيح الصوتي الذكي، أو استخدام الكتابة أدناه.',
-          );
-        }
       })
       .finally(() => {
         window.clearTimeout(timeoutId);

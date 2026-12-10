@@ -135,7 +135,7 @@ export const SectionOfflineButton: React.FC<SectionOfflineButtonProps> = ({
           </p>
           <p className="text-[10px] text-zinc-300">
             {dlState.pauseReason === 'offline' || !isOnline
-              ? `باقي ${dlState.remainingMb} ميجا — متوقف لعدم وجود إنترنت`
+              ? `تم حفظ ${dlState.downloadedMb} من ${dlState.totalMb} ميجا · محفوظ محليًا`
               : `تم حفظ ${dlState.downloadedMb} من ${dlState.totalMb} ميجا`}
           </p>
         </div>
@@ -182,7 +182,7 @@ export const SectionOfflineButton: React.FC<SectionOfflineButtonProps> = ({
           type="button"
           disabled={busy || isOtherDownloading || (!isOnline && !builtInTextOnly)}
           onClick={() => void handleDownload(true)}
-          title={!isOnline && !builtInTextOnly ? 'يتطلب اتصال إنترنت للتحديث' : 'تحديث المحتوى'}
+          title="تحديث المحتوى"
           className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-emerald-400/60 bg-black/50 px-2.5 text-[11px] font-bold text-emerald-200 active:scale-95 disabled:opacity-50"
         >
           {busy ? (
@@ -190,7 +190,7 @@ export const SectionOfflineButton: React.FC<SectionOfflineButtonProps> = ({
           ) : (
             <RefreshCw className="h-3 w-3" />
           )}
-          <span>{!isOnline && !builtInTextOnly ? 'أوفلاين' : 'تحديث'}</span>
+          <span>{!isOnline && !builtInTextOnly ? 'محفوظ ✓' : 'تحديث'}</span>
         </button>
       </div>
     );
@@ -205,17 +205,17 @@ export const SectionOfflineButton: React.FC<SectionOfflineButtonProps> = ({
     >
       <div className="min-w-0">
         <p className="truncate text-xs font-extrabold">
-          {needsInternetNow
-            ? `اتصل بالإنترنت لتحميل ${labelOverride || sectionInfo?.labelAr || 'القسم'}`
-            : builtInTextOnly
-              ? `تثبيت ${labelOverride || sectionInfo?.labelAr || 'القسم'} في الذاكرة المحلية`
+          {builtInTextOnly
+            ? `تثبيت ${labelOverride || sectionInfo?.labelAr || 'القسم'} في الذاكرة المحلية`
+            : needsInternetNow
+              ? `${labelOverride || sectionInfo?.labelAr || 'القسم'} — النص متاح محليًا الآن`
               : `تحميل ${labelOverride || sectionInfo?.labelAr || 'القسم'} للعمل بدون نت`}
         </p>
         <p className="truncate text-[10px] text-zinc-300">
-          {needsInternetNow
-            ? 'المحتوى الأساسي متاح حاليًا — التحميل الصوتي يحتاج اتصالاً بالشبكة'
-            : builtInTextOnly
-              ? 'متاح للقراءة بدون نت · اضغط للتثبيت الدائم'
+          {builtInTextOnly
+            ? 'متاح للقراءة بدون نت · اضغط للتثبيت الدائم'
+            : needsInternetNow
+              ? 'القراءة والأساسيات تعمل الآن بدون شبكة'
               : `الحجم التقديري: ${sectionInfo?.estimatedMb || 20} ميجا · حفظ دائم في IndexedDB`}
         </p>
       </div>

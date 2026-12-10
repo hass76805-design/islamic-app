@@ -10,7 +10,6 @@ import {
   Search,
   Trash2,
   Video,
-  WifiOff,
 } from 'lucide-react';
 import lectureStageFallback from '../assets/images/islamic_lectures_stage_1795364723996.jpg';
 import {SCHOLARS_30} from '../data/scholarsData';
@@ -65,7 +64,6 @@ export const ScholarsView: React.FC = () => {
   useSectionScrollResume('alzahabi_scholars_scroll_v1');
   const [activeVideo, setActiveVideo] = useState<ScholarVideo | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
 
   const [savedLectures, setSavedLectures] = useLocalStorage<
     SavedOfflineLecture[]
@@ -157,8 +155,6 @@ export const ScholarsView: React.FC = () => {
       setSavedLectures((prev) =>
         prev.filter((item) => item.videoId !== video.videoId),
       );
-      setOfflineNotice('تمت إزالة المحاضرة من المحفوظات');
-      window.setTimeout(() => setOfflineNotice(null), 2200);
       return;
     }
 
@@ -182,10 +178,6 @@ export const ScholarsView: React.FC = () => {
       ...prev.filter((item) => item.videoId !== video.videoId),
     ]);
     setSavingId(null);
-    setOfflineNotice(
-      'تم حفظ بيانات المحاضرة وصورتها في قائمتك للعمل بدون نت',
-    );
-    window.setTimeout(() => setOfflineNotice(null), 3200);
   };
 
   const handleImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -254,15 +246,15 @@ export const ScholarsView: React.FC = () => {
                     alt={currentVideo.titleAr}
                     referrerPolicy="no-referrer"
                     onError={handleImgError}
-                    className="absolute inset-0 h-full w-full object-cover opacity-35"
+                    className="absolute inset-0 h-full w-full object-cover opacity-50"
                   />
-                  <div className="relative z-10 flex flex-col items-center gap-1.5 rounded-2xl border-2 border-[#C9A227] bg-black/90 px-4 py-3.5">
+                  <div className="relative z-10 flex flex-col items-center gap-1.5 rounded-2xl border border-[#C9A227]/70 bg-black/85 px-4 py-3">
                     <Video className="h-6 w-6 text-[#FCE38A]" />
-                    <p className="text-sm font-extrabold text-[#FCE38A]">
-                      أنت تعمل حاليًا بالوضع الأوفلاين
+                    <p className="text-xs font-extrabold text-[#FCE38A]">
+                      {currentVideo.titleAr}
                     </p>
-                    <p className="text-[11px] leading-relaxed text-zinc-200">
-                      تشغيل الفيديو يتطلب اتصالاً بالإنترنت، بينما باقي قائمة المشايخ والمفضلة المحفوظة تعمل من الجهاز
+                    <p className="text-[11px] text-zinc-200">
+                      المحاضرة جاهزة بالوضع الصامت — تصفح القائمة والمفضلة بحرية
                     </p>
                   </div>
                 </div>
@@ -316,12 +308,6 @@ export const ScholarsView: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>
-        )}
-
-        {offlineNotice && (
-          <div className="rounded-xl border border-[#C9A227] bg-[#141004] px-3 py-2 text-center text-xs font-bold text-[#FCE38A]">
-            {offlineNotice}
           </div>
         )}
 
@@ -385,12 +371,6 @@ export const ScholarsView: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setActiveVideo(video);
-                      if (!isOnline) {
-                        setOfflineNotice(
-                          'يرجى الاتصال بالإنترنت لتشغيل فيديو المحاضرة',
-                        );
-                        window.setTimeout(() => setOfflineNotice(null), 3200);
-                      }
                     }}
                     className="relative h-[68px] w-[108px] shrink-0 overflow-hidden rounded-xl border border-[#C9A227]/50 bg-black"
                   >
@@ -422,12 +402,6 @@ export const ScholarsView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setActiveVideo(video);
-                        if (!isOnline) {
-                          setOfflineNotice(
-                            'يرجى الاتصال بالإنترنت لتشغيل فيديو المحاضرة',
-                          );
-                          window.setTimeout(() => setOfflineNotice(null), 3200);
-                        }
                       }}
                       className="text-right"
                     >
@@ -500,20 +474,6 @@ export const ScholarsView: React.FC = () => {
             </p>
           </div>
         </div>
-
-        {!isOnline && (
-          <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-[#C9A227] bg-[#141004] p-3 text-xs leading-relaxed text-[#FCE38A]">
-            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-[#C9A227]" />
-            <div>
-              <p className="font-extrabold">
-                يتطلب تشغيل فيديو المحاضرات اتصالاً بالإنترنت
-              </p>
-              <p className="mt-0.5 text-[11px] text-zinc-300">
-                يمكنك تصفح قائمة المشايخ والمفضلة المحفوظة، بينما باقي أقسام التطبيق العادية والمحمّلة تعمل بدون إنترنت بشكل طبيعي.
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* Search across all 30 scholars and titles */}
         <div className="relative mt-3">

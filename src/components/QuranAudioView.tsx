@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {getSurahAudioUrl, RECITERS_50} from '../data/reciters';
 import {ReciterId, ReciterInfo} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
@@ -383,6 +384,10 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
       audio.playbackRate = playbackRate;
       audio.src = playable;
       audioRef.current = audio;
+      registerExclusiveAudio(audio, () => {
+        setIsPlaying(false);
+        setIsLoadingAudio(false);
+      });
 
       audio.onloadedmetadata = () => {
         if (audioSessionRef.current !== session) return;
@@ -434,11 +439,7 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
         if (audioSessionRef.current !== session) return;
         setIsLoadingAudio(false);
         setIsPlaying(false);
-        setAudioError(
-          typeof navigator !== 'undefined' && !navigator.onLine
-            ? 'لا يوجد إنترنت حاليًا ولم تُحفظ هذه السورة أوفلاين بعد.'
-            : 'تعذر تشغيل السورة حاليًا — جرب مرة أخرى أو اختر سورة أخرى.',
-        );
+        setAudioError('هذه السورة غير محفوظة في الذاكرة المحلية بعد — يمكنك الضغط على «حفظ أوفلاين» عند توفر الشبكة.');
       };
 
       await audio.play();
@@ -449,7 +450,7 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
       if (audioSessionRef.current !== session) return;
       setIsLoadingAudio(false);
       setIsPlaying(false);
-      setAudioError('تعذر تشغيل ملف MP3 — تأكد من الاتصال بالإنترنت.');
+      setAudioError('هذه السورة غير محفوظة في الذاكرة المحلية بعد.');
     }
   };
 

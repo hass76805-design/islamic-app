@@ -6,6 +6,7 @@ import {
   RECITERS_50,
 } from '../data/reciters';
 import {CompactAyah, CompactSurah, ReciterId} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
@@ -117,6 +118,10 @@ export const AyahReciterSheet: React.FC<AyahReciterSheetProps> = ({
     audio.onerror = null;
     audio.pause();
     audio.currentTime = 0;
+    registerExclusiveAudio(audio, () => {
+      setIsPlaying(false);
+      setRepeatNum(0);
+    });
 
     const url = getAyahAudioUrl(reciterId, surah.n, ayah.n);
     const ayahByAyah = hasEveryAyahSupport(reciterId);
@@ -146,11 +151,7 @@ export const AyahReciterSheet: React.FC<AyahReciterSheetProps> = ({
       audio.onerror = () => {
         if (session !== previewSessionRef.current) return;
         setIsPlaying(false);
-        setErrorMsg(
-          typeof navigator !== 'undefined' && !navigator.onLine
-            ? 'يرجى الاتصال بالإنترنت لسماع التلاوة بصوت هذا القارئ'
-            : 'تعذر تشغيل هذه الآية بهذا الصوت حاليًا',
-        );
+        setErrorMsg('هذه التلاوة غير محفوظة على الجهاز بعد');
       };
 
       audio.src = playableUrl;
@@ -164,7 +165,7 @@ export const AyahReciterSheet: React.FC<AyahReciterSheetProps> = ({
         .catch(() => {
           if (session !== previewSessionRef.current) return;
           setIsPlaying(false);
-          setErrorMsg('تعذر تشغيل الصوت حاليًا — تأكد من الاتصال بالإنترنت');
+          setErrorMsg('تعذر تشغيل الصوت حاليًا');
         });
     });
   };

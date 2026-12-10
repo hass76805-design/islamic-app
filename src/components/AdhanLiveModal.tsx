@@ -27,6 +27,7 @@ import {
   POST_ADHAN_DUA,
 } from '../data/reciters';
 import {AdhanVoice, PrayerScheduleItem} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {stopActiveNativeAdhan} from '../utils/nativeBridge';
@@ -352,6 +353,9 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    registerExclusiveAudio(audio, () => {
+      setIsPlaying(false);
+    });
 
     usedFallbackRef.current = false;
     playingDuaRef.current = activeMode === 'dua';

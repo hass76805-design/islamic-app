@@ -247,11 +247,6 @@ export const QuranTeacherModal: React.FC<QuranTeacherModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
-          {!isOnline && (
-            <div className="rounded-2xl border border-[#C9A227]/60 bg-[#120E04] px-3.5 py-2.5 text-xs font-bold leading-relaxed text-[#FCE38A]">
-              وضع الأوفلاين: الميكروفون المباشر يحتاج إنترنت — يمكنك متابعة التسميع الكتابي للآيات بالأسفل دون توقف.
-            </div>
-          )}
           {/* Mic Controls Row */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C9A227]/50 bg-slate-50 p-4 dark:bg-[#0B0B0B]">
             <div className="flex flex-wrap items-center gap-2">

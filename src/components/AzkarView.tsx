@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Check, Pause, Play, RotateCcw, Sparkles} from 'lucide-react';
 import {AZKAR_CATEGORIES} from '../data/azkar';
 import {AzkarCategoryId, DhikrItem} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 
 interface AzkarViewProps {
@@ -59,14 +60,13 @@ export const AzkarView: React.FC<AzkarViewProps> = ({
       audioRef.current = new Audio();
     }
     const audio = audioRef.current;
+    registerExclusiveAudio(audio, () => {
+      setPlayingId(null);
+    });
     setPlayingId(item.id);
     const onOfflineOrErr = () => {
       setPlayingId(null);
-      setAudioErr(
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'يرجى الاتصال بالإنترنت لتشغيل هذا الذكر الصوتي (النص متاح بدون نت)'
-          : 'تعذر تشغيل المقطع الصوتي حاليًا',
-      );
+      setAudioErr('الذكر متاح للقراءة — لم يُحفظ ملف الصوت محليًا بعد');
     };
     audio.onended = () => setPlayingId(null);
     audio.onerror = onOfflineOrErr;

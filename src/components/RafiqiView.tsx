@@ -14,8 +14,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {getReciterById} from '../data/reciters';
-import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {ReciterId} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {
   RafiqiSearchResult,
   resolveSheikhHumanVoiceUrl,
@@ -31,7 +31,6 @@ interface RafiqiViewProps {
 }
 
 export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
-  const isOnline = useOnlineStatus();
   const [userMessage, setUserMessage] = useState('');
   const [heardSpeech, setHeardSpeech] = useState('');
   const [searching, setSearching] = useState(false);
@@ -89,11 +88,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
 
     if (token !== playbackTokenRef.current) return;
     if (!wavUrl) {
-      setStatusNote(
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'أنت بدون إنترنت — لم يُحفظ الصوت لهذه النتيجة بعد، يمكنك قراءة الإجابة أعلاه'
-          : 'تعذر تشغيل الصوت حاليًا — يمكنك إعادة المحاولة',
-      );
+      setStatusNote('الإجابة النصية جاهزة أعلاه للقراءة في أي وقت');
       return;
     }
 
@@ -104,6 +99,9 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     audio.onended = null;
     audio.onerror = null;
     audio.pause();
+    registerExclusiveAudio(audio, () => {
+      setIsPlayingVoice(false);
+    });
     audio.src = wavUrl;
 
     setIsPlayingVoice(true);
@@ -112,7 +110,6 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     };
     audio.onerror = () => {
       setIsPlayingVoice(false);
-      setStatusNote('تعذر تشغيل الصوت حاليًا');
     };
 
     try {
@@ -151,11 +148,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
 
     if (!result) {
       setSearchResult(null);
-      setStatusNote(
-        isOnline
-          ? 'تعذر إتمام البحث الديني الآن، حاول مرة أخرى بعد لحظة'
-          : 'أنت بدون إنترنت ولم يُحفظ هذا البحث من قبل — اتصل بالإنترنت للبحث',
-      );
+      setStatusNote('يمكنك إعادة صياغة السؤال الديني والبحث مجددًا');
       return;
     }
 

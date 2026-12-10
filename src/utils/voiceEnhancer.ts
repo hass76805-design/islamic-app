@@ -153,16 +153,21 @@ export async function enhanceQuranVoice(
     compressor.attack.value = 0.005;
     compressor.release.value = 0.15;
 
-    // 6. Mosque Reverb (صدى مسجد خفيف)
+    // 6. Mosque Reverb (صدى مسجد نقي بدون أي تشويش)
     const convolver = offlineCtx.createConvolver();
     convolver.buffer = createMosqueImpulse(offlineCtx, 1.8, 2.5);
 
+    const reverbWarmth = offlineCtx.createBiquadFilter();
+    reverbWarmth.type = 'lowpass';
+    reverbWarmth.frequency.value = 3200;
+    reverbWarmth.Q.value = 0.7;
+
     // Wet and Dry Gains
     const dryGain = offlineCtx.createGain();
-    dryGain.gain.value = 0.82; // 82% direct authentic voice
+    dryGain.gain.value = 0.86; // 86% direct authentic voice
 
     const wetGain = offlineCtx.createGain();
-    wetGain.gain.value = 0.22; // 22% gentle sacred acoustics
+    wetGain.gain.value = 0.14; // 14% warm sacred acoustics without hiss
 
     // Connect audio graph
     source.connect(highpass);
@@ -176,7 +181,8 @@ export async function enhanceQuranVoice(
     dryGain.connect(offlineCtx.destination);
 
     compressor.connect(convolver);
-    convolver.connect(wetGain);
+    convolver.connect(reverbWarmth);
+    reverbWarmth.connect(wetGain);
     wetGain.connect(offlineCtx.destination);
 
     source.start(0);

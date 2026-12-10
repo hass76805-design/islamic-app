@@ -23,6 +23,7 @@ import {
 } from '../data/reciters';
 import {QURAN_SURAHS_META} from '../data/quran';
 import {AppSettings, CompactSurah, ReciterId} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {loadOfflineJson, resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {resolveSheikhHumanVoiceUrl} from '../utils/rafiqiVoice';
@@ -597,6 +598,7 @@ export const ElectronicRugView: React.FC<ElectronicRugViewProps> = ({
           el.onerror = null;
           el.ontimeupdate = null;
           el.onloadedmetadata = null;
+          registerExclusiveAudio(el);
           el.volume = mutedRef.current ? 0 : Math.min(1, Math.max(0.05, options.volume));
           el.src = url;
           el.load();
@@ -1343,6 +1345,7 @@ export const ElectronicRugView: React.FC<ElectronicRugViewProps> = ({
       duaAudioRef.current.preload = 'auto';
     }
     const el = duaAudioRef.current;
+    registerExclusiveAudio(el, () => setPlayingDuaId(null));
     el.src = url;
     el.volume = isMuted ? 0 : 1.0;
     el.onended = () => setPlayingDuaId(null);

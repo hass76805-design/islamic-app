@@ -64,6 +64,7 @@ import {
   TrackablePrayer,
   UserLocation,
 } from './types';
+import {registerExclusiveAudio} from './utils/audioFocus';
 import {
   popHistoryEntrySilently,
   pushNavigationState,
@@ -194,32 +195,6 @@ function persistFiredAlert(key: string) {
   } catch {
     // ignore storage limits
   }
-}
-
-function createSilentWavBlobUrl(): string {
-  const sampleRate = 8000;
-  const numSamples = 8000; // 1 second of silence
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
-  const view = new DataView(buffer);
-  const writeStr = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
-  };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, numSamples * 2, true);
-  return URL.createObjectURL(new Blob([buffer], {type: 'audio/wav'}));
 }
 
 const DEFAULT_BENI_SUEF_CITY: UserLocation =
@@ -533,7 +508,6 @@ function AppContent({
     mode?: 'adhan' | 'iqamah' | 'dua';
   } | null>(null);
   const adhanAudioRef = useRef<HTMLAudioElement | null>(null);
-  const keepAliveAudioRef = useRef<HTMLAudioElement | null>(null);
   const triggeredAlertsRef = useRef<Set<string>>(readPersistedFiredAlerts());
   const navStateRef = useRef<{
     activeTab: TabId;
@@ -721,7 +695,7 @@ function AppContent({
     });
   }, [setLocation, setSettings]);
 
-  // Unlock background Web Audio + keep-alive loop cleanly on first user interaction
+  // Unlock Web Audio cleanly on first user interaction (no silent looping WAV to avoid speaker hiss)
   const unlockAudioEngine = useCallback(() => {
     if (typeof window === 'undefined') return;
     try {
@@ -732,27 +706,6 @@ function AppContent({
       const adhanEl = adhanAudioRef.current;
       adhanEl.volume = 1;
       adhanEl.muted = false;
-      if (adhanEl.paused && !adhanEl.currentSrc) {
-        const silentWav = createSilentWavBlobUrl();
-        adhanEl.src = silentWav;
-        adhanEl.muted = true;
-        adhanEl
-          .play()
-          .then(() => {
-            adhanEl.pause();
-            adhanEl.currentTime = 0;
-            adhanEl.muted = false;
-            adhanEl.removeAttribute('src');
-            URL.revokeObjectURL(silentWav);
-          })
-          .catch(() => {
-            adhanEl.muted = false;
-            URL.revokeObjectURL(silentWav);
-          });
-      }
-      if (keepAliveAudioRef.current && keepAliveAudioRef.current.paused) {
-        keepAliveAudioRef.current.play().catch(() => {});
-      }
       getOrCreateGlobalAudioContext();
       setSessionAudioUnlocked(true);
       setAudioUnlocked(true);
@@ -854,7 +807,7 @@ function AppContent({
     return () => window.clearTimeout(t);
   }, [settings.preferredReciter]);
 
-  // Optional Lock-Screen Electronic Muezzin & Salawat Keep-Alive (silent WAV + MediaSession + WakeLock)
+  // Lock-Screen MediaSession metadata + WakeLock (without looping 8kHz silent audio to keep speaker clean)
   useEffect(() => {
     if (
       showSplash ||
@@ -862,19 +815,8 @@ function AppContent({
       !settings.lockScreenKeepAlive ||
       typeof window === 'undefined'
     ) {
-      if (keepAliveAudioRef.current) {
-        keepAliveAudioRef.current.pause();
-      }
       return;
     }
-
-    const wavUrl = createSilentWavBlobUrl();
-    const audio = keepAliveAudioRef.current || new Audio();
-    keepAliveAudioRef.current = audio;
-    audio.src = wavUrl;
-    audio.loop = true;
-    audio.volume = 0.001;
-    audio.play().catch(() => {});
 
     if ('mediaSession' in navigator) {
       try {
@@ -904,8 +846,6 @@ function AppContent({
     }
 
     return () => {
-      audio.pause();
-      URL.revokeObjectURL(wavUrl);
       wakeSentinel?.release?.().catch(() => {});
     };
   }, [
@@ -982,6 +922,7 @@ function AppContent({
     el.volume = Math.max(0, Math.min(1, volumePercent / 100));
     el.muted = false;
     el.onended = null;
+    registerExclusiveAudio(el);
     void resolveOfflinePlayableUrl(url).then((playableUrl) => {
       el.src = playableUrl;
       el.load();
@@ -994,6 +935,7 @@ function AppContent({
       adhanAudioRef.current = new Audio();
     }
     const audio = adhanAudioRef.current;
+    registerExclusiveAudio(audio);
     let idx = 0;
     const playStep = () => {
       if (idx >= POST_PRAYER_AZKAR_AUDIO_URLS.length) return;

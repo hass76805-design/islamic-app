@@ -1,7 +1,7 @@
 // Custom Offline-First Service Worker for تسبيح
 // Precaches App Shell, Local Fonts, Core Audio (including /audio/azan.mp3) & /offline.html fallback
 
-const PRECACHE = 'tasbih-precache-v3';
+const PRECACHE = 'tasbih-precache-v4';
 const SHELL_CACHE = 'alzahabi-app-shell-v2';
 const FONT_CACHE = 'alzahabi-fonts-v1';
 const IMAGE_CACHE = 'alzahabi-offline-images-v1';
@@ -25,6 +25,9 @@ const PRECACHE_URLS = [
   '/audio/splash-alafasy.mp3',
   '/audio/azan.mp3',
   '/audio/post-adhan-dua.mp3',
+  '/audio/salawat-alafasy.mp3',
+  '/audio/salawat-ghamdi.mp3',
+  '/audio/salawat-abdulbasit.mp3',
   '/audio/pre-chime.mp3',
   '/audio/pre-beep-soft.mp3',
   '/audio/pre-beep-double.mp3',
@@ -38,11 +41,28 @@ const PRECACHE_URLS = [
 
 const OPTIONAL_SHELL_ASSETS = [
   '/audio/adhan-makkah.mp3',
+  '/audio/adhan-madinah.mp3',
+  '/audio/adhan-alafasy.mp3',
   '/audio/iqamah-makkah.mp3',
   '/audio/iqamah-madinah.mp3',
   '/audio/iqamah-haram.mp3',
+  '/audio/kahf-abdulbasit.mp3',
+  '/audio/kahf-alafasy.mp3',
+  '/audio/kahf-muaiqly.mp3',
+  '/audio/eid-jamaa.mp3',
+  '/audio/eid-makkah-1.mp3',
+  '/audio/eid-makkah-2.mp3',
+  '/audio/tawasih-naqshabandi-1.mp3',
+  '/audio/tawasih-naqshabandi-2.mp3',
+  '/audio/tawasih-naqshabandi-3.mp3',
+  '/audio/pre-adhan-illa-salati.mp3',
+  '/audio/pre-istighfar.mp3',
+  '/audio/pre-takbeer.mp3',
+  '/audio/sheikh-start-reading.mp3',
   '/data/quran.json',
   '/data/tafsir.json',
+  '/data/tafsir-saadi.json',
+  '/data/bukhari.json',
 ];
 
 try {

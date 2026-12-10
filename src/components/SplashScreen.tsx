@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -38,6 +39,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
   const startAlafasyAudio = useCallback(
     (audio: HTMLAudioElement) => {
       if (finishedRef.current) return;
+      registerExclusiveAudio(audio, () => {
+        audio.pause();
+      });
       audio.play().catch(() => {
         // Mobile autoplay blocked before gesture — wait cleanly after 2.5s animation completes
       });

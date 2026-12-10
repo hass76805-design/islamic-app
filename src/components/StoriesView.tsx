@@ -27,6 +27,7 @@ import {useLocalStorage} from '../hooks/useLocalStorage';
 import {useSectionScrollResume} from '../hooks/useSectionResume';
 import {StoryCategoryId, StoryEntry} from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {
   cacheAudioUrl,
   isAudioCached,
@@ -195,6 +196,10 @@ export const StoriesView: React.FC<StoriesViewProps> = ({
       }
       const audio = audioRef.current;
       audio.pause();
+      registerExclusiveAudio(audio, () => {
+        setIsPlaying(false);
+        setIsLoadingAudio(false);
+      });
 
       setAudioError(null);
       setIsLoadingAudio(true);
@@ -239,11 +244,7 @@ export const StoriesView: React.FC<StoriesViewProps> = ({
           if (session !== sessionRef.current) return;
           setIsPlaying(false);
           setIsLoadingAudio(false);
-          setAudioError(
-            typeof navigator !== 'undefined' && !navigator.onLine
-              ? 'أنت غير متصل بالإنترنت، اضغط «حفظ أوفلاين» عند توفر الشبكة للاستماع دون نت.'
-              : 'تعذر تشغيل المقطع الصوتي حاليًا، يمكنك اختيار شيخ آخر أو المحاولة مجددًا.',
-          );
+          setAudioError('قصة النبي متاحة للقراءة — هذا التسجيل الصوتي غير محفوظ محليًا بعد.');
         };
 
         audio

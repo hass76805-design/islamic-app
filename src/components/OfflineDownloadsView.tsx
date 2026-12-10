@@ -9,11 +9,10 @@ import {
   Pause,
   Play,
   Trash2,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {
   AUDIO_SECTIONS_CATALOG,
   AudioCatalogItem,
@@ -60,8 +59,6 @@ export const OfflineDownloadsView: React.FC = () => {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playSourceLabel, setPlaySourceLabel] = useState<string>('');
-  const [offlinePromptItem, setOfflinePromptItem] =
-    useState<AudioCatalogItem | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const refreshState = useCallback(async () => {
@@ -117,7 +114,8 @@ export const OfflineDownloadsView: React.FC = () => {
 
   const handleDownloadSection = async (sectionId: AudioSectionKey | 'all') => {
     if (!isOnline) {
-      showToast('اتصل بالإنترنت لتحميل المقاطع وحفظها أوفلاين');
+      queueDownloadWhenOnline(sectionId);
+      showToast('تمت جدولة القسم للحفظ المحلي التلقائي ✓');
       return;
     }
     setSectionProgress((prev) => ({...prev, [sectionId]: 1}));
@@ -137,7 +135,8 @@ export const OfflineDownloadsView: React.FC = () => {
 
   const handleDownloadSingle = async (item: AudioCatalogItem) => {
     if (!isOnline && !item.url.startsWith('/')) {
-      setOfflinePromptItem(item);
+      queueDownloadWhenOnline(item.id);
+      showToast(`تمت إضافة «${item.title}» لقائمة الحفظ التلقائي ✓`);
       return;
     }
     setDownloadingItemIds((prev) => new Set(prev).add(item.id));
@@ -181,10 +180,14 @@ export const OfflineDownloadsView: React.FC = () => {
       downloadedIds.has(item.id) || (await checkIfDownloaded(item.id));
 
     if (!isItemDownloaded && !isOnline && !item.url.startsWith('/')) {
-      setOfflinePromptItem(item);
+      queueDownloadWhenOnline(item.id);
+      showToast(`«${item.title}» غير محفوظ محليًا بعد — أُضيف لقائمة الحفظ التلقائي ✓`);
       return;
     }
 
+    registerExclusiveAudio(audio, () => {
+      setIsPlaying(false);
+    });
     const resolved = await resolveDownloadedAudioSrc(item.url);
     setPlayingId(item.id);
     setIsPlaying(true);
@@ -196,16 +199,12 @@ export const OfflineDownloadsView: React.FC = () => {
     audio.onended = () => setIsPlaying(false);
     audio.onerror = () => {
       setIsPlaying(false);
-      if (!isOnline) {
-        setOfflinePromptItem(item);
-      } else {
-        showToast('تعذر تشغيل هذا الملف حاليًا');
-      }
+      showToast('تعذر تشغيل هذا الملف حاليًا');
     };
     audio.src = resolved.src;
     audio.play().catch(() => {
       setIsPlaying(false);
-      if (!isOnline) setOfflinePromptItem(item);
+      showToast('تعذر تشغيل هذا الملف حاليًا');
     });
   };
 
@@ -227,24 +226,9 @@ export const OfflineDownloadsView: React.FC = () => {
               لتعمل بدون نت في أي وقت.
             </p>
           </div>
-          <span
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${
-              isOnline
-                ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
-                : 'border-[#C9A227]/60 bg-[#1A1303] text-[#FCE38A]'
-            }`}
-          >
-            {isOnline ? (
-              <>
-                <Wifi className="h-3.5 w-3.5" />
-                <span>متصل</span>
-              </>
-            ) : (
-              <>
-                <WifiOff className="h-3.5 w-3.5" />
-                <span>أوفلاين</span>
-              </>
-            )}
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#1A1303] px-2.5 py-1 text-[11px] font-extrabold text-[#FCE38A]">
+            <HardDrive className="h-3.5 w-3.5" />
+            <span>جاهز أوفلاين</span>
           </span>
         </div>
 
@@ -540,82 +524,6 @@ export const OfflineDownloadsView: React.FC = () => {
           </section>
         );
       })}
-
-      {/* Offline Un-downloaded Track Notice Modal */}
-      {offlinePromptItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-        >
-          <div className="w-full max-w-md space-y-4 rounded-3xl border-2 border-[#C9A227] bg-[#080602] p-5 text-white shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-[#C9A227]/15 text-[#FCE38A]">
-                  <WifiOff className="h-5 w-5" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#FCE38A]">
-                    {offlinePromptItem.title}
-                  </h3>
-                  <p className="text-[11px] text-zinc-400">
-                    {offlinePromptItem.speaker} · {offlinePromptItem.estimatedMb} MB
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOfflinePromptItem(null)}
-                aria-label="إغلاق"
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#C9A227]/40 text-zinc-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="rounded-2xl border border-[#C9A227]/40 bg-black/70 p-3.5 text-sm font-bold leading-relaxed text-[#FCE38A]">
-              المحتوى ده مش متحمل - اتصل بالنت وحمله عشان تسمعه اوفلاين
-            </p>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const item = offlinePromptItem;
-                  setOfflinePromptItem(null);
-                  if (navigator.onLine) {
-                    void handleDownloadSingle(item);
-                  } else {
-                    queueDownloadWhenOnline(item.id);
-                    showToast('تمت الجدولة: سيتم التحميل تلقائيًا فور عودة الإنترنت ✓');
-                  }
-                }}
-                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95"
-              >
-                <Download className="h-4 w-4" />
-                <span>
-                  {isOnline ? 'تحميل الآن' : 'تحميل عند عودة النت'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const item = offlinePromptItem;
-                  setOfflinePromptItem(null);
-                  if (navigator.onLine) {
-                    void handleDownloadSingle(item);
-                  } else {
-                    showToast('شغّل الواي فاي أو البيانات ثم اضغط تحميل الآن');
-                  }
-                }}
-                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-[#C9A227]/60 px-3 text-xs font-extrabold text-[#FCE38A] active:scale-95"
-              >
-                <span>تحميل الآن</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

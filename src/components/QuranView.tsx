@@ -46,6 +46,7 @@ import {
   cleanTafsirText,
   extractAyahWordMeanings,
 } from '../utils/ayahWordMeanings';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
@@ -499,6 +500,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
       audio.onerror = null;
       audio.pause();
       audio.currentTime = 0;
+      registerExclusiveAudio(audio, () => {
+        setIsPlaying(false);
+        setPlayingAyahId(null);
+        setCorrectingAyahBanner(null);
+      });
 
       if (slowTajweed) {
         setCorrectingAyahBanner(entry);
@@ -536,11 +542,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
           audio.playbackRate = 1;
           setIsPlaying(false);
           setPlayingAyahId(null);
-          setAudioError(
-            typeof navigator !== 'undefined' && !navigator.onLine
-              ? 'يرجى الاتصال بالإنترنت لسماع هذه التلاوة (القراءة والتفسير متاحان بدون نت)'
-              : 'تعذر تشغيل هذه التلاوة حاليًا',
-          );
+          setAudioError('القراءة والتفسير متاحان بالكامل — هذه التلاوة الصوتية غير محفوظة محليًا بعد');
         };
 
         audio
@@ -587,11 +589,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
           if (session !== playSessionRef.current) return;
           setIsPlaying(false);
           setPlayingAyahId(null);
-          setAudioError(
-            typeof navigator !== 'undefined' && !navigator.onLine
-              ? 'يرجى الاتصال بالإنترنت لسماع تلاوة السورة (القراءة والتفسير متاحان بدون نت)'
-              : 'تعذر تشغيل تلاوة السورة حاليًا',
-          );
+          setAudioError('القراءة والتفسير متاحان بالكامل — لم تُحفظ تلاوة هذه السورة محليًا بعد');
         };
         audio.play().catch(() => {
           if (session !== playSessionRef.current) return;
@@ -611,6 +609,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
         audioRef.current = new Audio();
       }
       const audio = audioRef.current;
+      registerExclusiveAudio(audio, () => {
+        setIsPlaying(false);
+        setPlayingAyahId(null);
+      });
       const session = ++playSessionRef.current;
       const firstAyahId = surah.ayahs[0]?.id ?? null;
       setPlayingAyahId(firstAyahId);
@@ -756,7 +758,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     const raw = saadiTafsir?.[ayahDetailModal.entry.ayah.id];
     return raw
       ? cleanTafsirText(raw)
-      : 'جاري تحميل تفسير السعدي الكامل — تأكد من الاتصال بالإنترنت أول مرة لحفظه.';
+      : 'تفسير السعدي غير محفوظ لهذه الآية في الذاكرة المحلية بعد.';
   }, [ayahDetailModal, saadiTafsir]);
 
   const navigateAyahInModal = useCallback(
@@ -862,7 +864,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
       {seedOnlyMode && (
         <div className="rounded-2xl border border-[#C9A227]/60 bg-[#120E04] px-3 py-2 text-center text-[11px] font-bold leading-relaxed text-[#FCE38A]">
-          وضع الأوفلاين المبدئي: السور الأساسية والقصار متاحة من الذاكرة المحلية — اتصل بالنت أو اضغط «تحميل محتوى التطبيق» من الرئيسية لحفظ الـ 604 صفحة كاملة.
+          وضع الأوفلاين المبدئي: السور الأساسية والقصار متاحة الآن من الذاكرة المحلية دون إنترنت.
         </div>
       )}
 

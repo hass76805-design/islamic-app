@@ -132,16 +132,13 @@
           />
         </svg>
       </div>
-      <div class="badge">الوضع الأوفلاين جاهز</div>
-      <h1>لا يوجد اتصال بالإنترنت حاليًا</h1>
+      <div class="badge">يعمل الآن من الذاكرة المحلية</div>
+      <h1>البرنامج الإسلامي الذهبي</h1>
       <p>
-        الصفحة المطلوبة غير متوفرة مؤقتًا بدون شبكة، بينما تظل الأقسام الأساسية المحفوظة (القرآن، الأذكار، المسبحة، مواقيت الصلاة، القبلة، والمقاطع المحمّلة) متاحة دائمًا داخل البرنامج الإسلامي الذهبي.
+        جميع الأقسام الأساسية (القرآن الكريم بالتشكيل، التفسير، صحيح البخاري، الأذكار، المسبحة، مواقيت الصلاة، القبلة، والصوتيات المحفوظة) تعمل جاهزة مباشرة من جهازك.
       </p>
       <div class="actions">
-        <button type="button" class="btn-primary" onclick="window.location.reload()">
-          إعادة المحاولة
-        </button>
-        <a class="btn-secondary" href="/">فتح الصفحة الرئيسية أوفلاين</a>
+        <a class="btn-primary" href="/" style="display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:48px;border-radius:16px;font-weight:800;font-size:14px;text-decoration:none;background:linear-gradient(90deg,#9a7415 0%,#c9a227 50%,#fce38a 100%);color:#000;">فتح البرنامج الآن</a>
       </div>
       <div class="footer-ornament" aria-hidden="true">
         <svg viewBox="0 0 220 14" width="180" height="12" fill="none">
@@ -151,5 +148,12 @@
         </svg>
       </div>
     </main>
+    <script>
+      setTimeout(function () {
+        if (window.location.pathname !== '/') {
+          window.location.replace('/');
+        }
+      }, 300);
+    </script>
   </body>
 </html>

@@ -16,6 +16,7 @@ import {
   RECITERS_30,
 } from '../data/reciters';
 import {AdhanVoice, ReciterId} from '../types';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {AdhanLiveModal} from './AdhanLiveModal';
 
@@ -77,6 +78,9 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
       return;
     }
 
+    registerExclusiveAudio(audio, () => {
+      setIsPlaying(false);
+    });
     setPlayingUrl(url);
     setPlayingTitle(title);
     setIsPlaying(true);
@@ -84,11 +88,7 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
     let usedFallback = false;
     const setOfflineOrErr = () => {
       setIsPlaying(false);
-      setAudioError(
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'يرجى الاتصال بالإنترنت لتشغيل هذا المقطع (أو قم بتحميله للعمل بدون نت)'
-          : 'تعذر تشغيل هذا المقطع حاليًا',
-      );
+      setAudioError('هذا المقطع غير محفوظ في الذاكرة المحلية بعد');
     };
 
     audio.onended = () => setIsPlaying(false);

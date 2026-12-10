@@ -24,6 +24,7 @@ import {
 } from '../data/seerahData';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 import {useSectionScrollResume} from '../hooks/useSectionResume';
+import {registerExclusiveAudio} from '../utils/audioFocus';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 
 type SeerahPhaseFilter =
@@ -134,6 +135,10 @@ export const SeerahView: React.FC = () => {
       audioRef.current = new Audio();
     }
     const audio = audioRef.current;
+    registerExclusiveAudio(audio, () => {
+      setIsPaused(true);
+      setIsBuffering(false);
+    });
 
     setPlayingTrackId(trackId);
     setPlayingTrackKind(kind);
@@ -199,11 +204,7 @@ export const SeerahView: React.FC = () => {
       setIsBuffering(false);
       setIsPaused(false);
       setPlayingTrackId(null);
-      setAudioError(
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'يرجى الاتصال بالإنترنت لتشغيل الصوت (قراءة السيرة متاحة كاملة بدون نت)'
-          : 'تعذر تشغيل صوت الشيخ حاليًا',
-      );
+      setAudioError('قراءة السيرة متاحة كاملة — لم يُحفظ هذا التسجيل الصوتي على الجهاز بعد');
     };
 
     void resolveOfflinePlayableUrl(url).then((playableUrl) => {
@@ -212,11 +213,7 @@ export const SeerahView: React.FC = () => {
       audio.load();
       audio.play().catch(() => {
         setIsBuffering(false);
-        setAudioError(
-          typeof navigator !== 'undefined' && !navigator.onLine
-            ? 'يرجى الاتصال بالإنترنت لتشغيل الصوت (قراءة السيرة متاحة كاملة بدون نت)'
-            : 'اضغط تشغيل مرة أخرى لبدء الاستماع لصوت الشيخ',
-        );
+        setAudioError('اضغط تشغيل مرة أخرى لبدء الاستماع لصوت الشيخ');
       });
     });
   };
