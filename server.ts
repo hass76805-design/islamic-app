@@ -44,6 +44,24 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedAi;
 }
 
+let cachedTtsAi: GoogleGenAI | null = null;
+function getTtsGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!cachedTtsAi) {
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsAi;
+}
+
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
@@ -232,7 +250,7 @@ async function startServer() {
       const sheikhId = typeof body?.sheikhId === 'string' ? body.sheikhId.trim() : '';
       const sheikhName = typeof body?.sheikhName === 'string' ? body.sheikhName.trim() : '';
 
-      if (!rawText || rawText.length > 1500) {
+      if (!rawText || rawText.length > 2400) {
         res.status(400).json({
           ok: false,
           reason: 'invalid_text',
@@ -240,7 +258,7 @@ async function startServer() {
         return;
       }
 
-      const ai = getGeminiClient();
+      const ai = getTtsGeminiClient();
       if (!ai) {
         res.status(503).json({
           ok: false,
@@ -556,6 +574,142 @@ async function startServer() {
       });
     } catch {
       res.json({ok: false, replyText: ''});
+    }
+  });
+
+  app.post('/api/rafiqi-search', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {query?: unknown; category?: unknown} | null;
+      const query = typeof body?.query === 'string' ? body.query.trim() : '';
+      const category =
+        typeof body?.category === 'string' ? body.category.trim() : 'all';
+
+      if (!query || query.length > 400) {
+        res.status(400).json({ok: false, reason: 'invalid_query'});
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ok: false, reason: 'no_api_key'});
+        return;
+      }
+
+      const categoryHint =
+        category === 'hadith'
+          ? 'ركّز على تخريج الحديث النبوي ودرجة صحته ومصدره في الصحيحين أو السنن.'
+          : category === 'fatwa'
+            ? 'ركّز على الفتوى الشرعية المعتمدة بالأدلة من القرآن والسنة وأقوال العلماء المعتبرين.'
+            : category === 'quran'
+              ? 'ركّز على الآية القرآنية وتفسيرها الميسر من تفسير ابن كثير والسعدي.'
+              : category === 'video'
+                ? 'ركّز على ترشيح شرح علمي موثوق ومقاطع فيديو لكبار العلماء والمشايخ.'
+                : 'قدّم إجابة شاملة وموثقة تشمل الآية أو الحديث وتخريجه والحكم الفقهي إن وُجد.';
+
+      const prompt =
+        `السؤال أو البحث الديني: "${query}"\n` +
+        `${categoryHint}\n\n` +
+        `أجب بصيغة JSON فقط بهذا الهيكل الدقيق دون أي نص خارج JSON:\n` +
+        `{\n` +
+        `  "titleAr": "عنوان واضح مختصر",\n` +
+        `  "categoryAr": "تصنيف مثل: حديث شريف / فتوى شرعية / تفسير آية / سيرة وعقيدة",\n` +
+        `  "answerAr": "شرح واضح ودقيق ومفصل بالعربية السليمة",\n` +
+        `  "referenceTextAr": "نص الحديث أو الآية أو الدليل الشرعي إن وجد",\n` +
+        `  "referenceSourceAr": "المصدر والتخريج (مثل: رواه البخاري، أو الدرر السنية، أو إسلام ويب، أو السورة والآية)",\n` +
+        `  "spokenSummaryAr": "ملخص صوتي دافئ بالعربية الفصحى (من ٣٥ إلى ٧٥ كلمة) مناسب لأن ينطقه شيخ وقور بصوته مباشرة بدون رموز أو روابط",\n` +
+        `  "youtubeSearchQuery": "عبارة بحث عربية دقيقة للعثور على شرح فيديو لشيخ موثوق على يوتيوب"\n` +
+        `}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'أنت موسوعة إسلامية موثوقة وباحث شرعي متمكن. اعتمد على المصادر السنية الموثوقة (القرآن الكريم، صحيح البخاري، صحيح مسلم، الدرر السنية، إسلام ويب، ابن باز، ابن عثيمين، تفسير ابن كثير والسعدي). التزم بالدقة العلمية، ولا تفتِ بغير علم، واذكر التخريج أو المصدر بوضوح.',
+          tools: [{googleSearch: {}}],
+          thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      let parsed: Record<string, string> = {};
+      try {
+        const jsonMatch =
+          rawText.match(/```json\s*([\s\S]*?)```/i) ||
+          rawText.match(/(\{[\s\S]*\})/);
+        const candidateJson = (jsonMatch ? jsonMatch[1] : rawText).trim();
+        parsed = JSON.parse(candidateJson) as Record<string, string>;
+      } catch {
+        parsed = {
+          titleAr: query,
+          categoryAr: 'بحث إسلامي موثق',
+          answerAr: rawText.replace(/```[\s\S]*?```/g, '').trim(),
+          referenceTextAr: '',
+          referenceSourceAr: 'بحث موثق من المصادر الإسلامية',
+          spokenSummaryAr: rawText.slice(0, 420),
+          youtubeSearchQuery: query,
+        };
+      }
+
+      const chunks =
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const seenUrls = new Set<string>();
+      const sourceLinks: Array<{title: string; url: string}> = [];
+      const videoLinks: Array<{title: string; url: string}> = [];
+
+      for (const chunk of chunks) {
+        const uri = chunk.web?.uri;
+        const title = chunk.web?.title || uri || 'مصدر موثق';
+        if (!uri || seenUrls.has(uri)) continue;
+        seenUrls.add(uri);
+        if (/youtube\.com|youtu\.be/i.test(uri)) {
+          videoLinks.push({title, url: uri});
+        } else {
+          sourceLinks.push({title, url: uri});
+        }
+      }
+
+      const ytQuery = (parsed.youtubeSearchQuery || query).trim();
+      if (videoLinks.length === 0 && ytQuery) {
+        videoLinks.push({
+          title: `شاهد شرحاً مرئياً: ${ytQuery}`,
+          url: `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`,
+        });
+      }
+
+      const answerAr = (parsed.answerAr || rawText || '').trim();
+      const spokenSummaryAr = (
+        parsed.spokenSummaryAr ||
+        `${parsed.titleAr || query}. ${answerAr}`
+      )
+        .replace(/[*#_`~]/g, ' ')
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 1200);
+
+      res.json({
+        ok: true,
+        result: {
+          query,
+          titleAr: (parsed.titleAr || query).trim(),
+          categoryAr: (parsed.categoryAr || 'بحث ديني').trim(),
+          answerAr,
+          referenceTextAr: (parsed.referenceTextAr || '').trim(),
+          referenceSourceAr: (parsed.referenceSourceAr || '').trim(),
+          spokenSummaryAr,
+          sourceLinks: sourceLinks.slice(0, 6),
+          videoLinks: videoLinks.slice(0, 4),
+        },
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Islamic search failed';
+      res.status(502).json({
+        ok: false,
+        reason: 'search_failed',
+        error: message,
+      });
     }
   });
 

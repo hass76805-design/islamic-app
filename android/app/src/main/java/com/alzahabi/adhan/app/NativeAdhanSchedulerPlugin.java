@@ -23,6 +23,10 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     public static final String KEY_ALERTS_JSON = "alerts_json";
     public static final String KEY_DISMISSED_JSON = "dismissed_prayers_json";
     public static final String KEY_SCHEDULED_IDS = "scheduled_request_codes";
+    public static final String KEY_SALAWAT_ENABLED = "salawat_enabled";
+    public static final String KEY_SALAWAT_INTERVAL_MIN = "salawat_interval_min";
+    public static final String KEY_SALAWAT_ANCHOR_MS = "salawat_anchor_ms";
+    private static final int REQ_CODE_SALAWAT_ALARM = 771010;
 
     private static NativeAdhanSchedulerPlugin activeInstance;
     private static JSObject pendingFullScreenPayload;
@@ -158,6 +162,99 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void setSalawatConfig(PluginCall call) {
+        Context ctx = getContext();
+        boolean enabled = call.getBoolean("enabled", false);
+        int intervalMinutes = call.getInt("intervalMinutes", 10);
+        if (intervalMinutes < 1) intervalMinutes = 10;
+
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor editor = prefs.edit()
+            .putBoolean(KEY_SALAWAT_ENABLED, enabled)
+            .putInt(KEY_SALAWAT_INTERVAL_MIN, intervalMinutes);
+        if (enabled && prefs.getLong(KEY_SALAWAT_ANCHOR_MS, 0L) <= 0L) {
+            editor.putLong(KEY_SALAWAT_ANCHOR_MS, System.currentTimeMillis());
+        } else if (!enabled) {
+            editor.remove(KEY_SALAWAT_ANCHOR_MS);
+        }
+        editor.apply();
+
+        long nextAt = 0L;
+        if (enabled) {
+            nextAt = scheduleNextSalawatAlarm(ctx);
+        } else {
+            cancelSalawatAlarm(ctx);
+        }
+        JSObject ret = new JSObject();
+        ret.put("scheduled", enabled && nextAt > 0L);
+        ret.put("nextAt", nextAt);
+        call.resolve(ret);
+    }
+
+    public static void cancelSalawatAlarm(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
+        intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        int flags = PendingIntent.FLAG_NO_CREATE |
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE_SALAWAT_ALARM, intent, flags);
+        if (pi != null) {
+            am.cancel(pi);
+            pi.cancel();
+        }
+    }
+
+    public static long scheduleNextSalawatAlarm(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(KEY_SALAWAT_ENABLED, false)) {
+            cancelSalawatAlarm(ctx);
+            return 0L;
+        }
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return 0L;
+
+        int intervalMin = prefs.getInt(KEY_SALAWAT_INTERVAL_MIN, 10);
+        if (intervalMin < 1) intervalMin = 10;
+        long intervalMs = intervalMin * 60_000L;
+        long now = System.currentTimeMillis();
+        long anchor = prefs.getLong(KEY_SALAWAT_ANCHOR_MS, 0L);
+        if (anchor <= 0L) {
+            anchor = now;
+            prefs.edit().putLong(KEY_SALAWAT_ANCHOR_MS, anchor).apply();
+        }
+        long elapsed = Math.max(0L, now - anchor);
+        long slotIndex = (elapsed / intervalMs) + 1L;
+        long nextTriggerAt = anchor + slotIndex * intervalMs;
+        if (nextTriggerAt <= now + 3000L) {
+            nextTriggerAt += intervalMs;
+        }
+
+        Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
+        intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        intent.putExtra("tag", "salawat-recurring");
+        intent.putExtra("type", "salawat");
+        intent.putExtra("audioUrl", "/audio/salawat-short.mp3");
+        intent.putExtra("prayerName", "صلي على النبي");
+        intent.putExtra("voiceId", "salawat-short");
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT |
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE_SALAWAT_ALARM, intent, flags);
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
+            } else {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
+            }
+        } catch (SecurityException se) {
+            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
+        }
+        return nextTriggerAt;
+    }
+
     public static void markPrayerDismissed(Context ctx, String dateKey, String prayerKey) {
         if (dateKey == null || prayerKey == null || dateKey.isEmpty() || prayerKey.isEmpty()) {
             return;
@@ -224,6 +321,9 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 if (ts <= now + 1500L) continue;
 
                 String type = item.optString("type", "adhan");
+                if ("salawat".equals(type)) {
+                    continue;
+                }
                 String dateKey = item.optString("dateKey", "");
                 String prayerKey = item.optString("prayerKey", "");
                 if ("prayconfirm".equals(type) && !dateKey.isEmpty() && !prayerKey.isEmpty()) {
@@ -270,6 +370,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
 
         prefs.edit().putString(KEY_SCHEDULED_IDS, scheduledIds.toString()).apply();
+        scheduleNextSalawatAlarm(ctx);
         AdhanRescheduleWorker.ensurePeriodicWatchdog(ctx);
         return scheduledCount;
     }

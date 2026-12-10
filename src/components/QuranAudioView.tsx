@@ -23,9 +23,11 @@ import {ReciterId, ReciterInfo} from '../types';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
+  downloadReciterCompleteQuranOffline,
   isAudioCached,
   loadOfflineJson,
   resolveOfflinePlayableUrl,
+  TOP_THREE_OFFLINE_RECITERS,
 } from '../utils/offlineAudioCache';
 
 interface SurahMetaItem {
@@ -203,6 +205,11 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
   const [cachedSurahsMap, setCachedSurahsMap] = useState<Record<string, boolean>>({});
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [bulkDownloadProgress, setBulkDownloadProgress] = useState<{
+    reciterId: ReciterId;
+    done: number;
+    total: number;
+  } | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioSessionRef = useRef(0);
@@ -789,7 +796,7 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/20 text-[#FCE38A]">
                 <Volume2 className="h-6 w-6" />
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h2 className="truncate text-lg font-extrabold text-[#FCE38A]">
                   الشيخ {selectedSheikh.nameAr}
                 </h2>
@@ -798,6 +805,43 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              disabled={bulkDownloadProgress !== null}
+              onClick={async () => {
+                if (bulkDownloadProgress) return;
+                const rec = selectedSheikh;
+                setBulkDownloadProgress({reciterId: rec.id, done: 0, total: 114});
+                await downloadReciterCompleteQuranOffline(rec.id, (done, total) => {
+                  setBulkDownloadProgress({reciterId: rec.id, done, total});
+                });
+                const updates: Record<string, boolean> = {};
+                for (const s of surahsList) {
+                  if (await isAudioCached(getSurahAudioUrl(rec.id, s.n))) {
+                    updates[`${rec.id}:${s.n}`] = true;
+                  }
+                }
+                setCachedSurahsMap((prev) => ({...prev, ...updates}));
+                setBulkDownloadProgress(null);
+              }}
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#C9A227] bg-[#141004] px-3 text-xs font-extrabold text-[#FCE38A] active:scale-[0.99] disabled:opacity-80"
+            >
+              {bulkDownloadProgress?.reciterId === selectedSheikh.id ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>
+                    جاري الحفظ بدون نت ({bulkDownloadProgress.done} /{' '}
+                    {bulkDownloadProgress.total} سورة)...
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>حفظ المصحف كامل بدون نت لهذا الشيخ (114 سورة)</span>
+                </>
+              )}
+            </button>
 
             <div className="relative">
               <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
@@ -983,7 +1027,10 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
                         {isPreferred ? ' · المفضل' : ''}
                       </p>
                       <p className="truncate text-[11px] text-slate-600 dark:text-zinc-400">
-                        {reciter.styleAr} · المصحف كامل 114 سورة MP3
+                        {reciter.styleAr} · 114 سورة
+                        {TOP_THREE_OFFLINE_RECITERS.includes(reciter.id)
+                          ? ' · محفوظ أوفلاين ✓'
+                          : ''}
                       </p>
                     </div>
                   </div>

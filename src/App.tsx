@@ -80,6 +80,7 @@ import {
   notifyNetworkOnlineAutoResumeToSw,
   pauseFullOfflineBackgroundDownload,
   prewarmCoreOfflineTextData,
+  prewarmTopThreeRecitersOffline,
   resolveOfflinePlayableUrl,
   resumeFullOfflineBackgroundDownload,
   subscribeOfflineDownloadState,
@@ -123,6 +124,7 @@ import {
   consumePendingNativeFullScreenAdhan,
   dismissNativePrayerReminder,
   getDesktopBridge,
+  setNativeSalawatConfig,
   stopActiveNativeAdhan,
   subscribeNativeFullScreenAdhan,
   subscribeNativeLocalNotificationEvents,
@@ -293,7 +295,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   backgroundAlertsEnabled: true,
   lockScreenKeepAlive: true,
   prayerConfirmReminderEnabled: true,
-  salawatReminderEnabled: true,
+  salawatReminderEnabled: false,
   salawatIntervalMinutes: 10,
   preferredSalawatTrack: SALAWAT_AUDIO_TRACKS[0].id,
 };
@@ -842,6 +844,11 @@ function AppContent({
     corePrewarmedRef.current = true;
     const t = window.setTimeout(() => {
       void prewarmCoreOfflineTextData(settings.preferredReciter);
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        window.setTimeout(() => {
+          void prewarmTopThreeRecitersOffline();
+        }, 1800);
+      }
     }, 350);
     return () => window.clearTimeout(t);
   }, [settings.preferredReciter]);
@@ -1134,6 +1141,12 @@ function AppContent({
       }
 
       if (data?.type === 'PLAY_ADHAN_FROM_NOTIFICATION') {
+        if (data.alertType === 'salawat') {
+          if (!showSplashRef.current) {
+            playManagedAudio(data.audioUrl || '/audio/salawat-short.mp3');
+          }
+          return;
+        }
         // Only auto-play from explicit notification clicks; ignore passive catch-up chatter on app launch
         if (!data.fromNotificationClick || showSplashRef.current) {
           return;
@@ -1663,7 +1676,7 @@ function AppContent({
       }
     }
 
-    // Recurring background Salawat reminders (every 10, 30, or 60 minutes) — random among 3 voices
+    // Recurring audio-only Salawat reminder (every 10 minutes) — NO top visual notification
     if (settings.salawatReminderEnabled) {
       const intervalMin = settings.salawatIntervalMinutes || 10;
       const intervalMs = intervalMin * 60 * 1000;
@@ -1672,19 +1685,15 @@ function AppContent({
         1,
         Math.ceil((nowMs + 3000 - anchorMs) / intervalMs),
       );
+      const track = SALAWAT_AUDIO_TRACKS[0];
       for (let idx = 0; idx < 48; idx++) {
         const slotIndex = firstFutureSlot + idx;
         const slotTs = anchorMs + slotIndex * intervalMs;
-        const randomIndex = Math.floor(
-          Math.random() * SALAWAT_AUDIO_TRACKS.length,
-        );
-        const track =
-          SALAWAT_AUDIO_TRACKS[randomIndex] || SALAWAT_AUDIO_TRACKS[0];
         alerts.push({
           tag: `salawat-${intervalMin}-${slotIndex}`,
-          title: 'صلِّ على النبي ﷺ — تذكير',
-          body: `${track.textAr} (${track.reciterAr})`,
-          prayerName: 'الصلاة على النبي ﷺ',
+          title: 'صلي على النبي',
+          body: 'صلي على النبي',
+          prayerName: 'صلي على النبي',
           voiceId: track.id,
           timestamp: slotTs,
           audioUrl: track.url,
@@ -1695,6 +1704,10 @@ function AppContent({
 
     // Always sync upcoming alerts to native Android (AlarmManager), iOS (LocalNotifications), and Electron Desktop
     void syncAlertsToNativePlatform(alerts);
+    void setNativeSalawatConfig(
+      Boolean(settings.salawatReminderEnabled),
+      settings.salawatIntervalMinutes || 10,
+    );
 
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
       return;
@@ -2099,21 +2112,8 @@ function AppContent({
           !triggeredAlertsRef.current.has(salawatKey)
         ) {
           markAlertHandled(salawatKey);
-          const track =
-            SALAWAT_AUDIO_TRACKS[
-              Math.floor(Math.random() * SALAWAT_AUDIO_TRACKS.length)
-            ] || SALAWAT_AUDIO_TRACKS[0];
-          showSystemNotification(
-            'صلِّ على النبي ﷺ — تذكير',
-            `${track.textAr} (${track.reciterAr})`,
-            salawatKey,
-          );
-          setAdhanBanner({
-            text: `تذكير: صلِّ على النبي ﷺ · ${track.textAr} (${track.reciterAr})`,
-            actionLabel: 'استماع للشيخ',
-            onAction: () => playManagedAudio(track.url),
-          });
-          playManagedAudio(track.url);
+          // تشغيل صوت «صلي على النبي» فقط بدون إظهار أي إشعار أو لافتة
+          playManagedAudio(SALAWAT_AUDIO_TRACKS[0].url);
         }
       }
     }
@@ -2291,7 +2291,6 @@ function AppContent({
       postAdhanDuaEnabled: true,
       iqamahEnabled: true,
       prayerConfirmReminderEnabled: true,
-      salawatReminderEnabled: true,
       preAdhanMinutes: [10, 15, 30].includes(s.preAdhanMinutes)
         ? s.preAdhanMinutes
         : 10,

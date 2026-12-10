@@ -3,7 +3,12 @@ package com.alzahabi.adhan.app;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.content.ContextCompat;
@@ -26,6 +31,13 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             return;
         }
 
+        String type = intent.getStringExtra("type");
+        if ("salawat".equals(type)) {
+            playSalawatAudioOnlyWithoutNotification(context, intent.getStringExtra("audioUrl"));
+            NativeAdhanSchedulerPlugin.scheduleNextSalawatAlarm(context);
+            return;
+        }
+
         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wl = null;
         if (pm != null) {
@@ -39,7 +51,6 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             serviceIntent.putExtras(intent);
             ContextCompat.startForegroundService(context, serviceIntent);
 
-            String type = intent.getStringExtra("type");
             boolean isCritical =
                 "adhan".equals(type)
                     || "iqamah".equals(type)
@@ -76,6 +87,76 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 } catch (Exception ignored) {
                 }
             }
+        }
+    }
+
+    private void playSalawatAudioOnlyWithoutNotification(Context context, String audioUrl) {
+        final PendingResult pendingResult = goAsync();
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        final PowerManager.WakeLock wl = pm != null
+            ? pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::SalawatAudioLock")
+            : null;
+        if (wl != null) {
+            try {
+                wl.acquire(10_000L);
+            } catch (Exception ignored) {
+            }
+        }
+
+        final MediaPlayer[] holder = new MediaPlayer[1];
+        final boolean[] finished = new boolean[]{false};
+        final Runnable cleanup = () -> {
+            if (finished[0]) return;
+            finished[0] = true;
+            try {
+                if (holder[0] != null) {
+                    if (holder[0].isPlaying()) {
+                        holder[0].stop();
+                    }
+                    holder[0].release();
+                    holder[0] = null;
+                }
+            } catch (Exception ignored) {
+            }
+            if (wl != null && wl.isHeld()) {
+                try {
+                    wl.release();
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                pendingResult.finish();
+            } catch (Exception ignored) {
+            }
+        };
+
+        new Handler(Looper.getMainLooper()).postDelayed(cleanup, 9_000L);
+
+        try {
+            String assetPath = (audioUrl != null && !audioUrl.isEmpty())
+                ? (audioUrl.startsWith("/") ? audioUrl.substring(1) : audioUrl)
+                : "audio/salawat-short.mp3";
+            AssetFileDescriptor afd = context.getAssets().openFd("public/" + assetPath);
+            MediaPlayer mp = new MediaPlayer();
+            holder[0] = mp;
+            mp.setAudioAttributes(
+                new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            );
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mp.setVolume(1.0f, 1.0f);
+            mp.setOnPreparedListener(MediaPlayer::start);
+            mp.setOnCompletionListener(m -> cleanup.run());
+            mp.setOnErrorListener((m, w, e) -> {
+                cleanup.run();
+                return true;
+            });
+            mp.prepareAsync();
+        } catch (Exception e) {
+            cleanup.run();
         }
     }
 }

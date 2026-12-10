@@ -1,14 +1,19 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BookOpenText,
+  ExternalLink,
   HeartHandshake,
   Loader2,
   Mic,
   MicOff,
   Pause,
   Play,
-  Send,
+  Scale,
+  ScrollText,
+  Search,
   Sparkles,
   UserCheck,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -22,12 +27,16 @@ import {
   getReciterById,
   RECITERS_30,
 } from '../data/reciters';
-import {ReciterId} from '../types';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {ReciterId} from '../types';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {
   generatePersonalizedSheikhReply,
+  RafiqiSearchCategory,
+  RafiqiSearchResult,
+  readCachedRafiqiSearches,
   resolveSheikhHumanVoiceUrl,
+  searchRafiqiIslamicKnowledge,
 } from '../utils/rafiqiVoice';
 import {
   startTarteelMic,
@@ -38,6 +47,18 @@ interface RafiqiViewProps {
   preferredReciter: ReciterId;
 }
 
+const SEARCH_CATEGORIES: Array<{
+  id: RafiqiSearchCategory;
+  labelAr: string;
+  icon: typeof Search;
+}> = [
+  {id: 'all', labelAr: 'الكل', icon: Search},
+  {id: 'hadith', labelAr: 'حديث وتخريج', icon: ScrollText},
+  {id: 'fatwa', labelAr: 'فتوى شرعية', icon: Scale},
+  {id: 'quran', labelAr: 'تفسير آية', icon: BookOpenText},
+  {id: 'video', labelAr: 'فيديو وشرح', icon: Video},
+];
+
 function toArabicDigits(num: number | string): string {
   return String(num).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
 }
@@ -46,14 +67,23 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
   const isOnline = useOnlineStatus();
   const [selectedReciter, setSelectedReciter] =
     useState<ReciterId>(preferredReciter);
+  const [searchCategory, setSearchCategory] =
+    useState<RafiqiSearchCategory>('all');
+  const [userMessage, setUserMessage] = useState('');
+  const [heardSpeech, setHeardSpeech] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResult, setSearchResult] = useState<RafiqiSearchResult | null>(
+    null,
+  );
+  const [recentSearches, setRecentSearches] = useState<RafiqiSearchResult[]>(
+    () => readCachedRafiqiSearches(),
+  );
   const [activeWord, setActiveWord] = useState<RafiqiWordEntry>(
     RAFIQI_WORDS_30[0],
   );
   const [activeReplyText, setActiveReplyText] = useState<string>(
     RAFIQI_WORDS_30[0].replyAr,
   );
-  const [userMessage, setUserMessage] = useState('');
-  const [heardSpeech, setHeardSpeech] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(true);
   const [isPlayingAyah, setIsPlayingAyah] = useState(false);
@@ -169,18 +199,24 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     setIsPreparingSheikhVoice(true);
 
     let wavUrl = await (preloadedUrlPromise ||
-      resolveSheikhHumanVoiceUrl(textToSpeak));
+      resolveSheikhHumanVoiceUrl(
+        textToSpeak,
+        selectedReciter,
+        activeSheikh.nameAr,
+      ));
 
-    // Offline resilience: if custom dynamic reply isn't cached offline, fall back to the Ayah's cached Sheikh reply in IndexedDB
     if (
       !wavUrl &&
       fallbackAyahReplyText &&
       fallbackAyahReplyText.trim() !== textToSpeak.trim()
     ) {
-      const fallbackUrl = await resolveSheikhHumanVoiceUrl(fallbackAyahReplyText);
+      const fallbackUrl = await resolveSheikhHumanVoiceUrl(
+        fallbackAyahReplyText,
+        selectedReciter,
+        activeSheikh.nameAr,
+      );
       if (fallbackUrl && token === playbackTokenRef.current) {
         wavUrl = fallbackUrl;
-        setActiveReplyText(fallbackAyahReplyText);
       }
     }
 
@@ -190,8 +226,8 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     if (!wavUrl) {
       setAudioNote(
         typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'أنت بالوضع الأوفلاين — لم يتم تحميل صوت الشيخ لهذه الآية بعد، يمكنك قراءة الرد أعلاه أو تحميل قسم رفيقي عند توفر الإنترنت'
-          : 'تعذر تشغيل صوت الشيخ حاليًا — تأكد من الاتصال أو تحميل قسم رفيقي للعمل بدون نت',
+          ? 'أنت بدون إنترنت — لم يُحفظ صوت الشيخ لهذه النتيجة بعد، يمكنك قراءة النص أعلاه'
+          : 'تعذر تحميل صوت الشيخ الآن — حاول مرة أخرى',
       );
       return false;
     }
@@ -223,10 +259,6 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     });
   };
 
-  /**
-   * Plays the Quran Ayah FIRST until it finishes completely (`onended`),
-   * pauses briefly, and then speaks the Sheikh's human guidance according to that Ayah.
-   */
   const playAyahThenSheikh = async (
     entry: RafiqiWordEntry,
     reciterId: ReciterId,
@@ -236,8 +268,9 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
     stopAllRafiqiAudio();
     const token = playbackTokenRef.current;
 
+    const sheikh = getReciterById(reciterId);
     const preloadPromise = voiceReplyEnabled
-      ? resolveSheikhHumanVoiceUrl(replyText)
+      ? resolveSheikhHumanVoiceUrl(replyText, reciterId, sheikh.nameAr)
       : undefined;
 
     await playAyahAndWait(entry, reciterId, token);
@@ -290,57 +323,47 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
   };
 
   /**
-   * When the user speaks or writes to Rafiqi:
-   * 1) Stop any current audio cleanly (never overlap).
-   * 2) Play the matched Quran Ayah FIRST and wait for it to finish completely.
-   * 3) Meanwhile prepare the Sheikh's warm human response tailored to the Ayah.
-   * 4) After the Ayah finishes + a calm pause, play the real human Sheikh's voice reply.
+   * Instant comprehensive Islamic Search (Hadith, Fatwa, Quran Tafsir, Video links)
+   * with calm human Sheikh TTS voice playback. Falls back cleanly to curated Ayah + Sheikh if offline & uncached.
    */
-  const processUserDialogue = async (spoken: string) => {
-    const trimmed = spoken.trim();
+  const runInstantIslamicSearch = async (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
     if (!trimmed) return;
 
     stopAllRafiqiAudio();
     const token = playbackTokenRef.current;
-
     setHeardSpeech(trimmed);
+    setAudioNote(null);
+    setSearching(true);
+
     const matched = matchRafiqiWordFromSpeech(trimmed);
     setActiveWord(matched);
     setActiveReplyText(matched.replyAr);
 
-    const preparedSheikhPromise: Promise<{
-      replyText: string;
-      audioUrl: string | null;
-    }> = (async () => {
-      const replyText = await generatePersonalizedSheikhReply(trimmed, matched);
-      const audioUrl = voiceReplyEnabled
-        ? await resolveSheikhHumanVoiceUrl(replyText)
-        : null;
-      return {replyText, audioUrl};
-    })();
-
-    // Step 1: Recite the Quran Ayah FIRST (zero overlap with Sheikh voice)
-    await playAyahAndWait(matched, selectedReciter, token);
-    if (token !== playbackTokenRef.current) return;
-
-    // Brief calm breath pause between Quran recitation and Sheikh guidance
-    await new Promise<void>((r) => window.setTimeout(r, 350));
-    if (token !== playbackTokenRef.current) return;
-
-    const prepared = await preparedSheikhPromise;
-    if (token !== playbackTokenRef.current) return;
-
-    setActiveReplyText(prepared.replyText);
-
-    // Step 2: Speak the Sheikh's real human voice reply AFTER the Ayah ends (according to the Ayah)
-    if (voiceReplyEnabled) {
-      await playSheikhHumanVoiceAndWait(
-        prepared.replyText,
-        token,
-        Promise.resolve(prepared.audioUrl),
-        matched.replyAr,
-      );
+    const searchRes = await searchRafiqiIslamicKnowledge(trimmed, searchCategory);
+    if (token !== playbackTokenRef.current) {
+      setSearching(false);
+      return;
     }
+    setSearching(false);
+
+    if (searchRes) {
+      setSearchResult(searchRes);
+      setRecentSearches(readCachedRafiqiSearches());
+      if (voiceReplyEnabled) {
+        await playSheikhHumanVoiceAndWait(
+          searchRes.spokenSummaryAr || searchRes.answerAr.slice(0, 700),
+          token,
+        );
+      }
+      return;
+    }
+
+    // Offline or search service unavailable fallback: use Ayah + personalized Sheikh offline reply
+    const fallbackReply = await generatePersonalizedSheikhReply(trimmed, matched);
+    if (token !== playbackTokenRef.current) return;
+    setActiveReplyText(fallbackReply);
+    await playAyahThenSheikh(matched, selectedReciter, fallbackReply, matched.replyAr);
   };
 
   const handleToggleMic = async () => {
@@ -363,7 +386,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
         controller.stop();
         micControllerRef.current = null;
         setListening(false);
-        void processUserDialogue(capturedSpeech);
+        void runInstantIslamicSearch(capturedSpeech);
       },
       onStateChange: (active) => {
         setListening(active);
@@ -378,7 +401,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
 
   return (
     <div className="space-y-4 pb-4">
-      {/* Companion Header + Human Sheikh Voice Mic */}
+      {/* Header + Comprehensive Islamic Search + Sheikh Voice Controls */}
       <section className="rounded-3xl border-2 border-[#C9A227] bg-[#050505] p-4 text-white">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -387,10 +410,10 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
             </span>
             <div>
               <h2 className="text-base font-bold text-[#FCE38A]">
-                رفيقي — بصوت الشيخ الحقيقي
+                رفيقي — البحث الديني الفوري وصوت الشيخ
               </h2>
               <p className="text-[11px] text-zinc-300">
-                تحدث معي لأتلو لك الآية أولًا ثم أحدثك بصوت شيخ حقيقي بدون تداخل
+                اسأل عن أي حديث، فتوى، تفسير آية، أو فيديو ديني — نص وصوت شيخ حقيقي في ثوانٍ
               </p>
             </div>
           </div>
@@ -420,67 +443,92 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
 
         {!isOnline && (
           <div className="mt-3 rounded-2xl border border-[#C9A227]/60 bg-[#120E04] px-3 py-2 text-[11px] font-bold leading-relaxed text-[#FCE38A]">
-            أنت بدون إنترنت: التعرف الصوتي المباشر وتوليد الردود الجديدة يتطلبان اتصالاً بالإنترنت — أما الـ 30 كلمة الذهبية وقراءة الآيات والأصوات المحفوظة مسبقًا فتعمل معك أوفلاين.
+            أنت بدون إنترنت الآن: نتائج البحث السابقة والـ 30 كلمة الذهبية وقراءة الآيات المحفوظة تعمل معك أوفلاين — وعند توفر النت يُجلب كل جديد فورًا.
           </div>
         )}
 
-        {/* Talk to Companion Controls */}
-        <div className="mt-4 flex flex-col items-center rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] p-4 text-center">
-          <button
-            type="button"
-            onClick={handleToggleMic}
-            className={`flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-full border-2 transition-transform active:scale-95 ${
-              listening
-                ? 'animate-pulse border-emerald-400 bg-emerald-500 text-black'
-                : 'border-[#FCE38A] bg-gradient-to-b from-[#FCE38A] to-[#C9A227] text-black'
-            }`}
-          >
-            {listening ? (
-              <MicOff className="h-7 w-7" />
-            ) : (
-              <Mic className="h-7 w-7" />
-            )}
-            <span className="text-[10px] font-extrabold">
-              {listening ? 'أسمعك...' : 'تحدث الآن'}
-            </span>
-          </button>
+        {/* Category Filter Tabs */}
+        <div className="mt-3 grid grid-cols-5 gap-1.5">
+          {SEARCH_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const active = searchCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSearchCategory(cat.id)}
+                className={`flex min-h-[38px] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10px] font-bold transition ${
+                  active
+                    ? 'border-[#FCE38A] bg-[#C9A227] text-black'
+                    : 'border-[#C9A227]/40 bg-[#0A0904] text-zinc-200'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="truncate">{cat.labelAr}</span>
+              </button>
+            );
+          })}
+        </div>
 
-          {heardSpeech && (
-            <p className="mt-2.5 rounded-xl border border-[#C9A227]/40 bg-black px-3 py-1.5 text-xs font-semibold text-[#F3D56B]">
-              قلت: «{heardSpeech}»
-            </p>
-          )}
-
-          {/* Written Input Alternative */}
+        {/* Search + Voice Mic Bar */}
+        <div className="mt-3 flex flex-col items-center rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] p-3.5 text-center">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (userMessage.trim()) {
                 const msg = userMessage;
                 setUserMessage('');
-                void processUserDialogue(msg);
+                void runInstantIslamicSearch(msg);
               }
             }}
-            className="mt-3 flex w-full items-center gap-2"
+            className="flex w-full items-center gap-2"
           >
             <input
               type="text"
               value={userMessage}
               onChange={(e) => setUserMessage(e.target.value)}
-              placeholder="احكِ للشيخ ما في قلبك (مثل: حزين، محتاج رزق، خايف)..."
-              className="min-h-[40px] flex-1 rounded-xl border border-[#C9A227]/50 bg-black px-3 text-xs text-white outline-none focus:border-[#C9A227]"
+              placeholder="اكتب أي حديث أو فتوى أو سؤال ديني أو فيديو..."
+              className="min-h-[44px] flex-1 rounded-xl border border-[#C9A227]/60 bg-black px-3 text-xs text-white outline-none focus:border-[#FCE38A]"
             />
             <button
-              type="submit"
-              aria-label="إرسال لرفيقي"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C9A227] text-black"
+              type="button"
+              onClick={handleToggleMic}
+              aria-label={listening ? 'إيقاف المايك' : 'اسأل بصوتك'}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition ${
+                listening
+                  ? 'animate-pulse border-emerald-400 bg-emerald-500 text-black'
+                  : 'border-[#C9A227]/70 bg-[#141004] text-[#FCE38A]'
+              }`}
             >
-              <Send className="h-4 w-4" />
+              {listening ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="submit"
+              disabled={searching}
+              aria-label="بحث فوري في رفيقي"
+              className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#FCE38A] to-[#C9A227] px-3.5 text-xs font-extrabold text-black disabled:opacity-60"
+            >
+              {searching ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+              <span>ابحث</span>
             </button>
           </form>
+
+          {heardSpeech && (
+            <p className="mt-2.5 rounded-xl border border-[#C9A227]/40 bg-black px-3 py-1.5 text-xs font-semibold text-[#F3D56B]">
+              سؤالك: «{heardSpeech}»
+            </p>
+          )}
         </div>
 
-        {/* 30 Reciters Selector */}
+        {/* Human Sheikh Voice Selector */}
         <div className="mt-3 space-y-2 rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] p-3">
           <div className="flex items-center gap-2">
             <UserCheck className="h-4 w-4 shrink-0 text-[#C9A227]" />
@@ -488,7 +536,7 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
               htmlFor="rafiqi-reciter-select"
               className="text-xs font-bold text-[#FCE38A]"
             >
-              القارئ المخصص للآيات (30 قارئًا):
+              صوت الشيخ للرد والقراءة:
             </label>
           </div>
           <select
@@ -497,12 +545,6 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
             onChange={(e) => {
               const nextReciter = e.target.value as ReciterId;
               setSelectedReciter(nextReciter);
-              void playAyahThenSheikh(
-                activeWord,
-                nextReciter,
-                activeReplyText,
-                activeWord.replyAr,
-              );
             }}
             className="min-h-[40px] w-full rounded-xl border border-[#C9A227]/60 bg-black px-3 text-xs font-bold text-white outline-none"
           >
@@ -515,6 +557,157 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
         </div>
       </section>
 
+      {/* Live Instant Search Result Card */}
+      {(searching || searchResult) && (
+        <section className="space-y-3 rounded-3xl border-2 border-[#FCE38A] bg-[#070501] p-4 text-white">
+          {searching ? (
+            <div className="flex items-center justify-center gap-2.5 py-6 text-xs font-bold text-[#FCE38A]">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>جاري البحث في المصادر الإسلامية الموثوقة...</span>
+            </div>
+          ) : (
+            searchResult && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1 text-xs font-extrabold text-black">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{searchResult.categoryAr}</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={isPreparingSheikhVoice}
+                    onClick={() =>
+                      playSheikhReplyOnly(
+                        searchResult.spokenSummaryAr ||
+                          searchResult.answerAr.slice(0, 700),
+                      )
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#FCE38A] bg-[#141004] px-3 text-xs font-extrabold text-[#FCE38A]"
+                  >
+                    {isPreparingSheikhVoice ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : isPlayingSheikhReply ? (
+                      <Pause className="h-4 w-4" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" />
+                    )}
+                    <span>
+                      {isPreparingSheikhVoice
+                        ? 'جاري تجهيز صوت الشيخ...'
+                        : isPlayingSheikhReply
+                          ? 'إيقاف الصوت'
+                          : `اسمع بصوت ${activeSheikh.shortNameAr}`}
+                    </span>
+                  </button>
+                </div>
+
+                <h3 className="text-base font-extrabold text-[#FCE38A]">
+                  {searchResult.titleAr}
+                </h3>
+
+                {searchResult.referenceTextAr && (
+                  <div className="rounded-2xl border border-[#C9A227]/60 bg-black p-3.5 text-center">
+                    <p className="font-quran text-base leading-[2] font-bold text-[#FCE38A]">
+                      {searchResult.referenceTextAr}
+                    </p>
+                    {searchResult.referenceSourceAr && (
+                      <p className="mt-1.5 text-[11px] font-bold text-[#C9A227]">
+                        المصدر: {searchResult.referenceSourceAr}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-[#C9A227]/35 bg-[#0D0A02] p-3.5 text-xs leading-loose text-zinc-100 whitespace-pre-line">
+                  {searchResult.answerAr}
+                </div>
+
+                {searchResult.videoLinks.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-[#FCE38A]">
+                      <Video className="h-4 w-4 text-[#C9A227]" />
+                      <span>شروحات وفيديوهات مرئية:</span>
+                    </h4>
+                    <div className="space-y-1.5">
+                      {searchResult.videoLinks.map((vid) => (
+                        <a
+                          key={vid.url}
+                          href={vid.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/45 bg-black px-3 py-2 text-xs font-bold text-[#FCE38A] hover:border-[#FCE38A]"
+                        >
+                          <span className="truncate">{vid.title}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {searchResult.sourceLinks.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-[#C9A227]">
+                      <BookOpenText className="h-4 w-4" />
+                      <span>مصادر ومراجع موثوقة:</span>
+                    </h4>
+                    <div className="space-y-1.5">
+                      {searchResult.sourceLinks.map((src) => (
+                        <a
+                          key={src.url}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-[#0A0904] px-3 py-2 text-[11px] font-semibold text-zinc-200 hover:border-[#C9A227]"
+                        >
+                          <span className="truncate">{src.title}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {audioNote && (
+                  <p className="text-[11px] font-semibold text-[#C9A227]">
+                    {audioNote}
+                  </p>
+                )}
+              </>
+            )
+          )}
+        </section>
+      )}
+
+      {/* Recent Offline Saved Searches */}
+      {recentSearches.length > 0 && (
+        <section className="space-y-2 rounded-3xl border border-[#C9A227]/60 bg-[#060502] p-3.5 text-white">
+          <p className="text-xs font-bold text-[#FCE38A]">
+            أبحاث محفوظة (تعمل بدون نت):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {recentSearches.slice(0, 6).map((item) => (
+              <button
+                key={item.query}
+                type="button"
+                onClick={() => {
+                  setSearchResult(item);
+                  if (voiceReplyEnabled) {
+                    playSheikhReplyOnly(
+                      item.spokenSummaryAr || item.answerAr.slice(0, 700),
+                    );
+                  }
+                }}
+                className="rounded-xl border border-[#C9A227]/45 bg-[#0D0A04] px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#FCE38A]"
+              >
+                {item.titleAr}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Active Reply & Dedicated Ayah Card */}
       <section className="space-y-3 rounded-3xl border-2 border-[#C9A227] bg-[#070501] p-4 text-white">
         <div className="flex items-center justify-between gap-2">
@@ -523,7 +716,8 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
             <span>كلمة: {activeWord.wordAr}</span>
           </span>
           <span className="text-[11px] font-bold text-[#FCE38A]">
-            {activeWord.surahNameAr} · الآية {toArabicDigits(activeWord.ayahNumber)}
+            {activeWord.surahNameAr} · الآية{' '}
+            {toArabicDigits(activeWord.ayahNumber)}
           </span>
         </div>
 
@@ -582,12 +776,12 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
               {isPlayingAyah
                 ? 'جاري تلاوة الآية الآن — سيتحدث الشيخ وفق الآية فور انتهائها...'
                 : isPreparingSheikhVoice
-                  ? 'انتهت الآية — جاري تجهيز صوت الشيخ حسب الآية...'
-                  : 'الشيخ يحدثك الآن على حسب الآية الكريمة'}
+                  ? 'انتهت الآية — جاري تجهيز صوت الشيخ الحقيقي...'
+                  : 'الشيخ يحدثك الآن بصوته الطبيعي'}
             </p>
           )}
 
-          {audioNote && (
+          {audioNote && !searchResult && (
             <p className="mt-2 text-[11px] font-semibold text-[#C9A227]">
               {audioNote}
             </p>
@@ -595,11 +789,11 @@ export const RafiqiView: React.FC<RafiqiViewProps> = ({preferredReciter}) => {
         </div>
       </section>
 
-      {/* 30 Golden Words Grid */}
+      {/* 30 Golden Words Grid (Offline Ready) */}
       <section className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900 dark:text-[#FCE38A]">
-            الـ 30 كلمة في رفيقي — اضغط لسماع الآية ثم حديث الشيخ
+            الـ 30 كلمة في رفيقي (بدون نت) — اضغط لسماع الآية ثم حديث الشيخ
           </h3>
           <span className="font-mono-num text-xs font-bold text-[#C9A227]">
             {toArabicDigits(RAFIQI_WORDS_30.length)}

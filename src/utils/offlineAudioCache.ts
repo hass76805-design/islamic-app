@@ -4,6 +4,7 @@ import {
   EID_TAKBEERAT_VOICES_3,
   FRIDAY_KAHF_VOICES_3,
   getAyahAudioUrl,
+  getSurahAudioUrl,
   IQAMAH_VOICES_3,
   POST_ADHAN_DUA,
   POST_PRAYER_AZKAR_AUDIO_URLS,
@@ -1664,5 +1665,44 @@ export async function syncOfflineContentUpdatesInBackground(
     }
   } catch {
     // ignore
+  }
+}
+
+export const TOP_THREE_OFFLINE_RECITERS: ReciterId[] = [
+  'minshawi',
+  'abdulbasit',
+  'alafasy',
+];
+
+export async function downloadReciterCompleteQuranOffline(
+  reciterId: ReciterId,
+  onProgress?: (done: number, total: number) => void,
+): Promise<number> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 0;
+  }
+  await requestPersistentStorage();
+  const urls = Array.from({length: 114}, (_, idx) =>
+    getSurahAudioUrl(reciterId, idx + 1),
+  );
+  return cacheBatchUrls(urls, onProgress, 3);
+}
+
+let topThreePrewarmed = false;
+export async function prewarmTopThreeRecitersOffline(): Promise<void> {
+  if (topThreePrewarmed) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  topThreePrewarmed = true;
+  try {
+    const keySurahs = [1, 18, 36, 55, 67, 112, 113, 114];
+    const urls: string[] = [];
+    for (const recId of TOP_THREE_OFFLINE_RECITERS) {
+      for (const sNum of keySurahs) {
+        urls.push(getSurahAudioUrl(recId, sNum));
+      }
+    }
+    await cacheBatchUrls(urls, undefined, 2);
+  } catch {
+    // non-fatal background prewarm
   }
 }

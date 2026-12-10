@@ -1080,44 +1080,21 @@ export interface SalawatAudioTrack {
   url: string;
 }
 
-// 3 أصوات فقط لصفحة صلِّ على النبي ﷺ: مشاري العفاسي، سعد الغامدي، وعبد الباسط عبد الصمد
+// صوت قصير جدًا (~3 ثوانٍ) بجملة واحدة فقط: «صلي على النبي» بصوت رجل هادئ
 export const SALAWAT_AUDIO_TRACKS: SalawatAudioTrack[] = [
   {
-    id: 'salawat-afasy',
+    id: 'salawat-short',
     formulaId: 'short',
-    titleAr: '1. اللهم صلِّ على محمد ﷺ',
-    textAr: 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ',
-    reciterAr: 'بصوت الشيخ مشاري راشد العفاسي',
+    titleAr: 'صلي على النبي',
+    textAr: 'صَلِّ عَلَى النَّبِيِّ',
+    reciterAr: 'تذكير صوتي هادئ (٣ ثوانٍ)',
     virtueAr: 'من صلى عليَّ صلاة واحدة صلى الله عليه بها عشرًا (صحيح مسلم)',
-    url: '/audio/salawat-1.mp3',
-  },
-  {
-    id: 'salawat-ghamdi',
-    formulaId: 'ibrahimiyyah',
-    titleAr: '2. الصلاة الإبراهيمية الكاملة',
-    textAr:
-      'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ، كَمَا صَلَّيْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ، اللَّهُمَّ بَارِكْ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ، كَمَا بَارَكْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ',
-    reciterAr: 'بصوت الشيخ سعد الغامدي',
-    virtueAr: 'أفضل صيغة علّمها النبي ﷺ لأصحابه رضي الله عنهم (متفق عليه)',
-    url: '/audio/salawat-2.mp3',
-  },
-  {
-    id: 'salawat-abdulbasit',
-    formulaId: 'kafiyah',
-    titleAr: '3. اللهم صلِّ وسلم على محمد ﷺ',
-    textAr: 'اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّدٍ وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ',
-    reciterAr: 'بصوت الشيخ عبد الباسط عبد الصمد',
-    virtueAr: 'قيل لأبي بن كعب: إذن تُكفى همَّك ويُغفر لك ذنبُك (الترمذي)',
-    url: '/audio/salawat-3.mp3',
+    url: '/audio/salawat-short.mp3',
   },
 ];
 
-export function resolveSalawatTrackById(id?: string | null): SalawatAudioTrack {
-  if (!id) return SALAWAT_AUDIO_TRACKS[0];
-  if (id === 'salawat-muaiqly') return SALAWAT_AUDIO_TRACKS[2];
-  return (
-    SALAWAT_AUDIO_TRACKS.find((t) => t.id === id) || SALAWAT_AUDIO_TRACKS[0]
-  );
+export function resolveSalawatTrackById(_id?: string | null): SalawatAudioTrack {
+  return SALAWAT_AUDIO_TRACKS[0];
 }
 
 export const ADHAN_TONE_DESCRIPTIONS: Record<string, {maqamAr: string; paceFactor: number}> = {

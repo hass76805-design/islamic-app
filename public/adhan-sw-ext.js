@@ -1323,10 +1323,12 @@ async function checkAndFireDueAlerts() {
       firedTags[tag] = now;
       firedAny = true;
       try {
-        await self.registration.showNotification(
-          item.title || 'الإسلامي الذهبي',
-          buildNotificationOptions(item),
-        );
+        if (item.type !== 'salawat') {
+          await self.registration.showNotification(
+            item.title || 'الإسلامي الذهبي',
+            buildNotificationOptions(item),
+          );
+        }
         const clientsArr = await self.clients.matchAll({
           type: 'window',
           includeUncontrolled: true,
@@ -1334,13 +1336,17 @@ async function checkAndFireDueAlerts() {
         for (const client of clientsArr) {
           client.postMessage({
             type: 'PLAY_ADHAN_FROM_NOTIFICATION',
-            audioUrl: item.audioUrl || '',
+            audioUrl:
+              item.type === 'salawat'
+                ? '/audio/salawat-short.mp3'
+                : item.audioUrl || '',
             alertType: item.type || 'adhan',
             prayerNameAr: item.prayerNameAr || item.prayerName || 'الصلاة',
             voiceId: item.voiceId || '',
             title: item.title || 'الإسلامي الذهبي',
             dateKey: item.dateKey || '',
             prayerKey: item.prayerKey || '',
+            silentNoBanner: item.type === 'salawat',
           });
         }
       } catch {
@@ -1387,6 +1393,7 @@ async function syncNativeTimestampTriggers(alerts) {
       .filter(
         (item) =>
           item &&
+          item.type !== 'salawat' &&
           typeof item.timestamp === 'number' &&
           item.timestamp > now + 2000 &&
           !firedTags[item.tag] &&
@@ -1467,6 +1474,7 @@ async function prewarmEssentialOfflineShellInSw() {
     '/audio/pre-beep-soft.mp3',
     '/audio/pre-beep-double.mp3',
     '/audio/post-adhan-dua.mp3',
+    '/audio/salawat-short.mp3',
     '/audio/salawat-1.mp3',
     '/audio/salawat-2.mp3',
     '/audio/salawat-3.mp3',
@@ -1553,6 +1561,9 @@ self.addEventListener('message', (event) => {
 
   if (payload.type === 'TEST_ADHAN_NOTIFICATION') {
     const testItem = payload.payload || payload;
+    if (testItem && testItem.type === 'salawat') {
+      return;
+    }
     event.waitUntil(
       self.registration.showNotification(
         testItem.title || 'الإسلامي الذهبي — تنبيه تجريبي',

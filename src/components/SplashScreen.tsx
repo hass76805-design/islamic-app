@@ -65,6 +65,13 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
     audio.preload = 'auto';
     audioRef.current = audio;
 
+    // If audio is blocked by autoplay policy or fails offline, exit right after logo animation + text reveal (~3.8s)
+    const offlineFallbackTimer = window.setTimeout(() => {
+      if (!finishedRef.current && audio.paused) {
+        finishSplash();
+      }
+    }, 3800);
+
     let triedRemote = false;
     audio.onended = () => {
       finishSplash();
@@ -81,7 +88,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
         startAlafasyAudio(audio);
         return;
       }
-      window.setTimeout(() => finishSplash(), 1800);
+      window.setTimeout(() => finishSplash(), 1200);
     };
 
     startAlafasyAudio(audio);
@@ -89,6 +96,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
     return () => {
       cancelled = true;
       window.clearTimeout(textTimer);
+      window.clearTimeout(offlineFallbackTimer);
       if (maxCeilingTimerRef.current) {
         window.clearTimeout(maxCeilingTimerRef.current);
       }

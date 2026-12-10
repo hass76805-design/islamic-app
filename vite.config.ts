@@ -24,6 +24,7 @@ export default defineConfig(({command}) => {
           'audio/pre-adhan/ghamdi-general.mp3',
           'audio/pre-adhan/abdulbasit-general.mp3',
           'audio/post-adhan-dua.mp3',
+          'audio/salawat-short.mp3',
           'audio/iqamah-makkah.mp3',
           'audio/iqamah-madinah.mp3',
           'audio/iqamah-haram.mp3',

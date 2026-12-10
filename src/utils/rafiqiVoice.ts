@@ -200,3 +200,98 @@ export async function prewarmRafiqiSheikhVoicesOffline(): Promise<void> {
 export async function prewarmStartupDuaVoiceOffline(): Promise<string | null> {
   return resolveSheikhHumanVoiceUrl(SPLASH_QURAN_LIGHT_DUA_TEXT);
 }
+
+export type RafiqiSearchCategory =
+  | 'all'
+  | 'hadith'
+  | 'fatwa'
+  | 'quran'
+  | 'video';
+
+export interface RafiqiExternalLink {
+  title: string;
+  url: string;
+}
+
+export interface RafiqiSearchResult {
+  query: string;
+  titleAr: string;
+  categoryAr: string;
+  answerAr: string;
+  referenceTextAr: string;
+  referenceSourceAr: string;
+  spokenSummaryAr: string;
+  sourceLinks: RafiqiExternalLink[];
+  videoLinks: RafiqiExternalLink[];
+  cachedAt?: number;
+}
+
+const RAFIQI_SEARCH_CACHE_KEY = 'alzahabi_rafiqi_search_cache_v1';
+
+export function readCachedRafiqiSearches(): RafiqiSearchResult[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RAFIQI_SEARCH_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RafiqiSearchResult[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRafiqiSearchToCache(entry: RafiqiSearchResult) {
+  if (typeof window === 'undefined') return;
+  try {
+    const existing = readCachedRafiqiSearches().filter(
+      (item) => item.query.trim() !== entry.query.trim(),
+    );
+    const updated = [{...entry, cachedAt: Date.now()}, ...existing].slice(0, 25);
+    window.localStorage.setItem(
+      RAFIQI_SEARCH_CACHE_KEY,
+      JSON.stringify(updated),
+    );
+  } catch {
+    // ignore storage limits
+  }
+}
+
+export async function searchRafiqiIslamicKnowledge(
+  query: string,
+  category: RafiqiSearchCategory = 'all',
+): Promise<RafiqiSearchResult | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  // Check local offline cache first if offline
+  const cached = readCachedRafiqiSearches().find(
+    (item) =>
+      item.query.trim().toLowerCase() === trimmed.toLowerCase() ||
+      item.titleAr.trim().toLowerCase().includes(trimmed.toLowerCase()),
+  );
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return cached || null;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 16000);
+    const res = await fetch('/api/rafiqi-search', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      signal: controller.signal,
+      body: JSON.stringify({query: trimmed, category}),
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return cached || null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      result?: RafiqiSearchResult;
+    };
+    if (!data?.ok || !data.result) return cached || null;
+    saveRafiqiSearchToCache(data.result);
+    return data.result;
+  } catch {
+    return cached || null;
+  }
+}

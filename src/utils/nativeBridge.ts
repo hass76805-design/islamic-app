@@ -54,6 +54,10 @@ export interface NativeFullScreenAdhanPayload {
 interface NativeAdhanSchedulerPlugin {
   scheduleAllAlerts(opts: {alertsJson: string}): Promise<{scheduled: number}>;
   cancelAllAlerts(): Promise<void>;
+  setSalawatConfig?(opts: {
+    enabled: boolean;
+    intervalMinutes: number;
+  }): Promise<{scheduled: boolean; nextAt?: number}>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
   scheduleTestAdhan(opts: {
@@ -236,18 +240,21 @@ export async function syncAlertsToNativePlatform(
             return;
           }
 
-          // On Android, when NativeAdhanScheduler already scheduled exact AlarmManager alarms,
-          // only schedule non-alarm reminders via LocalNotifications so audio never plays twice.
+          // Never show top visual notifications for Salawat (audio-only requirement),
+          // and on Android avoid duplicating alarms already handled by NativeAdhanScheduler.
+          const nonSalawatAlerts = futureAlerts.filter(
+            (item) => item.type !== 'salawat',
+          );
           const alertsForLocalNotif =
             platform === 'capacitor-android' && androidNativeScheduled > 0
-              ? futureAlerts.filter(
+              ? nonSalawatAlerts.filter(
                   (item) =>
                     item.type !== 'adhan' &&
                     item.type !== 'iqamah' &&
                     item.type !== 'qiyam' &&
                     item.type !== 'pre-adhan',
                 )
-              : futureAlerts;
+              : nonSalawatAlerts;
 
           // iOS hard-caps pending local notifications at 64; prioritize critical prayer alerts first.
           const iosPriority = (t: string): number => {
@@ -337,6 +344,25 @@ export async function stopActiveNativeAdhan(): Promise<void> {
   ) {
     try {
       await NativeAdhanScheduler.stopActiveAdhan();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function setNativeSalawatConfig(
+  enabled: boolean,
+  intervalMinutes = 10,
+): Promise<void> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.setSalawatConfig?.({
+        enabled,
+        intervalMinutes,
+      });
     } catch {
       // ignore
     }

@@ -63,6 +63,7 @@ export const CORE_LOCAL_AUDIO_ASSETS = [
   '/audio/pre-beep-soft.mp3',
   '/audio/pre-beep-double.mp3',
   '/audio/post-adhan-dua.mp3',
+  '/audio/salawat-short.mp3',
   '/audio/salawat-1.mp3',
   '/audio/salawat-2.mp3',
   '/audio/salawat-3.mp3',
@@ -170,10 +171,24 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
     inMoreMenu: true,
     estimatedMb: 95,
     estimatedMinutes: 3,
-    getOfflineUrls: (preferredReciter) =>
-      [1, 18, 36, 55, 56, 67, 87, 97, 112, 113, 114].map((sNum) =>
-        getSurahAudioUrl(preferredReciter, sNum),
-      ),
+    getOfflineUrls: (preferredReciter) => {
+      const targetReciters = Array.from(
+        new Set<ReciterId>([
+          'minshawi',
+          'abdulbasit',
+          'alafasy',
+          preferredReciter,
+        ]),
+      );
+      const offlineSurahs = [1, 18, 36, 55, 56, 67, 87, 97, 108, 112, 113, 114];
+      const urls: string[] = [];
+      for (const recId of targetReciters) {
+        for (const sNum of offlineSurahs) {
+          urls.push(getSurahAudioUrl(recId, sNum));
+        }
+      }
+      return urls;
+    },
   },
   hifz: {
     id: 'hifz',
