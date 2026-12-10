@@ -43,6 +43,7 @@ import {
   resolveIqamahVoiceById,
   resolvePostAdhanDuaVoiceById,
   resolvePreAdhanVoiceById,
+  resolveSalawatTrackById,
   SALAWAT_AUDIO_TRACKS,
 } from './data/reciters';
 import {useLocalStorage} from './hooks/useLocalStorage';
@@ -1143,7 +1144,14 @@ function AppContent({
       if (data?.type === 'PLAY_ADHAN_FROM_NOTIFICATION') {
         if (data.alertType === 'salawat') {
           if (!showSplashRef.current) {
-            playManagedAudio(data.audioUrl || '/audio/salawat-short.mp3');
+            const fallbackSalawatUrl = resolveSalawatTrackById(
+              settings.preferredSalawatTrack,
+            ).url;
+            playManagedAudio(
+              data.audioUrl && !data.audioUrl.includes('salawat-short')
+                ? data.audioUrl
+                : fallbackSalawatUrl,
+            );
           }
           return;
         }
@@ -1685,15 +1693,15 @@ function AppContent({
         1,
         Math.ceil((nowMs + 3000 - anchorMs) / intervalMs),
       );
-      const track = SALAWAT_AUDIO_TRACKS[0];
+      const track = resolveSalawatTrackById(settings.preferredSalawatTrack);
       for (let idx = 0; idx < 48; idx++) {
         const slotIndex = firstFutureSlot + idx;
         const slotTs = anchorMs + slotIndex * intervalMs;
         alerts.push({
           tag: `salawat-${intervalMin}-${slotIndex}`,
-          title: 'صلي على النبي',
-          body: 'صلي على النبي',
-          prayerName: 'صلي على النبي',
+          title: 'صلي على النبي ﷺ',
+          body: 'صلي على النبي ﷺ',
+          prayerName: 'صلي على النبي ﷺ',
           voiceId: track.id,
           timestamp: slotTs,
           audioUrl: track.url,
@@ -1702,11 +1710,16 @@ function AppContent({
       }
     }
 
+    const activeSalawatTrack = resolveSalawatTrackById(
+      settings.preferredSalawatTrack,
+    );
     // Always sync upcoming alerts to native Android (AlarmManager), iOS (LocalNotifications), and Electron Desktop
     void syncAlertsToNativePlatform(alerts);
     void setNativeSalawatConfig(
       Boolean(settings.salawatReminderEnabled),
       settings.salawatIntervalMinutes || 10,
+      activeSalawatTrack.url,
+      activeSalawatTrack.id,
     );
 
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
@@ -2112,8 +2125,10 @@ function AppContent({
           !triggeredAlertsRef.current.has(salawatKey)
         ) {
           markAlertHandled(salawatKey);
-          // تشغيل صوت «صلي على النبي» فقط بدون إظهار أي إشعار أو لافتة
-          playManagedAudio(SALAWAT_AUDIO_TRACKS[0].url);
+          // تشغيل صوت «صلي على النبي ﷺ» بصوت الشيخ الحقيقي المختار بدون إظهار أي إشعار
+          playManagedAudio(
+            resolveSalawatTrackById(settings.preferredSalawatTrack).url,
+          );
         }
       }
     }

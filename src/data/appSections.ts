@@ -10,7 +10,6 @@ import {
   RECITERS_50,
   SALAWAT_AUDIO_TRACKS,
 } from './reciters';
-import {RAFIQI_WORDS_30} from './rafiqiData';
 import {MoreSubPageId, ReciterId} from '../types';
 
 export type MoreMenuSectionId = Exclude<MoreSubPageId, 'menu' | 'settings'>;
@@ -63,7 +62,9 @@ export const CORE_LOCAL_AUDIO_ASSETS = [
   '/audio/pre-beep-soft.mp3',
   '/audio/pre-beep-double.mp3',
   '/audio/post-adhan-dua.mp3',
-  '/audio/salawat-short.mp3',
+  '/audio/salawat-alafasy.mp3',
+  '/audio/salawat-ghamdi.mp3',
+  '/audio/salawat-abdulbasit.mp3',
   '/audio/salawat-1.mp3',
   '/audio/salawat-2.mp3',
   '/audio/salawat-3.mp3',
@@ -248,31 +249,13 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   },
   rafiqi: {
     id: 'rafiqi',
-    labelAr: 'رفيقي (الحوار الصوتي الذكي)',
-    descAr: 'آيات رفيقي + الـ 30 ردًا بصوت الشيخ البشري الحقيقي بدون نت',
-    moreDescAr: 'صوت شيخ حقيقي يسمعك ويرد عليك + 30 كلمة بالآية المخصصة بصوت القارئ',
+    labelAr: 'رفيقي (البحث الديني بالصوت والكتابة)',
+    descAr: 'اسأل بصوتك أو كتابةً في الدين فقط — إجابة فورية بصوت شيخ حقيقي وفيديو عند الطلب',
+    moreDescAr: 'بحث ديني فوري بالصوت والكتابة · إجابة مسموعة بصوت شيخ حقيقي · فيديوهات عند الطلب',
     iconKey: 'mic',
     inMoreMenu: true,
-    estimatedMb: 75,
-    estimatedMinutes: 2,
-    getOfflineUrls: (preferredReciter) => {
-      const rafiqiReciters: ReciterId[] = Array.from(
-        new Set<ReciterId>([
-          preferredReciter,
-          'alafasy',
-          'husary',
-          'minshawi',
-          'abdulbasit',
-        ]),
-      );
-      const urls: string[] = [];
-      for (const rId of rafiqiReciters) {
-        for (const w of RAFIQI_WORDS_30) {
-          urls.push(getAyahAudioUrl(rId, w.surahNumber, w.ayahNumber));
-        }
-      }
-      return urls;
-    },
+    estimatedMb: 12,
+    estimatedMinutes: 1,
   },
   azkar: {
     id: 'azkar',

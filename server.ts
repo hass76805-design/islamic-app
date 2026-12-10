@@ -595,29 +595,29 @@ async function startServer() {
         return;
       }
 
-      const categoryHint =
-        category === 'hadith'
-          ? 'ركّز على تخريج الحديث النبوي ودرجة صحته ومصدره في الصحيحين أو السنن.'
-          : category === 'fatwa'
-            ? 'ركّز على الفتوى الشرعية المعتمدة بالأدلة من القرآن والسنة وأقوال العلماء المعتبرين.'
-            : category === 'quran'
-              ? 'ركّز على الآية القرآنية وتفسيرها الميسر من تفسير ابن كثير والسعدي.'
-              : category === 'video'
-                ? 'ركّز على ترشيح شرح علمي موثوق ومقاطع فيديو لكبار العلماء والمشايخ.'
-                : 'قدّم إجابة شاملة وموثقة تشمل الآية أو الحديث وتخريجه والحكم الفقهي إن وُجد.';
+      const videoRequested =
+        /(?:فيديو|فديو|مقطع|يوتيوب|شاهد|مشاهدة|مرئي|فيديوهات|فديوهات)/i.test(
+          query,
+        ) || category === 'video';
 
       const prompt =
-        `السؤال أو البحث الديني: "${query}"\n` +
-        `${categoryHint}\n\n` +
+        `طلب المستخدم في قسم رفيقي: "${query}"\n` +
+        `هل طلب المستخدم فيديو تحديداً؟ ${videoRequested ? 'نعم' : 'لا'}.\n\n` +
+        `التعليمات الصارمة:\n` +
+        `1) هذا القسم مخصص للدين الإسلامي فقط (القرآن الكريم وتفسيره، الحديث النبوي وتخريجه، الفقه والفتاوى الشرعية، العقيدة، السيرة النبوية، قصص الأنبياء والصحابة، الأذكار والأدعية، العلماء والدروس الإسلامية).\n` +
+        `2) إذا كان الطلب خارج الدين تماماً (مثل: رياضة، كورة، أفلام، أغاني، طبخ، برمجة، أخبار عامة، تسوق، ألغاز غير دينية، دردشة دنيوية): أرجع "isReligious": false، ولا تجب عن الموضوع الدنيوي، واكتب في answerAr اعتذاراً مهذباً يوضح أن رفيقي للبحث في الدين فقط، واجعل sourceLinks و youtubeSearchQuery فارغة.\n` +
+        `3) إذا كان الطلب دينياً: أرجع "isReligious": true مع إجابة دقيقة وموثقة، واكتب spokenSummaryAr كخلاصة عربية فصحى واضحة وهادئة (٣٠ إلى ٧٥ كلمة) لينطقها الشيخ بصوته مباشرة بدون رموز.\n` +
+        `4) بالنسبة للفيديو: إذا طلب المستخدم فيديو تحديداً فأرجع في youtubeSearchQuery عبارة بحث عربية دقيقة جداً مطابقة تماماً لموضوعه واسم الشيخ إن ذكره؛ وإذا لم يطلب فيديو فاترك youtubeSearchQuery فارغاً.\n\n` +
         `أجب بصيغة JSON فقط بهذا الهيكل الدقيق دون أي نص خارج JSON:\n` +
         `{\n` +
+        `  "isReligious": true,\n` +
         `  "titleAr": "عنوان واضح مختصر",\n` +
-        `  "categoryAr": "تصنيف مثل: حديث شريف / فتوى شرعية / تفسير آية / سيرة وعقيدة",\n` +
-        `  "answerAr": "شرح واضح ودقيق ومفصل بالعربية السليمة",\n` +
-        `  "referenceTextAr": "نص الحديث أو الآية أو الدليل الشرعي إن وجد",\n` +
-        `  "referenceSourceAr": "المصدر والتخريج (مثل: رواه البخاري، أو الدرر السنية، أو إسلام ويب، أو السورة والآية)",\n` +
-        `  "spokenSummaryAr": "ملخص صوتي دافئ بالعربية الفصحى (من ٣٥ إلى ٧٥ كلمة) مناسب لأن ينطقه شيخ وقور بصوته مباشرة بدون رموز أو روابط",\n` +
-        `  "youtubeSearchQuery": "عبارة بحث عربية دقيقة للعثور على شرح فيديو لشيخ موثوق على يوتيوب"\n` +
+        `  "categoryAr": "تصنيف مثل: حديث شريف / فتوى شرعية / تفسير آية / فقه وعقيدة / سيرة ووعظ",\n` +
+        `  "answerAr": "الإجابة الشرعية المفصلة بالعربية السليمة",\n` +
+        `  "referenceTextAr": "نص الآية أو الحديث إن وجد",\n` +
+        `  "referenceSourceAr": "المصدر والتخريج الموثوق إن وجد",\n` +
+        `  "spokenSummaryAr": "النص المسموع الذي سيقرؤه الشيخ بصوته بوضوح بدون رموز أو روابط",\n` +
+        `  "youtubeSearchQuery": "${videoRequested ? 'عبارة بحث عربية دقيقة للفيديو المطلوب' : ''}"\n` +
         `}`;
 
       const response = await ai.models.generateContent({
@@ -625,30 +625,61 @@ async function startServer() {
         contents: prompt,
         config: {
           systemInstruction:
-            'أنت موسوعة إسلامية موثوقة وباحث شرعي متمكن. اعتمد على المصادر السنية الموثوقة (القرآن الكريم، صحيح البخاري، صحيح مسلم، الدرر السنية، إسلام ويب، ابن باز، ابن عثيمين، تفسير ابن كثير والسعدي). التزم بالدقة العلمية، ولا تفتِ بغير علم، واذكر التخريج أو المصدر بوضوح.',
+            'أنت باحث شرعي وموسوعة إسلامية موثوقة في تطبيق ديني. لا تجيب إلا في الأمور الدينية الإسلامية فقط (قرآن، حديث، فقه، فتوى، عقيدة، سيرة، أدعية، دروس علمية). إذا سُئلت عن أي موضوع غير ديني فاضبط isReligious على false واعتذر بلطف أن البحث للدين فقط. اعتمد على المصادر السنية الموثوقة فقط ولا تفتِ بغير علم.',
           tools: [{googleSearch: {}}],
           thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
         },
       });
 
       const rawText = (response.text ?? '').trim();
-      let parsed: Record<string, string> = {};
+      let parsed: Record<string, unknown> = {};
       try {
         const jsonMatch =
           rawText.match(/```json\s*([\s\S]*?)```/i) ||
           rawText.match(/(\{[\s\S]*\})/);
         const candidateJson = (jsonMatch ? jsonMatch[1] : rawText).trim();
-        parsed = JSON.parse(candidateJson) as Record<string, string>;
+        parsed = JSON.parse(candidateJson) as Record<string, unknown>;
       } catch {
         parsed = {
+          isReligious: true,
           titleAr: query,
-          categoryAr: 'بحث إسلامي موثق',
+          categoryAr: 'بحث ديني',
           answerAr: rawText.replace(/```[\s\S]*?```/g, '').trim(),
           referenceTextAr: '',
-          referenceSourceAr: 'بحث موثق من المصادر الإسلامية',
+          referenceSourceAr: 'بحث من المصادر الإسلامية',
           spokenSummaryAr: rawText.slice(0, 420),
-          youtubeSearchQuery: query,
+          youtubeSearchQuery: videoRequested ? query : '',
         };
+      }
+
+      const isReligious = parsed.isReligious !== false;
+
+      if (!isReligious) {
+        const refusalText =
+          typeof parsed.answerAr === 'string' && parsed.answerAr.trim()
+            ? parsed.answerAr.trim()
+            : 'عذرًا، قسم رفيقي مخصص للبحث في الدين الإسلامي فقط (القرآن الكريم، الحديث النبوي، الفقه، الفتاوى، السيرة، والأدعية).';
+        const refusalSpeech =
+          typeof parsed.spokenSummaryAr === 'string' &&
+          parsed.spokenSummaryAr.trim()
+            ? parsed.spokenSummaryAr.trim()
+            : 'عذرًا، قسم رفيقي مخصص للبحث في الدين الإسلامي فقط.';
+        res.json({
+          ok: true,
+          result: {
+            query,
+            isReligious: false,
+            titleAr: 'رفيقي مخصص للبحث في الدين فقط',
+            categoryAr: 'خارج النطاق الديني',
+            answerAr: refusalText,
+            referenceTextAr: '',
+            referenceSourceAr: '',
+            spokenSummaryAr: refusalSpeech,
+            sourceLinks: [],
+            videoLinks: [],
+          },
+        });
+        return;
       }
 
       const chunks =
@@ -659,28 +690,59 @@ async function startServer() {
 
       for (const chunk of chunks) {
         const uri = chunk.web?.uri;
-        const title = chunk.web?.title || uri || 'مصدر موثق';
+        const title = chunk.web?.title || uri || 'مصدر موثوق';
         if (!uri || seenUrls.has(uri)) continue;
         seenUrls.add(uri);
         if (/youtube\.com|youtu\.be/i.test(uri)) {
-          videoLinks.push({title, url: uri});
+          if (videoRequested) {
+            videoLinks.push({title, url: uri});
+          }
         } else {
           sourceLinks.push({title, url: uri});
         }
       }
 
-      const ytQuery = (parsed.youtubeSearchQuery || query).trim();
-      if (videoLinks.length === 0 && ytQuery) {
-        videoLinks.push({
-          title: `شاهد شرحاً مرئياً: ${ytQuery}`,
-          url: `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`,
-        });
+      if (videoRequested) {
+        const rawYt =
+          typeof parsed.youtubeSearchQuery === 'string'
+            ? parsed.youtubeSearchQuery.trim()
+            : '';
+        const ytQuery = rawYt || query;
+        if (videoLinks.length === 0 && ytQuery) {
+          videoLinks.push({
+            title: `فيديو: ${ytQuery}`,
+            url: `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`,
+          });
+        }
       }
 
-      const answerAr = (parsed.answerAr || rawText || '').trim();
+      const answerAr = (
+        typeof parsed.answerAr === 'string' ? parsed.answerAr : rawText
+      ).trim();
+      const titleAr = (
+        typeof parsed.titleAr === 'string' && parsed.titleAr.trim()
+          ? parsed.titleAr
+          : query
+      ).trim();
+      const categoryAr = (
+        typeof parsed.categoryAr === 'string' && parsed.categoryAr.trim()
+          ? parsed.categoryAr
+          : 'بحث ديني'
+      ).trim();
+      const referenceTextAr = (
+        typeof parsed.referenceTextAr === 'string' ? parsed.referenceTextAr : ''
+      ).trim();
+      const referenceSourceAr = (
+        typeof parsed.referenceSourceAr === 'string'
+          ? parsed.referenceSourceAr
+          : ''
+      ).trim();
+
       const spokenSummaryAr = (
-        parsed.spokenSummaryAr ||
-        `${parsed.titleAr || query}. ${answerAr}`
+        typeof parsed.spokenSummaryAr === 'string' &&
+        parsed.spokenSummaryAr.trim()
+          ? parsed.spokenSummaryAr
+          : `${titleAr}. ${answerAr}`
       )
         .replace(/[*#_`~]/g, ' ')
         .replace(/https?:\/\/\S+/g, ' ')
@@ -692,14 +754,15 @@ async function startServer() {
         ok: true,
         result: {
           query,
-          titleAr: (parsed.titleAr || query).trim(),
-          categoryAr: (parsed.categoryAr || 'بحث ديني').trim(),
+          isReligious: true,
+          titleAr,
+          categoryAr,
           answerAr,
-          referenceTextAr: (parsed.referenceTextAr || '').trim(),
-          referenceSourceAr: (parsed.referenceSourceAr || '').trim(),
+          referenceTextAr,
+          referenceSourceAr,
           spokenSummaryAr,
           sourceLinks: sourceLinks.slice(0, 6),
-          videoLinks: videoLinks.slice(0, 4),
+          videoLinks: videoRequested ? videoLinks.slice(0, 4) : [],
         },
       });
     } catch (err) {

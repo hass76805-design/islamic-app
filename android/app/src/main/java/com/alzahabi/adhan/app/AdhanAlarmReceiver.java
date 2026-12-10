@@ -133,9 +133,9 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
         new Handler(Looper.getMainLooper()).postDelayed(cleanup, 9_000L);
 
         try {
-            String assetPath = (audioUrl != null && !audioUrl.isEmpty())
+            String assetPath = (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.contains("salawat-short"))
                 ? (audioUrl.startsWith("/") ? audioUrl.substring(1) : audioUrl)
-                : "audio/salawat-short.mp3";
+                : "audio/salawat-alafasy.mp3";
             AssetFileDescriptor afd = context.getAssets().openFd("public/" + assetPath);
             MediaPlayer mp = new MediaPlayer();
             holder[0] = mp;

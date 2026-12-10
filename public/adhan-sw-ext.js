@@ -1338,7 +1338,7 @@ async function checkAndFireDueAlerts() {
             type: 'PLAY_ADHAN_FROM_NOTIFICATION',
             audioUrl:
               item.type === 'salawat'
-                ? '/audio/salawat-short.mp3'
+                ? item.audioUrl || '/audio/salawat-alafasy.mp3'
                 : item.audioUrl || '',
             alertType: item.type || 'adhan',
             prayerNameAr: item.prayerNameAr || item.prayerName || 'الصلاة',
@@ -1474,7 +1474,9 @@ async function prewarmEssentialOfflineShellInSw() {
     '/audio/pre-beep-soft.mp3',
     '/audio/pre-beep-double.mp3',
     '/audio/post-adhan-dua.mp3',
-    '/audio/salawat-short.mp3',
+    '/audio/salawat-alafasy.mp3',
+    '/audio/salawat-ghamdi.mp3',
+    '/audio/salawat-abdulbasit.mp3',
     '/audio/salawat-1.mp3',
     '/audio/salawat-2.mp3',
     '/audio/salawat-3.mp3',

@@ -13,7 +13,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import {SALAWAT_AUDIO_TRACKS} from '../data/reciters';
+import {
+  resolveSalawatTrackById,
+  SALAWAT_AUDIO_TRACKS,
+  SalawatAudioTrack,
+} from '../data/reciters';
 import {useLocalStorage} from '../hooks/useLocalStorage';
 import {AppSettings} from '../types';
 import {setNativeSalawatConfig} from '../utils/nativeBridge';
@@ -40,7 +44,6 @@ interface SalawatViewProps {
 const TARGET_OPTIONS = [10, 33, 100, 1000, 0] as const;
 const SALAWAT_INTERVAL_MINUTES = 10;
 const SALAWAT_ANCHOR_STORAGE_KEY = 'alzahabi_salawat_anchor_v1';
-const SHORT_SALAWAT_TRACK = SALAWAT_AUDIO_TRACKS[0];
 
 interface SalawatStats {
   count: number;
@@ -84,7 +87,7 @@ function stopSharedSalawatAudio() {
   notifySharedListeners();
 }
 
-function playShortSalawatOnce() {
+function playShortSalawatOnce(track: SalawatAudioTrack) {
   const audio = getSharedAudio();
   audio.pause();
   audio.currentTime = 0;
@@ -108,8 +111,8 @@ function playShortSalawatOnce() {
     notifySharedListeners();
   };
 
-  void cacheAudioUrl(SHORT_SALAWAT_TRACK.url);
-  void resolveOfflinePlayableUrl(SHORT_SALAWAT_TRACK.url).then((playableUrl) => {
+  void cacheAudioUrl(track.url);
+  void resolveOfflinePlayableUrl(track.url).then((playableUrl) => {
     audio.src = playableUrl;
     audio.loop = false;
     audio.load();
@@ -237,10 +240,13 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
 
   const lastTapRef = useRef(0);
   const reminderEnabled = Boolean(settings.salawatReminderEnabled);
+  const activeTrack = resolveSalawatTrackById(settings.preferredSalawatTrack);
   const nativeAndroid = isNativeCapacitorAndroid();
 
   useEffect(() => {
-    void cacheAudioUrl(SHORT_SALAWAT_TRACK.url);
+    for (const track of SALAWAT_AUDIO_TRACKS) {
+      void cacheAudioUrl(track.url);
+    }
 
     let active = true;
     const syncAudio = () => {
@@ -341,24 +347,45 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     }
   };
 
+  const handleSelectVoice = async (track: SalawatAudioTrack) => {
+    playShortSalawatOnce(track);
+    onUpdateSettings((prev) => ({
+      ...prev,
+      preferredSalawatTrack: track.id,
+    }));
+    if (reminderEnabled) {
+      await setNativeSalawatConfig(
+        true,
+        SALAWAT_INTERVAL_MINUTES,
+        track.url,
+        track.id,
+      );
+    }
+  };
+
   const handleStartReminder = async () => {
-    playShortSalawatOnce();
+    playShortSalawatOnce(activeTrack);
     writeSalawatAnchor(Date.now());
 
     onUpdateSettings((prev) => ({
       ...prev,
-      preferredSalawatTrack: SHORT_SALAWAT_TRACK.id,
+      preferredSalawatTrack: activeTrack.id,
       salawatReminderEnabled: true,
       salawatIntervalMinutes: SALAWAT_INTERVAL_MINUTES,
       backgroundAlertsEnabled: true,
       lockScreenKeepAlive: true,
     }));
 
-    await setNativeSalawatConfig(true, SALAWAT_INTERVAL_MINUTES);
+    await setNativeSalawatConfig(
+      true,
+      SALAWAT_INTERVAL_MINUTES,
+      activeTrack.url,
+      activeTrack.id,
+    );
     await requestSectionPermissionsSequence();
 
     setStatusMessage(
-      'تم التشغيل ✓ سيقول «صلي على النبي» بالصوت فقط كل ١٠ دقائق تلقائيًا حتى لو أغلقت التطبيق أو أعدت تشغيل الهاتف',
+      `تم التشغيل ✓ سيذكّرك ${activeTrack.reciterAr} بالصلاة على النبي ﷺ كل ١٠ دقائق بالصوت فقط حتى لو أغلقت التطبيق أو أعدت تشغيل الهاتف`,
     );
     window.setTimeout(() => setStatusMessage(null), 5500);
   };
@@ -373,7 +400,12 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
       salawatIntervalMinutes: SALAWAT_INTERVAL_MINUTES,
     }));
 
-    await setNativeSalawatConfig(false, SALAWAT_INTERVAL_MINUTES);
+    await setNativeSalawatConfig(
+      false,
+      SALAWAT_INTERVAL_MINUTES,
+      activeTrack.url,
+      activeTrack.id,
+    );
     setStatusMessage('تم إيقاف التذكير الصوتي بنجاح.');
     window.setTimeout(() => setStatusMessage(null), 3500);
   };
@@ -413,7 +445,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     });
 
     if (sheikhTapVoiceEnabled) {
-      playShortSalawatOnce();
+      playShortSalawatOnce(activeTrack);
     }
   };
 
@@ -445,16 +477,41 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
 
         <div className="rounded-2xl border border-[#C9A227]/35 bg-[#0C0A04] px-4 py-3">
           <p className="font-quran text-2xl font-bold text-[#FCE38A]">
-            صلي على النبي
+            صلي على النبي ﷺ
           </p>
           <p className="mt-1 text-xs font-semibold text-zinc-300">
-            تذكير صوتي قصير (٣ ثوانٍ — صوت رجل هادئ) كل ١٠ دقائق بدون أي إشعارات ظاهرة
+            صيغة قصيرة مختصرة بصوت ٣ شيوخ حقيقيين كل ١٠ دقائق بدون أي إشعارات ظاهرة
           </p>
+
+          {/* 3 Real Sheikh Voices Selector */}
+          <div className="mt-3 grid grid-cols-3 gap-1.5">
+            {SALAWAT_AUDIO_TRACKS.map((track) => {
+              const selected = activeTrack.id === track.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => void handleSelectVoice(track)}
+                  className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition active:scale-95 ${
+                    selected
+                      ? 'border-[#FCE38A] bg-[#C9A227] text-black'
+                      : 'border-[#C9A227]/40 bg-black text-zinc-200 hover:border-[#C9A227]'
+                  }`}
+                >
+                  <Volume2 className="mb-1 h-3.5 w-3.5" />
+                  <span className="text-[10px] font-extrabold leading-tight">
+                    {track.reciterAr.replace('الشيخ ', '')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             onClick={() => {
               if (isPlayingPreview) stopSharedSalawatAudio();
-              else playShortSalawatOnce();
+              else playShortSalawatOnce(activeTrack);
             }}
             className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227]/60 bg-black px-3 py-1.5 text-xs font-bold text-[#FCE38A] active:scale-95"
           >
@@ -466,7 +523,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
             ) : (
               <>
                 <Volume2 className="h-3.5 w-3.5" />
-                <span>سماع الصوت الآن</span>
+                <span>اسمع الآن: {activeTrack.reciterAr}</span>
               </>
             )}
           </button>

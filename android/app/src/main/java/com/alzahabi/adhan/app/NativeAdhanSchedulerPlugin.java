@@ -26,6 +26,10 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     public static final String KEY_SALAWAT_ENABLED = "salawat_enabled";
     public static final String KEY_SALAWAT_INTERVAL_MIN = "salawat_interval_min";
     public static final String KEY_SALAWAT_ANCHOR_MS = "salawat_anchor_ms";
+    public static final String KEY_SALAWAT_AUDIO_URL = "salawat_audio_url";
+    public static final String KEY_SALAWAT_VOICE_ID = "salawat_voice_id";
+    private static final String DEFAULT_SALAWAT_AUDIO_URL = "/audio/salawat-alafasy.mp3";
+    private static final String DEFAULT_SALAWAT_VOICE_ID = "salawat-alafasy";
     private static final int REQ_CODE_SALAWAT_ALARM = 771010;
 
     private static NativeAdhanSchedulerPlugin activeInstance;
@@ -168,11 +172,21 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         boolean enabled = call.getBoolean("enabled", false);
         int intervalMinutes = call.getInt("intervalMinutes", 10);
         if (intervalMinutes < 1) intervalMinutes = 10;
+        String audioUrl = call.getString("audioUrl", DEFAULT_SALAWAT_AUDIO_URL);
+        if (audioUrl == null || audioUrl.isEmpty() || audioUrl.contains("salawat-short")) {
+            audioUrl = DEFAULT_SALAWAT_AUDIO_URL;
+        }
+        String voiceId = call.getString("voiceId", DEFAULT_SALAWAT_VOICE_ID);
+        if (voiceId == null || voiceId.isEmpty() || "salawat-short".equals(voiceId)) {
+            voiceId = DEFAULT_SALAWAT_VOICE_ID;
+        }
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit()
             .putBoolean(KEY_SALAWAT_ENABLED, enabled)
-            .putInt(KEY_SALAWAT_INTERVAL_MIN, intervalMinutes);
+            .putInt(KEY_SALAWAT_INTERVAL_MIN, intervalMinutes)
+            .putString(KEY_SALAWAT_AUDIO_URL, audioUrl)
+            .putString(KEY_SALAWAT_VOICE_ID, voiceId);
         if (enabled && prefs.getLong(KEY_SALAWAT_ANCHOR_MS, 0L) <= 0L) {
             editor.putLong(KEY_SALAWAT_ANCHOR_MS, System.currentTimeMillis());
         } else if (!enabled) {
@@ -231,13 +245,22 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             nextTriggerAt += intervalMs;
         }
 
+        String audioUrl = prefs.getString(KEY_SALAWAT_AUDIO_URL, DEFAULT_SALAWAT_AUDIO_URL);
+        if (audioUrl == null || audioUrl.isEmpty() || audioUrl.contains("salawat-short")) {
+            audioUrl = DEFAULT_SALAWAT_AUDIO_URL;
+        }
+        String voiceId = prefs.getString(KEY_SALAWAT_VOICE_ID, DEFAULT_SALAWAT_VOICE_ID);
+        if (voiceId == null || voiceId.isEmpty() || "salawat-short".equals(voiceId)) {
+            voiceId = DEFAULT_SALAWAT_VOICE_ID;
+        }
+
         Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
         intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
         intent.putExtra("tag", "salawat-recurring");
         intent.putExtra("type", "salawat");
-        intent.putExtra("audioUrl", "/audio/salawat-short.mp3");
+        intent.putExtra("audioUrl", audioUrl);
         intent.putExtra("prayerName", "صلي على النبي");
-        intent.putExtra("voiceId", "salawat-short");
+        intent.putExtra("voiceId", voiceId);
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);

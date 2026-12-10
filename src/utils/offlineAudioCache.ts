@@ -13,7 +13,6 @@ import {
   TAWASIH_NAQSHABANDI,
 } from '../data/reciters';
 import {AZKAR_CATEGORIES} from '../data/azkar';
-import {RAFIQI_WORDS_30} from '../data/rafiqiData';
 import {
   CORE_LOCAL_AUDIO_ASSETS,
   getAllAppSections,
@@ -24,9 +23,6 @@ import {
   INITIAL_QURAN_SEED,
   INITIAL_TAFSIR_SEED,
 } from '../data/initialSeedData';
-import {
-  prewarmRafiqiSheikhVoicesOffline,
-} from './rafiqiVoice';
 import {
   ensureInitialOfflineSeedData,
   idbRead,
@@ -1467,9 +1463,6 @@ export async function startFullOfflineBackgroundDownload(
   }
   if (activeSections.includes('books')) {
     await Promise.allSettled([loadOfflineJson('/data/bukhari.json')]);
-  }
-  if (activeSections.includes('rafiqi')) {
-    void prewarmRafiqiSheikhVoicesOffline();
   }
 
   const startState: BackgroundOfflineProgress = {

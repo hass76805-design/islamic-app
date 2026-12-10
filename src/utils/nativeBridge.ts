@@ -57,6 +57,8 @@ interface NativeAdhanSchedulerPlugin {
   setSalawatConfig?(opts: {
     enabled: boolean;
     intervalMinutes: number;
+    audioUrl?: string;
+    voiceId?: string;
   }): Promise<{scheduled: boolean; nextAt?: number}>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
@@ -353,6 +355,8 @@ export async function stopActiveNativeAdhan(): Promise<void> {
 export async function setNativeSalawatConfig(
   enabled: boolean,
   intervalMinutes = 10,
+  audioUrl = '/audio/salawat-alafasy.mp3',
+  voiceId = 'salawat-alafasy',
 ): Promise<void> {
   if (
     detectRuntimePlatform() === 'capacitor-android' &&
@@ -362,6 +366,8 @@ export async function setNativeSalawatConfig(
       await NativeAdhanScheduler.setSalawatConfig?.({
         enabled,
         intervalMinutes,
+        audioUrl,
+        voiceId,
       });
     } catch {
       // ignore

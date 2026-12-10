@@ -1,4 +1,3 @@
-import {RAFIQI_WORDS_30, RafiqiWordEntry} from '../data/rafiqiData';
 import {readAudioBlobFromIdb, saveAudioBlobToIdb} from './offlineDb';
 
 const ttsObjectUrlCache = new Map<string, string>();
@@ -132,68 +131,6 @@ export async function resolveSheikhHumanVoiceUrl(
 }
 
 /**
- * Requests a warm, compassionate real Sheikh response tailored to what the user shared,
- * while falling back cleanly to the curated entry reply when offline.
- */
-export async function generatePersonalizedSheikhReply(
-  userSpeech: string,
-  matchedEntry: RafiqiWordEntry,
-): Promise<string> {
-  const fallback = matchedEntry.replyAr;
-  const trimmed = userSpeech.trim();
-  if (
-    !trimmed ||
-    (typeof navigator !== 'undefined' && navigator.onLine === false)
-  ) {
-    return fallback;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 9000);
-    const res = await fetch('/api/rafiqi-sheikh-reply', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      signal: controller.signal,
-      body: JSON.stringify({
-        userMessage: trimmed,
-        matchedWordAr: matchedEntry.wordAr,
-        matchedSurahNameAr: matchedEntry.surahNameAr,
-        matchedAyahNumber: matchedEntry.ayahNumber,
-        matchedAyahTextAr: matchedEntry.ayahTextAr,
-        fallbackReplyAr: fallback,
-      }),
-    });
-    window.clearTimeout(timer);
-    if (!res.ok) return fallback;
-    const data = (await res.json()) as {ok?: boolean; replyText?: string};
-    const reply = data?.replyText?.trim();
-    return reply && reply.length > 8 ? reply : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-/**
- * Pre-downloads and stores all 30 Sheikh replies in IndexedDB when the user
- * downloads the Rafiqi section for offline playback.
- */
-export async function prewarmRafiqiSheikhVoicesOffline(): Promise<void> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  for (const entry of RAFIQI_WORDS_30) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
-    const cacheKey = getTtsCacheKey(entry.replyAr);
-    try {
-      const existing = await readAudioBlobFromIdb(cacheKey);
-      if (existing && existing.size > 0) continue;
-    } catch {
-      // continue
-    }
-    await resolveSheikhHumanVoiceUrl(entry.replyAr);
-  }
-}
-
-/**
  * Pre-warms the startup opening Dua human voice into IndexedDB so subsequent launches
  * play it instantaneously even completely offline.
  */
@@ -215,6 +152,7 @@ export interface RafiqiExternalLink {
 
 export interface RafiqiSearchResult {
   query: string;
+  isReligious?: boolean;
   titleAr: string;
   categoryAr: string;
   answerAr: string;
@@ -241,7 +179,7 @@ export function readCachedRafiqiSearches(): RafiqiSearchResult[] {
 }
 
 function saveRafiqiSearchToCache(entry: RafiqiSearchResult) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || entry.isReligious === false) return;
   try {
     const existing = readCachedRafiqiSearches().filter(
       (item) => item.query.trim() !== entry.query.trim(),
@@ -263,7 +201,6 @@ export async function searchRafiqiIslamicKnowledge(
   const trimmed = query.trim();
   if (!trimmed) return null;
 
-  // Check local offline cache first if offline
   const cached = readCachedRafiqiSearches().find(
     (item) =>
       item.query.trim().toLowerCase() === trimmed.toLowerCase() ||

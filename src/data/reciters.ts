@@ -1080,21 +1080,43 @@ export interface SalawatAudioTrack {
   url: string;
 }
 
-// صوت قصير جدًا (~3 ثوانٍ) بجملة واحدة فقط: «صلي على النبي» بصوت رجل هادئ
+// ٣ أصوات شيوخ حقيقيين فقط — صيغة قصيرة مختصرة: «صلي على النبي ﷺ» (بدون الصيغة الإبراهيمية الكاملة وبدون أي صوت آلي)
 export const SALAWAT_AUDIO_TRACKS: SalawatAudioTrack[] = [
   {
-    id: 'salawat-short',
+    id: 'salawat-alafasy',
     formulaId: 'short',
-    titleAr: 'صلي على النبي',
-    textAr: 'صَلِّ عَلَى النَّبِيِّ',
-    reciterAr: 'تذكير صوتي هادئ (٣ ثوانٍ)',
+    titleAr: 'صلي على النبي ﷺ — العفاسي',
+    textAr: 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ',
+    reciterAr: 'الشيخ مشاري راشد العفاسي',
     virtueAr: 'من صلى عليَّ صلاة واحدة صلى الله عليه بها عشرًا (صحيح مسلم)',
-    url: '/audio/salawat-short.mp3',
+    url: '/audio/salawat-alafasy.mp3',
+  },
+  {
+    id: 'salawat-ghamdi',
+    formulaId: 'short',
+    titleAr: 'صلي على النبي ﷺ — الغامدي',
+    textAr: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ',
+    reciterAr: 'الشيخ سعد الغامدي',
+    virtueAr: 'أولى الناس بي يوم القيامة أكثرهم عليَّ صلاة (الترمذي)',
+    url: '/audio/salawat-ghamdi.mp3',
+  },
+  {
+    id: 'salawat-abdulbasit',
+    formulaId: 'short',
+    titleAr: 'صلي على النبي ﷺ — عبد الباسط',
+    textAr: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ',
+    reciterAr: 'الشيخ عبد الباسط عبد الصمد',
+    virtueAr: 'البخيل من ذكرت عنده فلم يصلِّ عليَّ (الترمذي)',
+    url: '/audio/salawat-abdulbasit.mp3',
   },
 ];
 
-export function resolveSalawatTrackById(_id?: string | null): SalawatAudioTrack {
-  return SALAWAT_AUDIO_TRACKS[0];
+export function resolveSalawatTrackById(id?: string | null): SalawatAudioTrack {
+  if (!id) return SALAWAT_AUDIO_TRACKS[0];
+  return (
+    SALAWAT_AUDIO_TRACKS.find((track) => track.id === id) ||
+    SALAWAT_AUDIO_TRACKS[0]
+  );
 }
 
 export const ADHAN_TONE_DESCRIPTIONS: Record<string, {maqamAr: string; paceFactor: number}> = {
