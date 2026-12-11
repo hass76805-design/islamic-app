@@ -28,6 +28,7 @@ import androidx.core.app.NotificationCompat;
 public class AdhanForegroundService extends Service {
 
     public static final String CHANNEL_ADHAN = "alzahabi_adhan_channel";
+    public static final String CHANNEL_ADHAN_SERVICE = "alzahabi_adhan_service_channel";
     public static final String CHANNEL_REMINDERS = "alzahabi_reminders_channel";
     public static final String ACTION_PLAY = "com.alzahabi.adhan.app.PLAY";
     public static final String ACTION_STOP = "com.alzahabi.adhan.app.STOP";
@@ -71,7 +72,7 @@ public class AdhanForegroundService extends Service {
                 || "iqamah".equals(type)
                 || "qiyam".equals(type)
                 || "test-adhan".equals(type);
-        String channelId = isPrayerCritical ? CHANNEL_ADHAN : CHANNEL_REMINDERS;
+        String channelId = isPrayerCritical ? CHANNEL_ADHAN_SERVICE : CHANNEL_REMINDERS;
 
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -161,7 +162,7 @@ public class AdhanForegroundService extends Service {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::ForegroundAdhanLock");
-                wakeLock.acquire(240_000L);
+                wakeLock.acquire(360_000L);
             }
         } catch (Exception ignored) {
         }
@@ -246,6 +247,20 @@ public class AdhanForegroundService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
+        NotificationChannel serviceCh = new NotificationChannel(
+            CHANNEL_ADHAN_SERVICE,
+            "منبه الأذان الكامل (صوت المؤذن)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        serviceCh.setDescription("تشغيل صوت الأذان الكامل عند وقت الصلاة حتى مع قفل الهاتف");
+        serviceCh.enableLights(true);
+        serviceCh.setLightColor(Color.parseColor("#C9A227"));
+        serviceCh.enableVibration(true);
+        serviceCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        serviceCh.setBypassDnd(true);
+        serviceCh.setSound(null, null);
+        nm.createNotificationChannel(serviceCh);
+
         NotificationChannel adhanCh = new NotificationChannel(
             CHANNEL_ADHAN,
             "الإسلامي الذهبي — الأذان والصلاة",
@@ -295,13 +310,21 @@ public class AdhanForegroundService extends Service {
             );
 
             boolean sourceSet = false;
-            if (audioUrl != null && audioUrl.startsWith("http")) {
-                mediaPlayer.setDataSource(audioUrl);
+            String effectiveLocal = (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http"))
+                ? audioUrl
+                : "/adhan-sounds/makkah.mp3";
+            String cleanPath = effectiveLocal.startsWith("/") ? effectiveLocal.substring(1) : effectiveLocal;
+            try {
+                AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
+                mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                afd.close();
                 sourceSet = true;
-            } else if (audioUrl != null && !audioUrl.isEmpty()) {
-                String cleanPath = audioUrl.startsWith("/") ? audioUrl.substring(1) : audioUrl;
+            } catch (Exception ignored) {
+            }
+
+            if (!sourceSet && !"adhan-sounds/makkah.mp3".equals(cleanPath)) {
                 try {
-                    AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
+                    AssetFileDescriptor afd = getAssets().openFd("public/adhan-sounds/makkah.mp3");
                     mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
                     afd.close();
                     sourceSet = true;

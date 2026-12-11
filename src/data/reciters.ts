@@ -749,57 +749,95 @@ const LEGACY_ADHAN_ID_ALIASES: Record<string, string> = {
   'adhan-ramadan-fajr': 'adhan-alafasy',
 };
 
-export function resolveAdhanVoiceById(id?: string | null): AdhanVoice {
-  if (!id || id === 'unselected') {
-    return MUEZZIN_POPUP_VOICES_5[0];
-  }
-  const normalized = LEGACY_ADHAN_ID_ALIASES[id] || id;
-  return (
-    MUEZZIN_POPUP_VOICES_5.find((v) => v.id === normalized) ||
-    ADHAN_VOICES_30.find((v) => v.id === normalized) ||
-    MUEZZIN_POPUP_VOICES_5[0]
-  );
-}
+export const LOCAL_ADHAN_VOICES: AdhanVoice[] = [
+  ...MUEZZIN_POPUP_VOICES_5,
+  {
+    id: 'adhan-ayman-ramadan',
+    nameAr: 'أذان المسجد النبوي — الشيخ أيمن رمضان',
+    muezzinAr: 'الشيخ أيمن رمضان — المسجد النبوي',
+    locationAr: 'المدينة المنورة (ملف صوتي داخل التطبيق)',
+    url: '/audio/adhan-madinah.mp3',
+    fallbackUrl: '/audio/adhan-madinah.mp3',
+  },
+  {
+    id: 'adhan-alafasy',
+    nameAr: 'أذان الشيخ مشاري العفاسي (النسخة الكاملة)',
+    muezzinAr: 'الشيخ مشاري راشد العفاسي',
+    locationAr: 'الكويت (ملف صوتي داخل التطبيق)',
+    url: '/audio/adhan-alafasy.mp3',
+    fallbackUrl: '/adhan-sounds/mishary-alafasy.mp3',
+  },
+  {
+    id: 'adhan-makkah',
+    nameAr: 'أذان المسجد الحرام — علي أحمد ملا',
+    muezzinAr: 'الشيخ علي أحمد ملا',
+    locationAr: 'مكة المكرمة (ملف صوتي داخل التطبيق)',
+    url: '/audio/adhan-makkah.mp3',
+    fallbackUrl: '/adhan-sounds/makkah.mp3',
+  },
+];
 
-// الإقامة الحقيقية فقط ("قد قامت الصلاة") — 4 شيوخ معتمدين (بدون أذان أو دعاء)
-export const IQAMAH_VOICES_10: AdhanVoice[] = [
+export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
   {
     id: 'iqamah-alafasy',
-    nameAr: 'إقامة الشيخ مشاري راشد العفاسي',
+    nameAr: 'إقامة الحرم المكي (ملف داخل التطبيق)',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الإقامة الحقيقية (أوفلاين)',
-    descAr: 'صوت الإقامة الشرعية فقط — قد قامت الصلاة (بدون أذان أو دعاء)',
+    locationAr: 'الإقامة الشرعية — بدون نت',
+    descAr: 'صوت الإقامة الشرعية فقط — قد قامت الصلاة (ملف محلي)',
     url: '/audio/iqamah-makkah.mp3',
     fallbackUrl: '/audio/iqamah-makkah.mp3',
   },
   {
     id: 'iqamah-ghamdi',
-    nameAr: 'إقامة الشيخ سعد الغامدي',
+    nameAr: 'إقامة المسجد النبوي (ملف داخل التطبيق)',
     muezzinAr: 'الشيخ سعد الغامدي',
-    locationAr: 'الإقامة الحقيقية',
-    descAr: 'صوت الإقامة الشرعية فقط بصوت خاشع ومتقن',
-    url: 'https://archive.org/download/iqamah_athan/iqamah.mp3',
+    locationAr: 'الإقامة الشرعية — بدون نت',
+    descAr: 'صوت الإقامة الشرعية فقط بصوت خاشع (ملف محلي)',
+    url: '/audio/iqamah-madinah.mp3',
     fallbackUrl: '/audio/iqamah-madinah.mp3',
   },
   {
     id: 'iqamah-abdulbasit',
-    nameAr: 'إقامة الشيخ عبد الباسط عبد الصمد',
+    nameAr: 'إقامة الحرم الشريف (ملف داخل التطبيق)',
     muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
-    locationAr: 'الإقامة الحقيقية',
-    descAr: 'صوت الإقامة الشرعية فقط بنبرة خاشعة واضحة',
-    url: 'https://archive.org/download/iqamah_20140523/iqamah.mp3',
+    locationAr: 'الإقامة الشرعية — بدون نت',
+    descAr: 'صوت الإقامة الشرعية فقط بنبرة خاشعة (ملف محلي)',
+    url: '/audio/iqamah-haram.mp3',
     fallbackUrl: '/audio/iqamah-haram.mp3',
   },
-  {
-    id: 'iqamah-qatami',
-    nameAr: 'إقامة الشيخ ناصر القطامي',
-    muezzinAr: 'الشيخ ناصر القطامي',
-    locationAr: 'الإقامة الحقيقية',
-    descAr: 'صوت الإقامة الشرعية فقط — قد قامت الصلاة',
-    url: 'https://archive.org/download/azan-iqamah/%D8%A7%D9%82%D8%A7%D9%85%D8%A9.mp3',
-    fallbackUrl: '/audio/iqamah-makkah.mp3',
-  },
 ];
+
+function forceBundledLocalVoice(voice: AdhanVoice, defaultLocalUrl: string): AdhanVoice {
+  const isLocal = (u?: string) => Boolean(u && u.startsWith('/') && !u.startsWith('//'));
+  const localUrl = isLocal(voice.url)
+    ? voice.url
+    : isLocal(voice.fallbackUrl)
+      ? voice.fallbackUrl!
+      : defaultLocalUrl;
+  const localFallback = isLocal(voice.fallbackUrl)
+    ? voice.fallbackUrl!
+    : localUrl;
+  return {
+    ...voice,
+    url: localUrl,
+    fallbackUrl: localFallback,
+  };
+}
+
+export function resolveAdhanVoiceById(id?: string | null): AdhanVoice {
+  if (!id || id === 'unselected') {
+    return MUEZZIN_POPUP_VOICES_5[0];
+  }
+  const normalized = LEGACY_ADHAN_ID_ALIASES[id] || id;
+  const found =
+    LOCAL_ADHAN_VOICES.find((v) => v.id === normalized) ||
+    ADHAN_VOICES_30.find((v) => v.id === normalized) ||
+    MUEZZIN_POPUP_VOICES_5[0];
+  return forceBundledLocalVoice(found, '/adhan-sounds/makkah.mp3');
+}
+
+// الإقامة الحقيقية فقط ("قد قامت الصلاة") — ملفات محلية داخل التطبيق بدون نت
+export const IQAMAH_VOICES_10: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
 
 export const IQAMAH_VOICES_3: AdhanVoice[] = IQAMAH_VOICES_10;
 
@@ -807,14 +845,15 @@ const LEGACY_IQAMAH_ALIASES: Record<string, string> = {
   'iqamah-makkah': 'iqamah-alafasy',
   'iqamah-madinah': 'iqamah-ghamdi',
   'iqamah-haram': 'iqamah-abdulbasit',
+  'iqamah-qatami': 'iqamah-alafasy',
 };
 
 export function resolveIqamahVoiceById(id?: string | null): AdhanVoice {
-  if (!id) return IQAMAH_VOICES_10[0];
+  if (!id) return LOCAL_IQAMAH_VOICES[0];
   const normalized = LEGACY_IQAMAH_ALIASES[id] || id;
-  return (
-    IQAMAH_VOICES_10.find((v) => v.id === normalized) || IQAMAH_VOICES_10[0]
-  );
+  const found =
+    LOCAL_IQAMAH_VOICES.find((v) => v.id === normalized) || LOCAL_IQAMAH_VOICES[0];
+  return forceBundledLocalVoice(found, '/audio/iqamah-makkah.mp3');
 }
 
 // تنبيه قبل الصلاة بصوت شيوخ حقيقي — العفاسي، الغامدي، عبد الباسط، وإلا صلاتي (بدون رنات أو نغمات)

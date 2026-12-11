@@ -89,6 +89,9 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         String prayerName = call.getString("prayerName", "اختبار الأذان");
         String voiceId = call.getString("voiceId", "");
         String audioUrl = call.getString("audioUrl", "/adhan-sounds/makkah.mp3");
+        if (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http")) {
+            audioUrl = "/adhan-sounds/makkah.mp3";
+        }
         double volumeVal = call.getDouble("volume", 1.0);
         String tag = "test-adhan-30s";
         int reqCode = stableRequestCode(tag);
@@ -108,15 +111,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
 
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
-                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-            } else {
-                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-            }
-        } catch (SecurityException se) {
-            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-        }
+        scheduleAlarmIntent(am, ctx, ts, reqCode, pi, "test-adhan");
 
         JSObject ret = new JSObject();
         ret.put("scheduledAt", ts);
@@ -296,6 +291,43 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         return (tag.hashCode() & 0x7fffffff);
     }
 
+    public static void scheduleAlarmIntent(
+        AlarmManager am,
+        Context ctx,
+        long ts,
+        int reqCode,
+        PendingIntent broadcastPi,
+        String type
+    ) {
+        if (am == null || ctx == null || broadcastPi == null) return;
+        boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        boolean useAlarmClock =
+            canExact
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                && ("adhan".equals(type) || "test-adhan".equals(type) || "iqamah".equals(type) || "qiyam".equals(type));
+
+        try {
+            if (useAlarmClock) {
+                Intent showIntent = new Intent(ctx, MainActivity.class);
+                showIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int showFlags = PendingIntent.FLAG_UPDATE_CURRENT |
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent showPi = PendingIntent.getActivity(ctx, (reqCode ^ 0x400000) & 0x7fffffff, showIntent, showFlags);
+                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(ts, showPi);
+                am.setAlarmClock(info, broadcastPi);
+            } else if (canExact) {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+            } else {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+            }
+        } catch (SecurityException se) {
+            try {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public static void cancelExistingAlarms(Context ctx) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
@@ -306,6 +338,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 int reqCode = prevIds.optInt(i, -1);
                 if (reqCode <= 0) continue;
                 Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
+                intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
                 int flags = PendingIntent.FLAG_NO_CREATE |
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
                 PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
@@ -355,6 +388,13 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     }
                 }
 
+                String audioUrl = item.optString("audioUrl", "");
+                if ("adhan".equals(type) && (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http"))) {
+                    audioUrl = "/adhan-sounds/makkah.mp3";
+                } else if ("iqamah".equals(type) && (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http"))) {
+                    audioUrl = "/audio/iqamah-makkah.mp3";
+                }
+
                 String tag = item.optString("tag", "alert-" + ts);
                 int reqCode = stableRequestCode(tag);
 
@@ -363,7 +403,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 intent.putExtra("tag", tag);
                 intent.putExtra("title", item.optString("title", "الإسلامي الذهبي"));
                 intent.putExtra("body", item.optString("body", "الإسلامي الذهبي"));
-                intent.putExtra("audioUrl", item.optString("audioUrl", ""));
+                intent.putExtra("audioUrl", audioUrl);
                 intent.putExtra("type", type);
                 intent.putExtra("prayerName", item.optString("prayerName", "الصلاة"));
                 intent.putExtra("voiceId", item.optString("voiceId", ""));
@@ -375,19 +415,9 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
                 PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
 
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
-                        AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-                    } else {
-                        AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-                    }
-                    scheduledIds.put(reqCode);
-                    scheduledCount++;
-                } catch (SecurityException se) {
-                    AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, pi);
-                    scheduledIds.put(reqCode);
-                    scheduledCount++;
-                }
+                scheduleAlarmIntent(am, ctx, ts, reqCode, pi, type);
+                scheduledIds.put(reqCode);
+                scheduledCount++;
             }
         } catch (Exception ignored) {
         }

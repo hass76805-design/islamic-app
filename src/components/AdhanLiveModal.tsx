@@ -193,22 +193,27 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   const isTawasih = activeMode === 'tawasih';
   const isEid = activeMode === 'eid';
 
-  const activeAudioSourceUrl = useMemo(() => {
-    if (activeMode === 'dua') return activeDuaUrl;
-    if (activeMode === 'iqamah') return activeIqamahVoice.url;
-    return voice.url;
-  }, [activeMode, activeDuaUrl, activeIqamahVoice.url, voice.url]);
+  const toLocalBundledUrl = (primary?: string, fallback?: string, def = '/adhan-sounds/makkah.mp3') => {
+    if (primary && primary.startsWith('/') && !primary.startsWith('//')) return primary;
+    if (fallback && fallback.startsWith('/') && !fallback.startsWith('//')) return fallback;
+    return def;
+  };
 
-  const defaultOfflineUrl = isIqamah
-    ? activeIqamahVoice.fallbackUrl || '/audio/iqamah-makkah.mp3'
-    : isDuaMode
-      ? activeDuaFallbackUrl
-      : '/adhan-sounds/makkah.mp3';
+  const activeAudioSourceUrl = useMemo(() => {
+    if (activeMode === 'dua') {
+      return toLocalBundledUrl(activeDuaUrl, activeDuaFallbackUrl, '/audio/post-adhan-dua.mp3');
+    }
+    if (activeMode === 'iqamah') {
+      return toLocalBundledUrl(activeIqamahVoice.url, activeIqamahVoice.fallbackUrl, '/audio/iqamah-makkah.mp3');
+    }
+    return toLocalBundledUrl(voice.url, voice.fallbackUrl, '/adhan-sounds/makkah.mp3');
+  }, [activeMode, activeDuaUrl, activeDuaFallbackUrl, activeIqamahVoice.url, activeIqamahVoice.fallbackUrl, voice.url, voice.fallbackUrl]);
+
   const fallbackOfflineUrl = isIqamah
-    ? activeIqamahVoice.fallbackUrl || '/audio/iqamah-makkah.mp3'
+    ? toLocalBundledUrl(activeIqamahVoice.fallbackUrl, '/audio/iqamah-makkah.mp3', '/audio/iqamah-makkah.mp3')
     : isDuaMode
-      ? activeDuaFallbackUrl
-      : voice.fallbackUrl || '/adhan-sounds/makkah.mp3';
+      ? toLocalBundledUrl(activeDuaFallbackUrl, '/audio/post-adhan-dua.mp3', '/audio/post-adhan-dua.mp3')
+      : toLocalBundledUrl(voice.fallbackUrl, '/adhan-sounds/makkah.mp3', '/adhan-sounds/makkah.mp3');
   const isFajr =
     activeMode === 'adhan' &&
     (prayerNameAr.includes('الفجر') || voice.id === 'adhan-fajr');

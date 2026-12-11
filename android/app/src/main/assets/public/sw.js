@@ -100,7 +100,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "e29331195c6d45afd4e058387bd2b253"
   }, {
     "url": "index.html",
-    "revision": "859a1b6cf3a3e308f4c75d7d767abf2e"
+    "revision": "1fe401a5fe51f301133a26adbe6d438a"
   }, {
     "url": "icon.svg",
     "revision": "2d30a0f66eead5f6b4d579d97f73b596"
@@ -429,10 +429,10 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "audio/pre-adhan/abdulbasit-asr.mp3",
     "revision": "cac574480a73462606d6aa706c9f1176"
   }, {
-    "url": "assets/style-CGemYBKH.css",
+    "url": "assets/style-QJvGqj-M.css",
     "revision": null
   }, {
-    "url": "assets/index.vite-BNkAeb1f.js",
+    "url": "assets/index.vite-DOWblAHw.js",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG-20261206-WA5347_7ad88323.jpg",

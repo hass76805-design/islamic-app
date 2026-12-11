@@ -276,30 +276,38 @@ public class AdhanNativePlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDe
         }
 
         let center = UNUserNotificationCenter.current()
-        var scheduled = 0
-        for (idx, item) in items.prefix(56).enumerated() {
-            guard let tsMs = item["timestamp"] as? Double else { continue }
-            let targetDate = Date(timeIntervalSince1970: tsMs / 1000.0)
-            if targetDate.timeIntervalSinceNow <= 2 { continue }
-
-            let content = UNMutableNotificationContent()
-            content.title = (item["title"] as? String) ?? "الإسلامي الذهبي"
-            content.body = (item["body"] as? String) ?? "حان الآن وقت الصلاة"
-            content.sound = UNNotificationSound(named: UNNotificationSoundName("adhan.mp3"))
-            content.categoryIdentifier = "ADHAN_ALERT"
-            content.userInfo = item
-            if #available(iOS 15.0, *) {
-                content.interruptionLevel = .timeSensitive
+        center.getPendingNotificationRequests { existing in
+            let idsToRemove = existing.map { $0.identifier }.filter {
+                $0.hasPrefix("adhan-") || $0.hasPrefix("iqamah-") || $0.hasPrefix("qiyam-") || $0.hasPrefix("preadhan-") || $0.hasPrefix("dua-")
             }
+            if !idsToRemove.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: idsToRemove)
+            }
+            var scheduled = 0
+            for (idx, item) in items.prefix(56).enumerated() {
+                guard let tsMs = item["timestamp"] as? Double else { continue }
+                let targetDate = Date(timeIntervalSince1970: tsMs / 1000.0)
+                if targetDate.timeIntervalSinceNow <= 2 { continue }
 
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: targetDate)
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-            let tag = (item["tag"] as? String) ?? "adhan-ios-\(idx)"
-            let req = UNNotificationRequest(identifier: tag, content: content, trigger: trigger)
-            center.add(req, withCompletionHandler: nil)
-            scheduled += 1
+                let content = UNMutableNotificationContent()
+                content.title = (item["title"] as? String) ?? "الإسلامي الذهبي"
+                content.body = (item["body"] as? String) ?? "حان الآن وقت الصلاة"
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("adhan.mp3"))
+                content.categoryIdentifier = "ADHAN_ALERT"
+                content.userInfo = item
+                if #available(iOS 15.0, *) {
+                    content.interruptionLevel = .timeSensitive
+                }
+
+                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: targetDate)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                let tag = (item["tag"] as? String) ?? "adhan-ios-\(idx)"
+                let req = UNNotificationRequest(identifier: tag, content: content, trigger: trigger)
+                center.add(req, withCompletionHandler: nil)
+                scheduled += 1
+            }
+            call.resolve(["scheduled": scheduled])
         }
-        call.resolve(["scheduled": scheduled])
     }
 
     @objc func scheduleTestAdhanTimeInterval(_ call: CAPPluginCall) {

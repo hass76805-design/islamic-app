@@ -1143,6 +1143,104 @@ export async function requestAllRealPermissions(
   return readRealPermissionsSnapshot();
 }
 
+export const LOCATION_SAVED_ONCE_KEY = 'alzahabi_location_saved_once_v1';
+
+export function hasSavedLocationOnce(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(LOCATION_SAVED_ONCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markLocationSavedOnce(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCATION_SAVED_ONCE_KEY, '1');
+  } catch {
+    // ignore storage limits
+  }
+}
+
+export async function captureLocationOnceIfNeeded(
+  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
+): Promise<RealPermissionStatus> {
+  if (hasSavedLocationOnce()) {
+    return 'granted';
+  }
+  let captured = false;
+  const status = await requestRealLocationPermission((coords) => {
+    captured = true;
+    markLocationSavedOnce();
+    onGpsCoords?.(coords);
+  });
+  if (status === 'granted' && !captured) {
+    markLocationSavedOnce();
+  }
+  return status;
+}
+
+/**
+ * طلب الأذونات الخمسة الخاصة بقسم الأذان فقط عند الضغط على «تشغيل الأذان»:
+ * ١. الإشعارات
+ * ٢. المنبه الدقيق
+ * ٣. تجاهل تحسين البطارية
+ * ٤. التشغيل بعد إعادة التشغيل
+ * ٥. العمل في الخلفية
+ * + حفظ الموقع مرة واحدة فقط عند أول تشغيل
+ */
+export async function requestAdhanCorePermissions(opts?: {
+  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void;
+}): Promise<RealPermissionSnapshot> {
+  // 1. الإشعارات
+  try {
+    await requestRealNotificationPermission();
+  } catch {
+    // non-blocking
+  }
+
+  // أخذ الموقع مرة واحدة فقط وحفظه لحساب مواقيت الصلاة محلياً بدون نت
+  if (!hasSavedLocationOnce()) {
+    try {
+      await captureLocationOnceIfNeeded(opts?.onGpsCoords);
+    } catch {
+      // non-blocking
+    }
+  }
+
+  // 4 & 5. التشغيل بعد إعادة التشغيل + العمل في الخلفية (تخزين دائم + خدمة الخلفية الأصلية)
+  if (
+    typeof navigator !== 'undefined' &&
+    'storage' in navigator &&
+    typeof navigator.storage?.persist === 'function'
+  ) {
+    await navigator.storage.persist().catch(() => false);
+  }
+
+  // 2 & 3. المنبه الدقيق + تجاهل تحسين البطارية على أندرويد
+  if (isNativeCapacitorAndroid()) {
+    try {
+      const current = await readRealPermissionsSnapshot();
+      if (!current.exactAlarm.granted) {
+        await openNativeExactAlarmSettings().catch(() => {});
+      }
+      if (!current.battery.granted) {
+        await openNativeBatterySettings().catch(() => {});
+      }
+    } catch {
+      // non-blocking
+    }
+  }
+
+  const bridge = getLegacyNativeBridge();
+  if (bridge?.requestAllPermissions) {
+    await bridge.requestAllPermissions().catch(() => undefined);
+  }
+
+  return readRealPermissionsSnapshot();
+}
+
 export async function openNativeOrBrowserSettings(): Promise<boolean> {
   const appWithOptionalSettings = App as unknown as {
     openAppSettings?: () => Promise<void>;

@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
-import {AdhanMilitaryLockScreen} from './components/AdhanMilitaryLockScreen';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
@@ -31,7 +30,6 @@ import {findNearestCity, PRESET_CITIES} from './data/cities';
 import {
   ADHAN_VOICES_30,
   FRIDAY_KAHF_VOICES_3,
-  getAyahAudioUrl,
   IQAMAH_VOICES_10,
   MUEZZIN_POPUP_VOICES_5,
   POST_ADHAN_DUA,
@@ -73,7 +71,6 @@ import {
 import {getDateKey, getHijriParts} from './utils/hijri';
 import {
   BackgroundOfflineProgress,
-  cacheBatchUrls,
   cancelFullOfflineBackgroundDownload,
   getCurrentOfflineProgress,
   hydrateOfflineStateFromIdb,
@@ -90,7 +87,6 @@ import {
 } from './utils/offlineAudioCache';
 import {
   ensureInitialOfflineSeedData,
-  readAudioBlobFromIdb,
   readKhatmaFromIdb,
   readLastReadFromIdb,
   requestPersistentStorage,
@@ -106,18 +102,16 @@ import {
   hydrateMonthlyPrayerCacheFromIdb,
   precomputeMonthlyPrayerCache,
 } from './utils/prayerTimes';
-import {syncAladhanMonthlyPrayerTimes} from './utils/aladhanApi';
 import {processPendingDownloadsIfReady} from './services/downloadManager';
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
-  areMilitaryAdhanPermissionsGranted,
-  INITIAL_REAL_PERMISSION_SNAPSHOT,
+  captureLocationOnceIfNeeded,
+  markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
-  RealPermissionSnapshot,
   getOrCreateGlobalAudioContext,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
-  requestAllRealPermissions,
+  requestAdhanCorePermissions,
   requestRealLocationPermission,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
@@ -343,54 +337,15 @@ function AppContent({
       : 'unsupported',
   );
   const [audioUnlocked, setAudioUnlocked] = useState(false);
-  const [permBannerDismissed, setPermBannerDismissed] = useState(false);
   const [showDeniedRecoveryDialog, setShowDeniedRecoveryDialog] =
     useState(false);
-  const [militarySnap, setMilitarySnap] = useState<RealPermissionSnapshot>(
-    INITIAL_REAL_PERMISSION_SNAPSHOT,
-  );
-  const [militaryChecked, setMilitaryChecked] = useState(false);
-  const [aladhanTick, setAladhanTick] = useState(0);
-  const [adhanOnboardingSkipped, setAdhanOnboardingSkipped] = useState<boolean>(
-    () => {
-      if (typeof window === 'undefined') return false;
-      try {
-        return (
-          window.localStorage.getItem(
-            'alzahabi_adhan_onboarding_skipped_v1',
-          ) === '1'
-        );
-      } catch {
-        return false;
-      }
-    },
-  );
-  const [wasMilitaryArmed, setWasMilitaryArmed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('alzahabi_military_armed_v1') === '1';
-    } catch {
-      return false;
-    }
-  });
 
   useEffect(() => {
     let active = true;
-    const syncNotifAndMonitor = async () => {
+    const syncNotif = async () => {
       try {
         const snap = await readRealPermissionsSnapshot();
         if (!active) return;
-        setMilitarySnap(snap);
-        setMilitaryChecked(true);
-        const allOk = areMilitaryAdhanPermissionsGranted(snap);
-        if (allOk) {
-          setWasMilitaryArmed(true);
-          try {
-            window.localStorage.setItem('alzahabi_military_armed_v1', '1');
-          } catch {
-            // ignore
-          }
-        }
         const nStatus = snap.notifications.status;
         setNotifPermState(
           nStatus === 'granted'
@@ -403,25 +358,18 @@ function AppContent({
         );
       } catch {
         if (!active) return;
-        setMilitaryChecked(true);
         if (typeof window !== 'undefined' && 'Notification' in window) {
           setNotifPermState(Notification.permission);
         }
       }
     };
-    void syncNotifAndMonitor();
+    void syncNotif();
     const unsub = subscribePermissionChanges(() => {
-      void syncNotifAndMonitor();
+      void syncNotif();
     });
-    const monitorTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void syncNotifAndMonitor();
-      }
-    }, 3500);
     return () => {
       active = false;
       unsub();
-      window.clearInterval(monitorTimer);
     };
   }, []);
 
@@ -670,30 +618,6 @@ function AppContent({
       // ignore storage failure
     }
   }, [location.isGps, location.city, setLocation, setSettings]);
-
-  // Immediately request GPS permission on launch via Capacitor Geolocation (native) or browser geolocation
-  const gpsAutoRequestedRef = useRef(false);
-  useEffect(() => {
-    if (gpsAutoRequestedRef.current) return;
-    gpsAutoRequestedRef.current = true;
-    void requestRealLocationPermission(({latitude, longitude}) => {
-      const nearest = findNearestCity(latitude, longitude);
-      setLocation({
-        latitude,
-        longitude,
-        city: nearest.city,
-        country: nearest.country,
-        isGps: true,
-      });
-      if (nearest.country === 'مصر') {
-        setSettings((s) =>
-          s.calculationMethod === 'Egyptian'
-            ? s
-            : {...s, calculationMethod: 'Egyptian'},
-        );
-      }
-    });
-  }, [setLocation, setSettings]);
 
   // Unlock Web Audio cleanly on first user interaction (no silent looping WAV to avoid speaker hiss)
   const unlockAudioEngine = useCallback(() => {
@@ -1274,31 +1198,8 @@ function AppContent({
     };
   }, [playManagedAudio, setPrayerLog, settings.adhanVolume]);
 
-  // Sync Today + Next 30 Days Prayer Times Cache (Cairo + Current Location) + Native / Service Worker Alerts
+  // Precompute Today + Next 30 Days Prayer Times Cache 100% locally offline (Egyptian General Authority of Survey)
   const scheduleDateKey = getDateKey(now);
-  useEffect(() => {
-    let active = true;
-    void syncAladhanMonthlyPrayerTimes({
-      latitude: location.latitude,
-      longitude: location.longitude,
-      methodId: settings.calculationMethod,
-      school: settings.madhab,
-    }).then((res) => {
-      if (active && res) {
-        setAladhanTick((t) => t + 1);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    location.latitude,
-    location.longitude,
-    settings.calculationMethod,
-    settings.madhab,
-    scheduleDateKey,
-  ]);
-
   useEffect(() => {
     precomputeMonthlyPrayerCache(
       location.latitude,
@@ -1311,7 +1212,6 @@ function AppContent({
       Boolean(settings.dstEnabled),
     );
   }, [
-    aladhanTick,
     location.latitude,
     location.longitude,
     location.city,
@@ -1397,9 +1297,7 @@ function AppContent({
           settings.perPrayerAdhan[prayerKey] || settings.preferredAdhan;
         const voice = resolveAdhanVoiceById(voiceId);
         const resolvedAdhanUrl =
-          alertMode === 'silent'
-            ? ''
-            : voice.url || voice.fallbackUrl || '/adhan-sounds/makkah.mp3';
+          voice.url || voice.fallbackUrl || '/adhan-sounds/makkah.mp3';
         const ts = item.time.getTime();
         const isAlreadyPrayed =
           prayerLog[dayKey]?.[prayerKey] === 'ontime' ||
@@ -1755,7 +1653,6 @@ function AppContent({
     settings.adhanVolume,
     settings.iqamahVolume,
     settings.qiyamTimeMode,
-    aladhanTick,
   ]);
 
   const dailyPrayerData = useMemo(
@@ -1773,7 +1670,6 @@ function AppContent({
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      aladhanTick,
       scheduleDateKey,
       location.latitude,
       location.longitude,
@@ -2195,26 +2091,16 @@ function AppContent({
 
   const handleActivateAllPermissions = useCallback(async () => {
     unlockAudioEngine();
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
-      const coreAdhanUrls = Array.from(
-        new Set([
-          ...ADHAN_VOICES_30.slice(0, 6).flatMap((v) => [
-            v.url,
-            ...(v.fallbackUrl ? [v.fallbackUrl] : []),
-          ]),
-          ...IQAMAH_VOICES_10.map((i) => i.url),
-          ...PRE_ADHAN_VOICES_10.map((p) => p.url),
-          ...POST_ADHAN_DUA_VOICES_10.map((d) => d.url),
-          POST_ADHAN_DUA.audioUrl,
-          ...SALAWAT_AUDIO_TRACKS.map((s) => s.url),
-        ]),
-      );
-      void cacheBatchUrls(coreAdhanUrls, undefined, 4);
-    }
 
     setGpsLoading(true);
     try {
-      const snap = await requestAllRealPermissions(({latitude, longitude}) => {
+      const saveGpsCoords = ({
+        latitude,
+        longitude,
+      }: {
+        latitude: number;
+        longitude: number;
+      }) => {
         const nearest = findNearestCity(latitude, longitude);
         setLocation({
           latitude,
@@ -2223,10 +2109,18 @@ function AppContent({
           country: nearest.country,
           isGps: true,
         });
-        if (nearest.country === 'مصر') {
-          setSettings((s) => ({...s, calculationMethod: 'Egyptian'}));
-        }
+        setSettings((s) => ({
+          ...s,
+          calculationMethod: 'Egyptian',
+          autoLocationEnabled: true,
+        }));
+      };
+
+      const snap = await requestAdhanCorePermissions({
+        onGpsCoords: saveGpsCoords,
       });
+      await captureLocationOnceIfNeeded(saveGpsCoords);
+
       const liveNotif: NotificationPermission | 'unsupported' =
         snap.notifications.status === 'granted'
           ? 'granted'
@@ -2243,6 +2137,22 @@ function AppContent({
     setSettings((s) => ({
       ...s,
       adhanEnabled: true,
+      calculationMethod: s.calculationMethod || 'Egyptian',
+      enabledPrayers: {
+        fajr: true,
+        dhuhr: true,
+        asr: true,
+        maghrib: true,
+        isha: true,
+      },
+      perPrayerAlertMode: {
+        fajr: 'audio',
+        sunrise: s.perPrayerAlertMode?.sunrise || 'silent',
+        dhuhr: 'audio',
+        asr: 'audio',
+        maghrib: 'audio',
+        isha: 'audio',
+      },
       backgroundAlertsEnabled: true,
       lockScreenKeepAlive: true,
       postAdhanDuaEnabled: true,
@@ -2260,6 +2170,7 @@ function AppContent({
     let updatedCoords = false;
     void requestRealLocationPermission(({latitude, longitude}) => {
       updatedCoords = true;
+      markLocationSavedOnce();
       const nearest = findNearestCity(latitude, longitude);
       setLocation({
         latitude,
@@ -2268,9 +2179,11 @@ function AppContent({
         country: nearest.country,
         isGps: true,
       });
-      if (nearest.country === 'مصر') {
-        setSettings((s) => ({...s, calculationMethod: 'Egyptian'}));
-      }
+      setSettings((s) => ({
+        ...s,
+        calculationMethod:
+          nearest.country === 'مصر' ? 'Egyptian' : s.calculationMethod,
+      }));
     }).then((status) => {
       if (status !== 'granted' && !updatedCoords) {
         setGpsError('تعذر الوصول إلى GPS — يمكنك اختيار المدينة يدويًا');
@@ -2482,21 +2395,7 @@ function AppContent({
     });
   };
 
-  const showHomePermBanner =
-    !permBannerDismissed &&
-    (notifPermState === 'default' ||
-      notifPermState === 'denied' ||
-      !location.isGps ||
-      !audioUnlocked);
-
-  const missingAdhanPermissions =
-    militaryChecked && !areMilitaryAdhanPermissionsGranted(militarySnap);
-  const showAdhanOnboardingScreen =
-    missingAdhanPermissions && !adhanOnboardingSkipped;
-  const showYellowAdhanMonitorBar =
-    !showSplash &&
-    missingAdhanPermissions &&
-    (wasMilitaryArmed || adhanOnboardingSkipped || activeTab !== 'adhan');
+  const showHomePermBanner = false;
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-[#000000]">
@@ -2641,34 +2540,6 @@ function AppContent({
             </div>
           </div>
         </header>
-
-        {/* Smart Monitoring Yellow Strip when any real permission is turned off */}
-        {showYellowAdhanMonitorBar && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/70 bg-amber-400 px-3 py-1.5 text-black shadow-sm">
-            <div className="flex min-w-0 items-center gap-1.5 text-xs font-black">
-              <BellRing className="h-4 w-4 shrink-0" />
-              <span className="truncate">الاذان متوقف - فعله تاني</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setAdhanOnboardingSkipped(false);
-                try {
-                  window.localStorage.removeItem(
-                    'alzahabi_adhan_onboarding_skipped_v1',
-                  );
-                } catch {
-                  // ignore
-                }
-                handleTabSelect('adhan');
-                void handleActivateAllPermissions();
-              }}
-              className="min-h-[32px] shrink-0 rounded-xl bg-black px-3 text-xs font-black text-amber-300 transition active:scale-95"
-            >
-              تفعيل
-            </button>
-          </div>
-        )}
 
         {/* Active Prayer Confirmation / Adhan Alert / Download Progress Strip */}
         {(activeUnconfirmedPrayer ||
@@ -2846,9 +2717,7 @@ function AppContent({
           className={`no-scrollbar w-full flex-1 overflow-y-auto overscroll-y-contain ${
             activeTab === 'quran'
               ? 'px-1 pt-1 pb-1'
-              : activeTab === 'adhan' && (!militaryChecked || showAdhanOnboardingScreen)
-                ? 'bg-black px-0 pt-0 pb-0'
-                : 'px-3 pt-2.5 pb-6'
+              : 'px-3 pt-2.5 pb-6'
           }`}
         >
           {activeTab === 'home' && (
@@ -2872,7 +2741,7 @@ function AppContent({
               notifPermGranted={notifPermState === 'granted'}
               notifPermStatus={notifPermState}
               onActivateAllPermissions={handleActivateAllPermissions}
-              onDismissPermBanner={() => setPermBannerDismissed(true)}
+              onDismissPermBanner={() => {}}
             />
           )}
 
@@ -2900,63 +2769,18 @@ function AppContent({
             />
           )}
 
-          {activeTab === 'adhan' &&
-            (showAdhanOnboardingScreen ? (
-              <AdhanMilitaryLockScreen
-                snapshot={militarySnap}
-                isRevoked={wasMilitaryArmed}
-                onSaveLocation={(loc) => {
-                  setLocation(loc);
-                  setSettings((s) => ({
-                    ...s,
-                    calculationMethod:
-                      loc.country === 'مصر' ? 'Egyptian' : s.calculationMethod,
-                    autoLocationEnabled: true,
-                  }));
-                }}
-                onSnapshotUpdated={(snap) => setMilitarySnap(snap)}
-                onSkip={() => {
-                  setAdhanOnboardingSkipped(true);
-                  try {
-                    window.localStorage.setItem(
-                      'alzahabi_adhan_onboarding_skipped_v1',
-                      '1',
-                    );
-                  } catch {
-                    // ignore
-                  }
-                }}
-                onAllGranted={(snap) => {
-                  setMilitarySnap(snap);
-                  setWasMilitaryArmed(true);
-                  setAdhanOnboardingSkipped(true);
-                  try {
-                    window.localStorage.setItem(
-                      'alzahabi_military_armed_v1',
-                      '1',
-                    );
-                    window.localStorage.setItem(
-                      'alzahabi_adhan_onboarding_skipped_v1',
-                      '1',
-                    );
-                  } catch {
-                    // ignore
-                  }
-                  void handleActivateAllPermissions();
-                }}
-              />
-            ) : (
-              <AdhanMuezzinView
-                now={now}
-                location={location}
-                onSelectLocation={setLocation}
-                onRequestGps={handleRequestGps}
-                gpsLoading={gpsLoading}
-                settings={settings}
-                onUpdateSettings={setSettings}
-                onActivateAdhanEngine={handleActivateAllPermissions}
-              />
-            ))}
+          {activeTab === 'adhan' && (
+            <AdhanMuezzinView
+              now={now}
+              location={location}
+              onSelectLocation={setLocation}
+              onRequestGps={handleRequestGps}
+              gpsLoading={gpsLoading}
+              settings={settings}
+              onUpdateSettings={setSettings}
+              onActivateAdhanEngine={handleActivateAllPermissions}
+            />
+          )}
 
           {activeTab === 'azkar' && (
             <AzkarView

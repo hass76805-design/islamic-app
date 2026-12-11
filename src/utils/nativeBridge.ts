@@ -174,12 +174,42 @@ export async function ensureBrandedNativeChannels(): Promise<void> {
  * natively across Electron Desktop (Windows/Mac), Android (AlarmManager + LocalNotifications),
  * and iOS (UNUserNotificationCenter 64-slot queue).
  */
+function normalizeBundledAudioUrl(url: string | undefined, type: string): string {
+  const isLocal = Boolean(url && url.startsWith('/') && !url.startsWith('//'));
+  if (isLocal && url) return url;
+  if (type === 'iqamah') return '/audio/iqamah-makkah.mp3';
+  if (type === 'adhan' || type === 'test-adhan') return '/adhan-sounds/makkah.mp3';
+  return url || '';
+}
+
+export function isLocalBootPersistenceReady(): boolean {
+  const platform = detectRuntimePlatform();
+  if (platform === 'capacitor-android') {
+    return Capacitor.isPluginAvailable('NativeAdhanScheduler');
+  }
+  if (platform === 'capacitor-ios') {
+    return Capacitor.isPluginAvailable('LocalNotifications');
+  }
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem('alzahabi_native_alerts_cache_v1');
+    return Boolean(raw && raw.length > 2);
+  } catch {
+    return false;
+  }
+}
+
 export async function syncAlertsToNativePlatform(
   alerts: ScheduledNativeAlert[],
 ): Promise<void> {
   const now = Date.now();
   const futureAlerts = alerts
     .filter((a) => a && typeof a.timestamp === 'number' && a.timestamp > now + 1500)
+    .map((a) =>
+      a.type === 'adhan' || a.type === 'iqamah' || a.type === 'test-adhan'
+        ? {...a, audioUrl: normalizeBundledAudioUrl(a.audioUrl, a.type)}
+        : a,
+    )
     .sort((a, b) => a.timestamp - b.timestamp);
 
   // Persist locally so Android BackgroundRunner / BootReceiver / Desktop offline restarts always have it
@@ -537,6 +567,8 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
   const scheduledAt = Date.now() + delaySeconds * 1000;
   const platform = detectRuntimePlatform();
 
+  const localAudioUrl = normalizeBundledAudioUrl(opts.audioUrl, 'test-adhan');
+
   if (
     platform === 'capacitor-android' &&
     Capacitor.isPluginAvailable('NativeAdhanScheduler')
@@ -547,7 +579,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
         delaySeconds,
         prayerName: opts.prayerName,
         voiceId: opts.voiceId,
-        audioUrl: opts.audioUrl,
+        audioUrl: localAudioUrl,
         volume: opts.volume ?? 1.0,
       });
       return res?.scheduledAt || scheduledAt;
@@ -591,7 +623,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
               extra: {
                 tag: 'test-adhan-30s',
                 type: 'adhan',
-                audioUrl: opts.audioUrl,
+                audioUrl: localAudioUrl,
                 prayerNameAr: opts.prayerName,
                 voiceId: opts.voiceId,
               },
@@ -616,7 +648,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
           prayerName: opts.prayerName,
           voiceId: opts.voiceId,
           timestamp: scheduledAt,
-          audioUrl: opts.audioUrl,
+          audioUrl: localAudioUrl,
           type: 'adhan',
           volume: opts.volume ?? 1.0,
         },
@@ -636,7 +668,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
           delayMs: delaySeconds * 1000,
           prayerName: opts.prayerName,
           voiceId: opts.voiceId,
-          audioUrl: opts.audioUrl,
+          audioUrl: localAudioUrl,
         },
       });
     } catch {

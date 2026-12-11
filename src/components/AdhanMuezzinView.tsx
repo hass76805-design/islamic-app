@@ -3,28 +3,27 @@ import {
   AlarmClock,
   ArrowLeft,
   BatteryCharging,
-  BellOff,
   BellRing,
   Check,
   ChevronDown,
   Clock,
-  Layers,
   MapPin,
   Navigation,
   Pause,
   Play,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
   Volume2,
+  WifiOff,
   X,
   Zap,
 } from 'lucide-react';
-import {PRESET_CITIES} from '../data/cities';
+import {findNearestCity, PRESET_CITIES} from '../data/cities';
 import {
-  ADHAN_VOICES_30,
   IQAMAH_VOICES_10,
-  MUEZZIN_POPUP_VOICES_5,
+  LOCAL_ADHAN_VOICES,
   resolveAdhanVoiceById,
   resolveIqamahVoiceById,
   resolvePostAdhanDuaVoiceById,
@@ -41,6 +40,7 @@ import {
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {
+  isLocalBootPersistenceReady,
   scheduleTestAdhanIn30Seconds,
   triggerBrandedNativeNotification,
 } from '../utils/nativeBridge';
@@ -50,13 +50,16 @@ import {
 } from '../utils/offlineAudioCache';
 import {
   AppPermissionKey,
+  captureLocationOnceIfNeeded,
+  hasSavedLocationOnce,
   isNativeCapacitorAndroid,
+  markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
   RealPermissionStatus,
-  requestAllRealPermissions,
+  requestAdhanCorePermissions,
   requestPermissionByKey,
   requestRealLocationPermission,
   setSessionAudioUnlocked,
@@ -501,22 +504,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [test30Countdown, nextPrayerInfo.nameAr, selectedAdhanVoice]);
 
-  // Curated voice options putting offline Madinah / Makkah / Alafasy right at top
+  // Strictly bundled local Adhan audio files inside the app (100% offline, zero external URLs)
   const allSelectableVoices = useMemo(() => {
-    const madinahFirst = ADHAN_VOICES_30.find((v) => v.id === 'adhan-ayman-ramadan');
-    const seen = new Set<string>();
-    const list: AdhanVoice[] = [];
-    const pushUnique = (v?: AdhanVoice) => {
-      if (!v || seen.has(v.id)) return;
-      seen.add(v.id);
-      list.push(v);
-    };
-    pushUnique(madinahFirst);
-    for (const v of MUEZZIN_POPUP_VOICES_5) pushUnique(v);
-    for (const v of ADHAN_VOICES_30) pushUnique(v);
     const q = voiceSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
+    if (!q) return LOCAL_ADHAN_VOICES;
+    return LOCAL_ADHAN_VOICES.filter(
       (v) =>
         v.nameAr.toLowerCase().includes(q) ||
         v.muezzinAr.toLowerCase().includes(q) ||
@@ -601,7 +593,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     });
   };
 
-  // Real Activation Button: arms Adhan & triggers non-blocking OS permission prompts without forcing settings modal
+  // Real Activation Button: requests the 5 Adhan permissions + saves GPS location once + arms exact offline Adhan alarms
   const handleActivateAdhanButton = async () => {
     setSessionAudioUnlocked(true);
     setActivating(true);
@@ -609,14 +601,23 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       onUpdateSettings((prev) => ({
         ...prev,
         adhanEnabled: true,
+        calculationMethod: prev.calculationMethod || 'Egyptian',
         backgroundAlertsEnabled: true,
         lockScreenKeepAlive: true,
         enabledPrayers: {
-          fajr: prev.enabledPrayers?.fajr ?? true,
-          dhuhr: prev.enabledPrayers?.dhuhr ?? true,
-          asr: prev.enabledPrayers?.asr ?? true,
-          maghrib: prev.enabledPrayers?.maghrib ?? true,
-          isha: prev.enabledPrayers?.isha ?? true,
+          fajr: true,
+          dhuhr: true,
+          asr: true,
+          maghrib: true,
+          isha: true,
+        },
+        perPrayerAlertMode: {
+          fajr: 'audio',
+          sunrise: prev.perPrayerAlertMode?.sunrise || 'silent',
+          dhuhr: 'audio',
+          asr: 'audio',
+          maghrib: 'audio',
+          isha: 'audio',
         },
       }));
 
@@ -631,16 +632,43 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
         await onActivateAdhanEngine();
         snap = await readRealPermissionsSnapshot();
       } else {
-        snap = await requestAllRealPermissions();
+        const onGpsCoords = (coords: {latitude: number; longitude: number}) => {
+          const nearest = findNearestCity(coords.latitude, coords.longitude);
+          onSelectLocation({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            city: nearest.city,
+            country: nearest.country,
+            isGps: true,
+          });
+          onUpdateSettings((prev) => ({
+            ...prev,
+            calculationMethod: 'Egyptian',
+            autoLocationEnabled: true,
+          }));
+        };
+        snap = await requestAdhanCorePermissions({onGpsCoords});
+        await captureLocationOnceIfNeeded(onGpsCoords);
       }
       setPermSnapshot(snap);
 
+      precomputeMonthlyPrayerCache(
+        location.latitude,
+        location.longitude,
+        settings.calculationMethod || 'Egyptian',
+        settings.madhab,
+        offsets,
+        location.city,
+        30,
+        Boolean(settings.dstEnabled),
+      );
+
       if (snap.notifications.status === 'denied') {
         setStatusToast(
-          'تم تشغيل المؤذن — لتفعيل إشعارات النظام افتح الإعدادات لاحقاً',
+          'تم تشغيل منبه الأذان — يرجى السماح بالإشعارات من إعدادات الجهاز ليظهر التنبيه كاملاً',
         );
       } else {
-        setStatusToast('تم تشغيل المؤذن الإلكتروني وجدولة الأذان تلقائياً ✓');
+        setStatusToast('تم تفعيل الأذان الدقيق وصوت المؤذن الكامل بدون إنترنت ✓');
       }
     } finally {
       setActivating(false);
@@ -653,10 +681,13 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       onRequestGps();
     }
     const status = await requestPermissionByKey(key, (coords) => {
+      markLocationSavedOnce();
+      const nearest = findNearestCity(coords.latitude, coords.longitude);
       onSelectLocation({
-        ...location,
         latitude: coords.latitude,
         longitude: coords.longitude,
+        city: nearest.city,
+        country: nearest.country,
         isGps: true,
       });
     });
@@ -665,7 +696,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     if (status === 'granted') {
       setStatusToast('تم تفعيل الإذن بنجاح ✓');
     } else if (status === 'unsupported') {
-      setStatusToast('هذا الإذن تلقائي على نظامك ومفعّل داخل تطبيق APK لأندرويد');
+      setStatusToast('هذا الإذن تلقائي ومفعّل على نظامك ✓');
     }
   };
 
@@ -673,16 +704,20 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     setSessionAudioUnlocked(true);
     setActivating(true);
     try {
-      const snap = await requestAllRealPermissions((coords) => {
-        onSelectLocation({
-          ...location,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          isGps: true,
-        });
+      const snap = await requestAdhanCorePermissions({
+        onGpsCoords: (coords) => {
+          const nearest = findNearestCity(coords.latitude, coords.longitude);
+          onSelectLocation({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            city: nearest.city,
+            country: nearest.country,
+            isGps: true,
+          });
+        },
       });
       setPermSnapshot(snap);
-      setStatusToast('تم تحديث حالة جميع الأذونات ✓');
+      setStatusToast('تم تحديث أذونات الأذان الخمسة بنجاح ✓');
     } finally {
       setActivating(false);
     }
@@ -725,8 +760,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     setSessionAudioUnlocked(true);
     const currentSnap = await readRealPermissionsSnapshot();
     if (!currentSnap.notifications.granted) {
-      await requestAllRealPermissions();
-      const updatedSnap = await readRealPermissionsSnapshot();
+      const updatedSnap = await requestAdhanCorePermissions();
       setPermSnapshot(updatedSnap);
     }
     void cacheAudioUrl(selectedAdhanVoice.url);
@@ -742,7 +776,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     });
     setTest30Countdown(30);
     setStatusToast(
-      'تم جدولة اختبار الأذان بعد 30 ثانية — أقفل التطبيق أو اسحبه من الخلفية وسيرن بملء الشاشة ✓',
+      'تم جدولة منبه الأذان بعد 30 ثانية — أقفل التطبيق أو الشاشة وسيرن صوت الأذان الكامل ✓',
     );
   };
 
@@ -816,54 +850,73 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     setSubScreen('main');
   };
 
-  const sixPermissionsList: Array<{
-    key: AppPermissionKey;
+  const locationSavedOnce = hasSavedLocationOnce() || location.isGps;
+  const bootReady = isLocalBootPersistenceReady() || settings.adhanEnabled;
+  const backgroundReady = Boolean(
+    settings.backgroundAlertsEnabled && settings.lockScreenKeepAlive,
+  );
+
+  const adhanFivePermissionsList: Array<{
+    id: 'notifications' | 'exactAlarm' | 'battery' | 'boot' | 'background';
+    permKey?: AppPermissionKey;
     title: string;
     subtitle: string;
     androidOnly: boolean;
+    granted: boolean;
+    status?: RealPermissionStatus;
     icon: React.ReactNode;
   }> = [
     {
-      key: 'notifications',
-      title: 'الإشعارات والتنبيهات',
-      subtitle: 'تنبيه الأذان والإقامة على أندرويد وآيفون',
+      id: 'notifications',
+      permKey: 'notifications',
+      title: '١. الإشعارات',
+      subtitle: 'تنبيهات الأذان الفورية حتى مع إغلاق التطبيق',
       androidOnly: false,
+      granted: Boolean(permSnapshot?.notifications.granted),
+      status: permSnapshot?.notifications.status,
       icon: <BellRing className="h-4 w-4 text-[#F6D365]" />,
     },
     {
-      key: 'location',
-      title: 'الموقع الجغرافي (GPS)',
-      subtitle: 'تحديث مواقيت الصلاة بدقة حسب مدينتك',
-      androidOnly: false,
-      icon: <MapPin className="h-4 w-4 text-[#F6D365]" />,
-    },
-    {
-      key: 'exactAlarm',
-      title: 'المنبه الدقيق',
-      subtitle: 'الرنين في الثانية المحددة بدون تأخير',
+      id: 'exactAlarm',
+      permKey: 'exactAlarm',
+      title: '٢. المنبه الدقيق',
+      subtitle: 'منبه نظام حقيقي للصلوات الخمس في الثانية المحددة',
       androidOnly: true,
+      granted:
+        Boolean(permSnapshot?.exactAlarm.granted) ||
+        (!isNativeCapacitorAndroid() && permSnapshot?.exactAlarm.status === 'unsupported'),
+      status: permSnapshot?.exactAlarm.status,
       icon: <AlarmClock className="h-4 w-4 text-[#F6D365]" />,
     },
     {
-      key: 'battery',
-      title: 'التشغيل في الخلفية والبطارية',
-      subtitle: 'استمرار الأذان عند قفل التطبيق والشاشة',
+      id: 'battery',
+      permKey: 'battery',
+      title: '٣. تجاهل تحسين البطارية',
+      subtitle: 'استمرار منبه الأذان وصوته عند قفل الشاشة وتوفير الطاقة',
       androidOnly: true,
+      granted:
+        Boolean(permSnapshot?.battery.granted) ||
+        (!isNativeCapacitorAndroid() && permSnapshot?.battery.status === 'unsupported'),
+      status: permSnapshot?.battery.status,
       icon: <BatteryCharging className="h-4 w-4 text-[#F6D365]" />,
     },
     {
-      key: 'overlay',
-      title: 'الظهور فوق التطبيقات وقفل الشاشة',
-      subtitle: 'عرض شاشة الأذان فوق التطبيقات وقفل الشاشة',
-      androidOnly: true,
-      icon: <Layers className="h-4 w-4 text-[#F6D365]" />,
+      id: 'boot',
+      title: '٤. التشغيل بعد إعادة التشغيل',
+      subtitle: 'إعادة جدولة منبهات الأذان تلقائياً بعد غلق الموبايل وفتحه',
+      androidOnly: false,
+      granted: bootReady,
+      status: bootReady ? 'granted' : 'prompt',
+      icon: <RotateCcw className="h-4 w-4 text-[#F6D365]" />,
     },
     {
-      key: 'doNotDisturb',
-      title: 'تجاوز عدم الإزعاج والصامت',
-      subtitle: 'إسماع الأذان وقت الصلاة حتى في وضع الصامت',
-      androidOnly: true,
-      icon: <BellOff className="h-4 w-4 text-[#F6D365]" />,
+      id: 'background',
+      title: '٥. العمل في الخلفية',
+      subtitle: 'تشغيل صوت الأذان الكامل من داخل التطبيق حتى لو مقفول',
+      androidOnly: false,
+      granted: backgroundReady,
+      status: backgroundReady ? 'granted' : 'prompt',
+      icon: <ShieldCheck className="h-4 w-4 text-[#F6D365]" />,
     },
   ];
 
@@ -871,7 +924,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     if (status === 'granted') return 'مفعل ✓';
     if (status === 'denied') return 'الإعدادات';
     if (status === 'unsupported' && androidOnly && !isNativeCapacitorAndroid()) {
-      return 'تلقائي هنا';
+      return 'مفعل ✓';
     }
     return 'فعّل';
   };
@@ -1012,13 +1065,40 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
           </section>
 
+          {/* ==================== OFFLINE LOCATION + EGYPTIAN AUTHORITY BAR ==================== */}
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/45 bg-[#102E23]/95 px-3 py-2 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <MapPin className="h-4 w-4 shrink-0 text-[#F6D365]" />
+              <div className="min-w-0">
+                <p className="truncate font-extrabold text-[#FCE38A]">
+                  {location.city}، {location.country}
+                  {locationSavedOnce ? ' (موقع محفوظ ✓)' : ''}
+                </p>
+                <p className="flex items-center gap-1 truncate text-[10px] font-semibold text-[#D6CEB8]/90">
+                  <WifiOff className="h-3 w-3 shrink-0 text-[#F6D365]" />
+                  <span>حساب محلي بدون نت • الهيئة المصرية العامة للمساحة</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCitySearch('');
+                setCityPickerOpen(true);
+              }}
+              className="shrink-0 rounded-xl border border-[#C9A227]/50 bg-[#0B2219] px-2.5 py-1 text-[11px] font-bold text-[#F6D365] active:scale-95"
+            >
+              تغيير
+            </button>
+          </div>
+
           {/* ==================== PRAYER TIMES HEADER ==================== */}
           <div className="flex items-center justify-between px-1 pt-1">
             <h2 className="text-[20px] font-extrabold text-[#F6D365]">
-              أوقات الصلاة
+              أوقات الصلوات الخمس
             </h2>
             <span className="text-xs font-bold text-[#E6DFC8]/85">
-              تفعيل/إيقاف التنبيه
+              تفعيل منبه الصوت
             </span>
           </div>
 
@@ -1126,10 +1206,68 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             <AlarmClock className="h-4 w-4 shrink-0 text-[#F6D365]" />
             <span>
               {test30Countdown !== null
-                ? `سيرن الأذان بملء الشاشة خلال ${test30Countdown} ثانية (يمكنك إغلاق التطبيق)`
+                ? `سيرن منبه الأذان خلال ${test30Countdown} ثانية (يمكنك إغلاق التطبيق)`
                 : 'جرب الاذان بعد 30 ثانية'}
             </span>
           </button>
+
+          {/* ==================== 5 ADHAN PERMISSIONS PANEL (ON MAIN ADHAN SECTION) ==================== */}
+          <section className="rounded-2xl border border-[#C9A227]/50 bg-[#102E23]/95 p-3 shadow-lg">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
+                <h3 className="text-xs font-extrabold text-[#F6D365]">
+                  أذونات منبه الأذان الدقيق
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold text-[#D6CEB8]/80">
+                تُطلب عند تشغيل الأذان
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {adhanFivePermissionsList.map((perm) => (
+                <div
+                  key={perm.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/30 bg-[#0C241B] px-2.5 py-1.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0">{perm.icon}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[11px] font-extrabold text-white">
+                        {perm.title}
+                      </p>
+                      <p className="truncate text-[10px] text-[#D6CEB8]/75">
+                        {perm.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  {perm.permKey ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestSinglePermission(perm.permKey!)}
+                      className={`min-h-[28px] shrink-0 rounded-lg px-2 text-[10px] font-extrabold transition active:scale-95 ${
+                        perm.granted
+                          ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
+                          : 'bg-[#F6D365] text-[#0B231A]'
+                      }`}
+                    >
+                      {getPermBadgeText(perm.status, perm.androidOnly)}
+                    </button>
+                  ) : (
+                    <span
+                      className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-extrabold ${
+                        perm.granted
+                          ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
+                          : 'bg-[#F6D365]/20 text-[#F6D365]'
+                      }`}
+                    >
+                      {perm.granted ? 'مفعل ✓' : 'عند التشغيل'}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       ) : (
         /* ==================== ADHAN SETTINGS SCREEN ==================== */
@@ -1329,8 +1467,8 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 <p className="mt-0.5 text-xs font-medium text-[#D6CEB8]/90">
                   {gpsLoading
                     ? 'جاري تحديد الموقع عبر GPS...'
-                    : autoLocationEnabled
-                      ? `تم تحديد الموقع تلقائياً • ${location.city}، ${location.country}`
+                    : locationSavedOnce
+                      ? `محفوظ مرة واحدة • ${location.city}، ${location.country}`
                       : `الموقع المختار • ${location.city}، ${location.country}`}
                 </p>
               </div>
@@ -1444,16 +1582,16 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
           </section>
 
-          {/* Card 6: All 6 Real Permissions (Optional & Non-blocking for APK & iPhone) */}
+          {/* Card 6: The 5 Adhan Permissions (Requested inside Adhan section on activation) */}
           <section className="rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
             <div className="flex items-center justify-center gap-2 text-center">
               <h2 className="text-lg font-extrabold text-[#F6D365]">
-                الأذونات والتشغيل في الخلفية
+                أذونات الأذان الخمسة
               </h2>
               <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
             </div>
             <p className="mt-1 text-center text-[11px] font-medium text-[#D6CEB8]/90">
-              أذونات النظام الإلزامية للأذان الدقيق وتجاوز البطارية والظهور بملء الشاشة — جاهز لـ Google Play و App Store و PWABuilder
+              لتشغيل منبه الأذان بصوت المؤذن الكامل من داخل التطبيق حتى مع إغلاقه أو إعادة تشغيل الهاتف
             </p>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1464,7 +1602,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#F6D365] to-[#D4A738] px-2.5 text-xs font-extrabold text-[#0B231A] active:scale-95 disabled:opacity-70"
               >
                 <Zap className="h-3.5 w-3.5" />
-                <span>طلب كل الأذونات</span>
+                <span>تفعيل الأذونات</span>
               </button>
               <button
                 type="button"
@@ -1477,13 +1615,15 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
 
             <div className="mt-3 space-y-2">
-              {sixPermissionsList.map((perm) => {
-                const entry = permSnapshot?.[perm.key];
-                const isGranted = Boolean(entry?.granted);
-                const badgeText = getPermBadgeText(entry?.status, perm.androidOnly);
+              {adhanFivePermissionsList.map((perm) => {
+                const badgeText = perm.permKey
+                  ? getPermBadgeText(perm.status, perm.androidOnly)
+                  : perm.granted
+                    ? 'مفعل ✓'
+                    : 'تلقائي';
                 return (
                   <div
-                    key={perm.key}
+                    key={perm.id}
                     className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -1497,17 +1637,29 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleRequestSinglePermission(perm.key)}
-                      className={`min-h-[32px] shrink-0 rounded-lg px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
-                        isGranted
-                          ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
-                          : 'bg-[#F6D365] text-[#0B231A]'
-                      }`}
-                    >
-                      {badgeText}
-                    </button>
+                    {perm.permKey ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestSinglePermission(perm.permKey!)}
+                        className={`min-h-[32px] shrink-0 rounded-lg px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
+                          perm.granted
+                            ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
+                            : 'bg-[#F6D365] text-[#0B231A]'
+                        }`}
+                      >
+                        {badgeText}
+                      </button>
+                    ) : (
+                      <span
+                        className={`min-h-[32px] shrink-0 inline-flex items-center rounded-lg px-2.5 text-[11px] font-extrabold ${
+                          perm.granted
+                            ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
+                            : 'bg-[#F6D365]/20 text-[#F6D365]'
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    )}
                   </div>
                 );
               })}
