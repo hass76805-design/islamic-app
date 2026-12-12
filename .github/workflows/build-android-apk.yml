@@ -59,17 +59,17 @@ jobs:
           GRADLE_OPTS: -Xmx2048m -Dorg.gradle.daemon=false
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Prepare named APK output
+      - name: إعداد مخرجات APK المسماة
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk alzahabi-adhan.apk
+          ls -lh android/app/build/outputs/apk/debug/
+          cp android/app/build/outputs/apk/debug/app-debug.apk ./alzahabi-adhan.apk
           ls -lh alzahabi-adhan.apk
 
-      - name: Upload APK Artifact
+      - name: تحميل ملف APK
         uses: actions/upload-artifact@v4
         with:
           name: alzahabi-adhan-apk
           path: alzahabi-adhan.apk
-          retention-days: 30
 
       - name: Publish Direct Download APK Release
         continue-on-error: true
@@ -80,19 +80,19 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" alzahabi-adhan.apk --clobber
             gh release edit "$TAG" \
-              --title "الإسلامي الذهبي — أحدث نسخة APK" \
-              --notes "تم بناء ملف الـ APK تلقائياً من الكود (${{ github.sha }}). اضغط على alzahabi-adhan.apk للتحميل المباشر."
+              --title "AlZahabi Adhan - Latest APK" \
+              --notes "Automated APK build from commit ${{ github.sha }}. Download alzahabi-adhan.apk below."
           else
             gh release create "$TAG" alzahabi-adhan.apk \
-              --title "الإسلامي الذهبي — أحدث نسخة APK" \
-              --notes "تم بناء ملف الـ APK تلقائياً من الكود (${{ github.sha }}). اضغط على alzahabi-adhan.apk للتحميل المباشر."
+              --title "AlZahabi Adhan - Latest APK" \
+              --notes "Automated APK build from commit ${{ github.sha }}. Download alzahabi-adhan.apk below."
           fi
 
       - name: Write Download Summary
         run: |
           {
-            echo "## ✅ تم بناء ملف الـ APK بنجاح"
+            echo "## Android APK Built Successfully"
             echo ""
-            echo "- **التحميل المباشر من Releases:** [alzahabi-adhan.apk](${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/alzahabi-adhan.apk)"
-            echo "- **أو من قسم Artifacts** أسفل صفحة هذا الـ Run باسم \`alzahabi-adhan-apk\`"
+            echo "- **Direct APK Download (Releases):** [alzahabi-adhan.apk](${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/alzahabi-adhan.apk)"
+            echo "- **Workflow Artifact:** \`alzahabi-adhan-apk\` at the bottom of this run page"
           } >> "$GITHUB_STEP_SUMMARY"
