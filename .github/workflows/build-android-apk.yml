@@ -70,7 +70,7 @@ jobs:
         working-directory: android
         env:
           GRADLE_OPTS: -Xmx2048m -Dorg.gradle.daemon=false
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --stacktrace --info
 
       - name: إعداد مخرجات APK المسماة
         run: |
