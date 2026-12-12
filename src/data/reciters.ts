@@ -801,6 +801,30 @@ export function resolveAdhanVoiceById(id?: string | null): AdhanVoice {
 // ==================== IQAMAH OFFLINE VOICES (TRUTHFULLY LABELED RECORDINGS) ====================
 export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
   {
+    id: 'iqamah-ali-mullah',
+    nameAr: 'إقامة صلاة العشاء — الشيخ علي ملا',
+    muezzinAr: 'الشيخ علي أحمد ملا',
+    locationAr: 'المسجد الحرام — متاح أوفلاين ✓',
+    descAr: 'تسجيل حقيقي لإقامة الصلاة بصوت الشيخ علي ملا',
+    url: '/audio/iqamah-ali-mullah.mp3',
+    fallbackUrl: '/audio/iqamah-ali-mullah.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'iqamah',
+  },
+  {
+    id: 'iqamah-farooq',
+    nameAr: 'إقامة صلاة العشاء — الشيخ فاروق حضراوي',
+    muezzinAr: 'الشيخ فاروق حضراوي',
+    locationAr: 'المسجد الحرام — متاح أوفلاين ✓',
+    descAr: 'تسجيل حقيقي لإقامة الصلاة بصوت الشيخ فاروق حضراوي من الحرم المكي',
+    url: '/audio/iqamah-farooq.mp3',
+    fallbackUrl: '/audio/iqamah-farooq.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.7,
+    category: 'iqamah',
+  },
+  {
     id: 'iqamah-makkah',
     nameAr: 'إقامة المسجد الحرام — مكة المكرمة',
     muezzinAr: 'مؤذن المسجد الحرام',
@@ -821,7 +845,7 @@ export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
     url: '/audio/iqamah-madinah.mp3',
     fallbackUrl: '/audio/iqamah-madinah.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.3,
+    estimatedMb: 0.6,
     category: 'iqamah',
   },
   {
@@ -833,54 +857,46 @@ export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
     url: '/audio/iqamah-haram.mp3',
     fallbackUrl: '/audio/iqamah-haram.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.3,
+    estimatedMb: 0.5,
     category: 'iqamah',
   },
 ];
 
 export const IQAMAH_VOICES_10: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
-export const IQAMAH_VOICES_3: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
-
-const LEGACY_IQAMAH_ALIASES: Record<string, string> = {
-  'iqamah-alafasy': 'iqamah-makkah',
-  'iqamah-ghamdi': 'iqamah-madinah',
-  'iqamah-abdulbasit': 'iqamah-haram',
-  'iqamah-qatami': 'iqamah-makkah',
-};
+export const IQAMAH_VOICES_3: AdhanVoice[] = LOCAL_IQAMAH_VOICES.slice(0, 3);
 
 export function resolveIqamahVoiceById(id?: string | null): AdhanVoice {
   if (!id) return LOCAL_IQAMAH_VOICES[0];
-  const normalized = LEGACY_IQAMAH_ALIASES[id] || id;
   return (
-    LOCAL_IQAMAH_VOICES.find((v) => v.id === normalized) ||
+    LOCAL_IQAMAH_VOICES.find((v) => v.id === id) ||
     LOCAL_IQAMAH_VOICES[0]
   );
 }
 
-// ==================== 5 PRE-ADHAN OFFLINE SHEIKH VOICES (ZERO ROBOT / ZERO CHIME) ====================
-export const PRE_ADHAN_VOICES_5: AdhanVoice[] = [
+// ==================== 10 VERIFIED PRE-ADHAN SHEIKH VOICES (ZERO ROBOT / ZERO CHIME) ====================
+export const PRE_ADHAN_VOICES_10: AdhanVoice[] = [
   {
     id: 'pre-sheikh-alafasy',
     nameAr: 'تنبيه قبل الصلاة — الشيخ مشاري راشد العفاسي',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
     locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
-    descAr: 'نداء واضح: اقتربت صلاة الفجر / الظهر / العصر / المغرب / العشاء قبل الموعد',
-    url: '/audio/pre-adhan/alafasy-general.mp3',
-    fallbackUrl: '/audio/pre-adhan/alafasy-general.mp3',
+    descAr: 'تلاوة تذكيرية خاشعة قبل موعد الصلاة — الشيخ مشاري العفاسي',
+    url: '/audio/pre-adhan/alafasy-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/alafasy-nisa-103.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.2,
+    estimatedMb: 0.4,
     category: 'pre-adhan',
   },
   {
-    id: 'pre-sheikh-ghamdi',
-    nameAr: 'تنبيه قبل الصلاة — الشيخ سعد الغامدي',
-    muezzinAr: 'الشيخ سعد الغامدي',
+    id: 'pre-sheikh-dosari',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ ياسر الدوسري',
+    muezzinAr: 'الشيخ ياسر الدوسري',
     locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
-    descAr: 'نداء خاشع وهادئ قبل موعد كل صلاة بـ 10 دقائق',
-    url: '/audio/pre-adhan/ghamdi-general.mp3',
-    fallbackUrl: '/audio/pre-adhan/ghamdi-general.mp3',
+    descAr: 'تلاوة تذكيرية خاشعة قبل موعد الصلاة — الشيخ ياسر الدوسري',
+    url: '/audio/pre-adhan/dosari-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/dosari-nisa-103.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.2,
+    estimatedMb: 0.3,
     category: 'pre-adhan',
   },
   {
@@ -888,11 +904,59 @@ export const PRE_ADHAN_VOICES_5: AdhanVoice[] = [
     nameAr: 'تنبيه قبل الصلاة — الشيخ عبد الباسط عبد الصمد',
     muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
     locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
-    descAr: 'نداء وقور بنبرة مصرية أصيلة قبل موعد كل صلاة',
-    url: '/audio/pre-adhan/abdulbasit-general.mp3',
-    fallbackUrl: '/audio/pre-adhan/abdulbasit-general.mp3',
+    descAr: 'تلاوة تذكيرية وقورة — الشيخ عبد الباسط عبد الصمد',
+    url: '/audio/pre-adhan/abdulbasit-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/abdulbasit-nisa-103.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.2,
+    estimatedMb: 0.7,
+    category: 'pre-adhan',
+  },
+  {
+    id: 'pre-sheikh-minshawi',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ محمد صديق المنشاوي',
+    muezzinAr: 'الشيخ محمد صديق المنشاوي',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'تلاوة تذكيرية خاشعة — الشيخ محمد صديق المنشاوي',
+    url: '/audio/pre-adhan/minshawi-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/minshawi-nisa-103.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'pre-adhan',
+  },
+  {
+    id: 'pre-sheikh-husary',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ محمود خليل الحصري',
+    muezzinAr: 'الشيخ محمود خليل الحصري',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'تلاوة تذكيرية متقنة — الشيخ محمود خليل الحصري',
+    url: '/audio/pre-adhan/husary-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/husary-nisa-103.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.6,
+    category: 'pre-adhan',
+  },
+  {
+    id: 'pre-sheikh-qatami',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ ناصر القطامي',
+    muezzinAr: 'الشيخ ناصر القطامي',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'تلاوة تذكيرية عطرة — الشيخ ناصر القطامي',
+    url: '/audio/pre-adhan/qatami-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/qatami-nisa-103.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
+    category: 'pre-adhan',
+  },
+  {
+    id: 'pre-sheikh-ghamdi',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ سعد الغامدي',
+    muezzinAr: 'الشيخ سعد الغامدي',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'تلاوة تذكيرية هادئة — الشيخ سعد الغامدي',
+    url: '/audio/pre-adhan/ghamdi-nisa-103.mp3',
+    fallbackUrl: '/audio/pre-adhan/ghamdi-nisa-103.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.1,
     category: 'pre-adhan',
   },
   {
@@ -904,7 +968,7 @@ export const PRE_ADHAN_VOICES_5: AdhanVoice[] = [
     url: '/audio/pre-adhan/illa-salati.mp3',
     fallbackUrl: '/audio/pre-adhan/illa-salati.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.5,
+    estimatedMb: 0.7,
     category: 'pre-adhan',
   },
   {
@@ -919,10 +983,22 @@ export const PRE_ADHAN_VOICES_5: AdhanVoice[] = [
     estimatedMb: 0.5,
     category: 'pre-adhan',
   },
+  {
+    id: 'pre-sheikh-takbeer',
+    nameAr: 'تكبيرات وتهليل — الحرم المكي',
+    muezzinAr: 'الشيخ علي أحمد ملا',
+    locationAr: 'الحرم المكي — متاح أوفلاين ✓',
+    descAr: 'تكبيرات مباركة للتهيؤ للصلاة والذكر',
+    url: '/audio/pre-takbeer.mp3',
+    fallbackUrl: '/audio/pre-takbeer.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.2,
+    category: 'pre-adhan',
+  },
 ];
 
-export const PRE_ADHAN_VOICES_10 = PRE_ADHAN_VOICES_5;
-export const PRE_ADHAN_VOICES_3 = PRE_ADHAN_VOICES_5;
+export const PRE_ADHAN_VOICES_5 = PRE_ADHAN_VOICES_10.slice(0, 5);
+export const PRE_ADHAN_VOICES_3 = PRE_ADHAN_VOICES_10.slice(0, 3);
 
 const LEGACY_PRE_ADHAN_ALIASES: Record<string, string> = {
   'pre-chime': 'pre-sheikh-alafasy',
@@ -932,10 +1008,10 @@ const LEGACY_PRE_ADHAN_ALIASES: Record<string, string> = {
 };
 
 export function resolvePreAdhanVoiceById(id?: string | null): AdhanVoice {
-  if (!id) return PRE_ADHAN_VOICES_5[0];
+  if (!id) return PRE_ADHAN_VOICES_10[0];
   const normalized = LEGACY_PRE_ADHAN_ALIASES[id] || id;
   return (
-    PRE_ADHAN_VOICES_5.find((p) => p.id === normalized) || PRE_ADHAN_VOICES_5[0]
+    PRE_ADHAN_VOICES_10.find((p) => p.id === normalized) || PRE_ADHAN_VOICES_10[0]
   );
 }
 
@@ -943,58 +1019,42 @@ export function getPreAdhanAudioUrl(
   voiceId?: string | null,
   prayerKey?: string,
 ): string {
-  const norm = resolvePreAdhanVoiceById(voiceId).id;
-  if (norm === 'pre-sheikh-illa-salati') {
-    return '/audio/pre-adhan/illa-salati.mp3';
-  }
-  if (norm === 'pre-sheikh-hisn') {
-    return '/audio/pre-istighfar.mp3';
-  }
-  const pKey =
-    prayerKey && ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].includes(prayerKey)
-      ? prayerKey
-      : 'general';
-  if (norm === 'pre-sheikh-ghamdi') {
-    return `/audio/pre-adhan/ghamdi-${pKey}.mp3`;
-  }
-  if (norm === 'pre-sheikh-abdulbasit') {
-    return `/audio/pre-adhan/abdulbasit-${pKey}.mp3`;
-  }
-  return `/audio/pre-adhan/alafasy-${pKey}.mp3`;
+  const resolved = resolvePreAdhanVoiceById(voiceId);
+  return resolved.url || resolved.fallbackUrl || '/audio/pre-adhan/alafasy-nisa-103.mp3';
 }
 
-// ==================== 5 QIYAM AL-LAYL VOICES (2 OFFLINE + 3 VERIFIED DOWNLOADABLE) ====================
+// ==================== 5 QIYAM AL-LAYL VOICES (REAL QIYAM RECITATIONS & DUAS) ====================
 export const QIYAM_VOICES_5: AdhanVoice[] = [
   {
-    id: 'qiyam-naqshabandi',
-    nameAr: 'ابتهال مولاي إني ببابك قد بسطت يدي',
-    muezzinAr: 'الشيخ سيد النقشبندي',
-    locationAr: 'ابتهالات السحر — متاح أوفلاين ✓',
-    descAr: 'ابتهال خاشع لقيام الليل الساعة ١٠:٠٠ م بدون إنترنت',
-    url: '/audio/tawasih-naqshabandi-1.mp3',
-    fallbackUrl: '/audio/tawasih-naqshabandi-1.mp3',
+    id: 'qiyam-muzzammil-alafasy',
+    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي',
+    muezzinAr: 'الشيخ مشاري راشد العفاسي',
+    locationAr: 'تلاوة قيام الليل — متاح أوفلاين ✓',
+    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي (يا أيها المزمل قم الليل)',
+    url: '/audio/qiyam-alafasy-muzzammil.mp3',
+    fallbackUrl: '/audio/qiyam-alafasy-muzzammil.mp3',
     isOfflineBundled: true,
-    estimatedMb: 3.6,
+    estimatedMb: 3.8,
     category: 'qiyam',
   },
   {
-    id: 'qiyam-istighfar',
-    nameAr: 'أدعية السحر والاستغفار — حصن المسلم',
+    id: 'qiyam-qunut-hisn',
+    nameAr: 'دعاء القنوت والتهجد — حصن المسلم',
     muezzinAr: 'حصن المسلم',
     locationAr: 'دعاء قيام الليل — متاح أوفلاين ✓',
-    descAr: 'استغفار وأدعية التهجد وقيام الليل المحفوظة داخل التطبيق',
-    url: '/audio/pre-istighfar.mp3',
-    fallbackUrl: '/audio/pre-istighfar.mp3',
+    descAr: 'أدعية القنوت والاستغفار في جوف الليل المحفوظة محلياً',
+    url: '/audio/qiyam-qunut-hisn.mp3',
+    fallbackUrl: '/audio/qiyam-qunut-hisn.mp3',
     isOfflineBundled: true,
-    estimatedMb: 0.5,
+    estimatedMb: 0.9,
     category: 'qiyam',
   },
   {
     id: 'qiyam-alafasy',
-    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي',
+    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي (سحابي)',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
     locationAr: 'تلاوة قيام الليل — متاح للتحميل',
-    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي (يا أيها المزمل قم الليل)',
+    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي',
     url: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1/073.mp3',
     isOfflineBundled: false,
     estimatedMb: 3.7,

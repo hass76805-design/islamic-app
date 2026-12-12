@@ -582,6 +582,32 @@ export const AdhanMilitaryLockScreen: React.FC<AdhanMilitaryLockScreenProps> = (
           );
         })}
       </div>
+
+      {/* Bottom Proceed to Home Button (Locked/Disabled until ALL required permissions are granted) */}
+      <div className="sticky bottom-3 z-20 pt-3">
+        <button
+          type="button"
+          disabled={!areMilitaryAdhanPermissionsGranted(snapshot)}
+          onClick={() => onAllGranted(snapshot)}
+          className={`flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-sm font-black shadow-2xl transition active:scale-[0.98] ${
+            areMilitaryAdhanPermissionsGranted(snapshot)
+              ? 'bg-gradient-to-l from-emerald-400 via-[#F6D365] to-[#C9A227] text-black shadow-[0_0_30px_rgba(201,162,39,0.4)]'
+              : 'border border-zinc-700 bg-zinc-900/90 text-zinc-400 cursor-not-allowed opacity-80'
+          }`}
+        >
+          {areMilitaryAdhanPermissionsGranted(snapshot) ? (
+            <>
+              <CheckCircle2 className="h-5 w-5 text-black" />
+              <span>متابعة للرئيسية — تم تفعيل جميع الأذونات ✓</span>
+            </>
+          ) : (
+            <>
+              <Lock className="h-5 w-5 text-amber-400" />
+              <span>متابعة للرئيسية (مقفول حتى تفعيل جميع الأذونات أعلاه)</span>
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 };
