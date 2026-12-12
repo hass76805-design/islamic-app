@@ -13,6 +13,13 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -31,6 +38,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     private static final String DEFAULT_SALAWAT_AUDIO_URL = "/audio/salawat-alafasy.mp3";
     private static final String DEFAULT_SALAWAT_VOICE_ID = "salawat-alafasy";
     private static final int REQ_CODE_SALAWAT_ALARM = 771010;
+    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
 
     private static NativeAdhanSchedulerPlugin activeInstance;
     private static JSObject pendingFullScreenPayload;
@@ -88,9 +96,17 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
 
         String prayerName = call.getString("prayerName", "اختبار الأذان");
         String voiceId = call.getString("voiceId", "");
+        String alertType = call.getString("type", "test-adhan");
+        if (alertType == null || alertType.isEmpty()) alertType = "test-adhan";
         String audioUrl = call.getString("audioUrl", "/adhan-sounds/makkah.mp3");
-        if (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http")) {
-            audioUrl = "/adhan-sounds/makkah.mp3";
+        File localVoiceFile = getLocalDownloadedVoiceFile(ctx, voiceId);
+        if (localVoiceFile != null && localVoiceFile.exists() && localVoiceFile.length() > 4096) {
+            audioUrl = localVoiceFile.getAbsolutePath();
+        } else if (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http")) {
+            if ("iqamah".equals(alertType)) audioUrl = "/audio/iqamah-makkah.mp3";
+            else if ("qiyam".equals(alertType)) audioUrl = "/audio/tawasih-naqshabandi-1.mp3";
+            else if ("pre-adhan".equals(alertType)) audioUrl = "/audio/pre-adhan/alafasy-general.mp3";
+            else audioUrl = "/adhan-sounds/makkah.mp3";
         }
         double volumeVal = call.getDouble("volume", 1.0);
         String tag = "test-adhan-30s";
@@ -99,10 +115,10 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
         intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
         intent.putExtra("tag", tag);
-        intent.putExtra("title", "🕌 تجربة الأذان بملء الشاشة");
-        intent.putExtra("body", "اختبار الأذان الفوري — " + prayerName);
+        intent.putExtra("title", "🕌 تجربة التنبيه بملء الشاشة");
+        intent.putExtra("body", "اختبار فوري — " + prayerName);
         intent.putExtra("audioUrl", audioUrl);
-        intent.putExtra("type", "test-adhan");
+        intent.putExtra("type", alertType);
         intent.putExtra("prayerName", prayerName);
         intent.putExtra("voiceId", voiceId);
         intent.putExtra("volume", (float) volumeVal);
@@ -111,10 +127,94 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
 
-        scheduleAlarmIntent(am, ctx, ts, reqCode, pi, "test-adhan");
+        scheduleAlarmIntent(am, ctx, ts, reqCode, pi, alertType);
 
         JSObject ret = new JSObject();
         ret.put("scheduledAt", ts);
+        call.resolve(ret);
+    }
+
+    public static File getLocalDownloadedVoiceFile(Context ctx, String voiceId) {
+        if (ctx == null || voiceId == null || voiceId.isEmpty()) return null;
+        String safeId = voiceId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safeId.isEmpty()) return null;
+        File dir = new File(ctx.getFilesDir(), "adhan_downloads");
+        return new File(dir, safeId + ".mp3");
+    }
+
+    @PluginMethod
+    public void downloadVoiceToLocal(PluginCall call) {
+        String voiceId = call.getString("voiceId", "");
+        String urlStr = call.getString("url", "");
+        if (voiceId == null || voiceId.isEmpty() || urlStr == null || !urlStr.startsWith("http")) {
+            call.reject("Invalid voiceId or url");
+            return;
+        }
+        Context ctx = getContext().getApplicationContext();
+        DOWNLOAD_EXECUTOR.execute(() -> {
+            File target = getLocalDownloadedVoiceFile(ctx, voiceId);
+            if (target == null) {
+                call.reject("Invalid voice target path");
+                return;
+            }
+            File parent = target.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            File temp = new File(target.getAbsolutePath() + ".part");
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("User-Agent", "AlZahabiAdhan/1.0");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    call.reject("HTTP error: " + code);
+                    return;
+                }
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buf = new byte[8192];
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                    }
+                    out.flush();
+                }
+                if (temp.length() < 4096) {
+                    temp.delete();
+                    call.reject("Downloaded audio file is too small");
+                    return;
+                }
+                if (target.exists()) target.delete();
+                if (!temp.renameTo(target)) {
+                    call.reject("Failed to save local voice file");
+                    return;
+                }
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("path", target.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Exception e) {
+                if (temp.exists()) temp.delete();
+                call.reject("Download failed: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteLocalVoice(PluginCall call) {
+        String voiceId = call.getString("voiceId", "");
+        Context ctx = getContext();
+        File target = getLocalDownloadedVoiceFile(ctx, voiceId);
+        boolean deleted = target != null && target.exists() && target.delete();
+        JSObject ret = new JSObject();
+        ret.put("deleted", deleted);
         call.resolve(ret);
     }
 
@@ -388,11 +488,21 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     }
                 }
 
+                String voiceId = item.optString("voiceId", "");
                 String audioUrl = item.optString("audioUrl", "");
-                if ("adhan".equals(type) && (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http"))) {
-                    audioUrl = "/adhan-sounds/makkah.mp3";
-                } else if ("iqamah".equals(type) && (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http"))) {
-                    audioUrl = "/audio/iqamah-makkah.mp3";
+                File localVoiceFile = getLocalDownloadedVoiceFile(ctx, voiceId);
+                if (localVoiceFile != null && localVoiceFile.exists() && localVoiceFile.length() > 4096) {
+                    audioUrl = localVoiceFile.getAbsolutePath();
+                } else if (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http")) {
+                    if ("iqamah".equals(type)) {
+                        audioUrl = "/audio/iqamah-makkah.mp3";
+                    } else if ("qiyam".equals(type)) {
+                        audioUrl = "/audio/tawasih-naqshabandi-1.mp3";
+                    } else if ("pre-adhan".equals(type)) {
+                        audioUrl = "/audio/pre-adhan/alafasy-general.mp3";
+                    } else if ("adhan".equals(type)) {
+                        audioUrl = "/adhan-sounds/makkah.mp3";
+                    }
                 }
 
                 String tag = item.optString("tag", "alert-" + ts);
@@ -406,7 +516,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 intent.putExtra("audioUrl", audioUrl);
                 intent.putExtra("type", type);
                 intent.putExtra("prayerName", item.optString("prayerName", "الصلاة"));
-                intent.putExtra("voiceId", item.optString("voiceId", ""));
+                intent.putExtra("voiceId", voiceId);
                 intent.putExtra("dateKey", dateKey);
                 intent.putExtra("prayerKey", prayerKey);
                 intent.putExtra("volume", (float) item.optDouble("volume", 1.0));

@@ -190,14 +190,19 @@ public class AdhanNativePlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDe
             } else {
                 current = CLLocationManager.authorizationStatus()
             }
+            var isPrecise = true
+            if #available(iOS 14.0, *) {
+                isPrecise = manager.accuracyAuthorization == .fullAccuracy
+            }
             if current == .authorizedAlways || current == .authorizedWhenInUse {
                 if current == .authorizedWhenInUse {
                     manager.requestAlwaysAuthorization()
                 }
                 call.resolve([
-                    "granted": true,
-                    "status": "granted",
-                    "always": current == .authorizedAlways
+                    "granted": isPrecise,
+                    "status": isPrecise ? "granted" : "prompt",
+                    "always": current == .authorizedAlways,
+                    "precise": isPrecise
                 ])
                 return
             }
@@ -205,7 +210,8 @@ public class AdhanNativePlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDe
                 call.resolve([
                     "granted": false,
                     "status": "denied",
-                    "always": false
+                    "always": false,
+                    "precise": false
                 ])
                 return
             }
@@ -226,12 +232,18 @@ public class AdhanNativePlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDe
         if status == .authorizedWhenInUse {
             manager.requestAlwaysAuthorization()
         }
+        var isPrecise = true
+        if #available(iOS 14.0, *) {
+            isPrecise = manager.accuracyAuthorization == .fullAccuracy
+        }
         self.pendingLocCall = nil
-        let granted = (status == .authorizedWhenInUse || status == .authorizedAlways)
+        let authGranted = (status == .authorizedWhenInUse || status == .authorizedAlways)
+        let fullGranted = authGranted && isPrecise
         call.resolve([
-            "granted": granted,
-            "status": granted ? "granted" : "denied",
-            "always": status == .authorizedAlways
+            "granted": fullGranted,
+            "status": fullGranted ? "granted" : (authGranted ? "prompt" : "denied"),
+            "always": status == .authorizedAlways,
+            "precise": isPrecise
         ])
     }
 
@@ -239,19 +251,32 @@ public class AdhanNativePlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDe
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             let notifStatus = self.mapAuthStatus(settings.authorizationStatus)
-            let locAuth: CLAuthorizationStatus
-            if #available(iOS 14.0, *) {
-                locAuth = CLLocationManager().authorizationStatus
-            } else {
-                locAuth = CLLocationManager.authorizationStatus()
+            let criticalOk = settings.criticalAlertSetting == .enabled
+            DispatchQueue.main.async {
+                let manager = CLLocationManager()
+                let locAuth: CLAuthorizationStatus
+                if #available(iOS 14.0, *) {
+                    locAuth = manager.authorizationStatus
+                } else {
+                    locAuth = CLLocationManager.authorizationStatus()
+                }
+                var locPrecise = true
+                if #available(iOS 14.0, *) {
+                    locPrecise = manager.accuracyAuthorization == .fullAccuracy
+                }
+                let locAuthGranted = (locAuth == .authorizedWhenInUse || locAuth == .authorizedAlways)
+                let locGranted = locAuthGranted && locPrecise
+                let locStatus = locGranted ? "granted" : ((locAuth == .denied || locAuth == .restricted) ? "denied" : "prompt")
+                let bgStatus = UIApplication.shared.backgroundRefreshStatus == .available ? "granted" : "denied"
+                call.resolve([
+                    "notifications": notifStatus,
+                    "criticalAlert": criticalOk,
+                    "location": locStatus,
+                    "locationPrecise": locPrecise,
+                    "locationAlways": locAuth == .authorizedAlways,
+                    "backgroundRefresh": bgStatus
+                ])
             }
-            let locGranted = (locAuth == .authorizedWhenInUse || locAuth == .authorizedAlways)
-            let locStatus = locGranted ? "granted" : (locAuth == .denied || locAuth == .restricted ? "denied" : "prompt")
-            call.resolve([
-                "notifications": notifStatus,
-                "location": locStatus,
-                "locationAlways": locAuth == .authorizedAlways
-            ])
         }
     }
 

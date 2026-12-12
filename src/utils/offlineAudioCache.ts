@@ -25,6 +25,7 @@ import {
 } from '../data/initialSeedData';
 import {
   ensureInitialOfflineSeedData,
+  idbDelete,
   idbRead,
   idbWrite,
   readAudioBlobFromIdb,
@@ -34,6 +35,7 @@ import {
   saveOfflineMetaToIdb,
   SEED_QURAN_KEY,
   SEED_TAFSIR_KEY,
+  STORE_AUDIO_BLOBS,
   STORE_JSON_CACHE,
 } from './offlineDb';
 
@@ -232,6 +234,30 @@ export async function resolveOfflinePlayableUrl(url: string): Promise<string> {
   }
 
   return url;
+}
+
+export async function invalidateOfflineAudioCacheUrl(url: string): Promise<void> {
+  if (!url) return;
+  const cachedObjUrl = objectUrlCache.get(url);
+  if (cachedObjUrl) {
+    try {
+      URL.revokeObjectURL(cachedObjUrl);
+    } catch {
+      // ignore revoke error
+    }
+    objectUrlCache.delete(url);
+  }
+  await idbDelete(STORE_AUDIO_BLOBS, url).catch(() => false);
+  if (typeof caches !== 'undefined') {
+    for (const bucket of ['audio-cache-v1', AUDIO_CACHE_NAME, 'adhan-sounds-v1']) {
+      try {
+        const cache = await caches.open(bucket);
+        await cache.delete(url);
+      } catch {
+        // ignore
+      }
+    }
+  }
 }
 
 /**

@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
@@ -24,6 +25,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
 
 public class AdhanForegroundService extends Service {
 
@@ -133,7 +135,10 @@ public class AdhanForegroundService extends Service {
         }
 
         Notification notif = builder.build();
-        startForeground(FOREGROUND_ID, notif);
+        int fgType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            : 0;
+        ServiceCompat.startForeground(this, FOREGROUND_ID, notif, fgType);
 
         acquireAlarmWakeLock();
         if (isPrayerCritical) {
@@ -143,10 +148,10 @@ public class AdhanForegroundService extends Service {
         float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
         float clampedVolume = Math.max(0.0f, Math.min(1.0f, volume));
 
-        if (audioUrl != null && !audioUrl.isEmpty()) {
-            playAlarmAudio(audioUrl, clampedVolume);
+        if ((audioUrl != null && !audioUrl.isEmpty()) || (voiceId != null && !voiceId.isEmpty())) {
+            playAlarmAudio(audioUrl, voiceId, clampedVolume);
         } else if (isPrayerCritical) {
-            playAlarmAudio("/adhan-sounds/makkah.mp3", clampedVolume);
+            playAlarmAudio("/adhan-sounds/makkah.mp3", voiceId, clampedVolume);
         } else {
             stopSelfLater(15_000L);
         }
@@ -297,7 +302,7 @@ public class AdhanForegroundService extends Service {
         nm.createNotificationChannel(remCh);
     }
 
-    private void playAlarmAudio(String audioUrl, float volume) {
+    private void playAlarmAudio(String audioUrl, String voiceId, float volume) {
         stopAudio();
         acquireAlarmWakeLock();
         try {
@@ -310,16 +315,35 @@ public class AdhanForegroundService extends Service {
             );
 
             boolean sourceSet = false;
+            java.io.File downloadedFile = NativeAdhanSchedulerPlugin.getLocalDownloadedVoiceFile(this, voiceId);
+            if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 4096) {
+                try {
+                    mediaPlayer.setDataSource(downloadedFile.getAbsolutePath());
+                    sourceSet = true;
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (!sourceSet && audioUrl != null && audioUrl.startsWith("/") && new java.io.File(audioUrl).exists()) {
+                try {
+                    mediaPlayer.setDataSource(audioUrl);
+                    sourceSet = true;
+                } catch (Exception ignored) {
+                }
+            }
+
             String effectiveLocal = (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http"))
                 ? audioUrl
                 : "/adhan-sounds/makkah.mp3";
             String cleanPath = effectiveLocal.startsWith("/") ? effectiveLocal.substring(1) : effectiveLocal;
-            try {
-                AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
-                mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                afd.close();
-                sourceSet = true;
-            } catch (Exception ignored) {
+            if (!sourceSet) {
+                try {
+                    AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
+                    mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                    afd.close();
+                    sourceSet = true;
+                } catch (Exception ignored) {
+                }
             }
 
             if (!sourceSet && !"adhan-sounds/makkah.mp3".equals(cleanPath)) {

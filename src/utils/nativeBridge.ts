@@ -68,7 +68,15 @@ interface NativeAdhanSchedulerPlugin {
     voiceId: string;
     audioUrl: string;
     volume?: number;
+    type?: string;
   }): Promise<{scheduledAt: number}>;
+  downloadVoiceToLocal?(opts: {
+    voiceId: string;
+    url: string;
+  }): Promise<{saved: boolean; path?: string}>;
+  deleteLocalVoice?(opts: {
+    voiceId: string;
+  }): Promise<{deleted: boolean}>;
   consumePendingFullScreenAdhan(): Promise<NativeFullScreenAdhanPayload>;
   addListener(
     eventName: 'nativeFullScreenAdhan',
@@ -175,11 +183,46 @@ export async function ensureBrandedNativeChannels(): Promise<void> {
  * and iOS (UNUserNotificationCenter 64-slot queue).
  */
 function normalizeBundledAudioUrl(url: string | undefined, type: string): string {
-  const isLocal = Boolean(url && url.startsWith('/') && !url.startsWith('//'));
-  if (isLocal && url) return url;
+  if (url && url.startsWith('/') && !url.startsWith('//')) return url;
+  if (url && url.startsWith('http')) return url;
   if (type === 'iqamah') return '/audio/iqamah-makkah.mp3';
+  if (type === 'qiyam') return '/audio/tawasih-naqshabandi-1.mp3';
+  if (type === 'pre-adhan') return '/audio/pre-adhan/alafasy-general.mp3';
   if (type === 'adhan' || type === 'test-adhan') return '/adhan-sounds/makkah.mp3';
   return url || '';
+}
+
+export async function downloadNativeVoiceFile(
+  voiceId: string,
+  url: string,
+): Promise<boolean> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return false;
+  }
+  try {
+    const res = await NativeAdhanScheduler.downloadVoiceToLocal?.({voiceId, url});
+    return Boolean(res?.saved);
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteNativeVoiceFile(voiceId: string): Promise<boolean> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return false;
+  }
+  try {
+    const res = await NativeAdhanScheduler.deleteLocalVoice?.({voiceId});
+    return Boolean(res?.deleted);
+  } catch {
+    return false;
+  }
 }
 
 export function isLocalBootPersistenceReady(): boolean {
@@ -206,7 +249,11 @@ export async function syncAlertsToNativePlatform(
   const futureAlerts = alerts
     .filter((a) => a && typeof a.timestamp === 'number' && a.timestamp > now + 1500)
     .map((a) =>
-      a.type === 'adhan' || a.type === 'iqamah' || a.type === 'test-adhan'
+      a.type === 'adhan' ||
+      a.type === 'iqamah' ||
+      a.type === 'qiyam' ||
+      a.type === 'pre-adhan' ||
+      a.type === 'test-adhan'
         ? {...a, audioUrl: normalizeBundledAudioUrl(a.audioUrl, a.type)}
         : a,
     )
@@ -562,12 +609,14 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
   audioUrl: string;
   volume?: number;
   delaySeconds?: number;
+  type?: 'adhan' | 'iqamah' | 'pre-adhan' | 'qiyam';
 }): Promise<number> {
   const delaySeconds = opts.delaySeconds ?? 30;
   const scheduledAt = Date.now() + delaySeconds * 1000;
   const platform = detectRuntimePlatform();
+  const alertType = opts.type || 'adhan';
 
-  const localAudioUrl = normalizeBundledAudioUrl(opts.audioUrl, 'test-adhan');
+  const localAudioUrl = normalizeBundledAudioUrl(opts.audioUrl, alertType);
 
   if (
     platform === 'capacitor-android' &&
@@ -581,6 +630,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
         voiceId: opts.voiceId,
         audioUrl: localAudioUrl,
         volume: opts.volume ?? 1.0,
+        type: alertType,
       });
       return res?.scheduledAt || scheduledAt;
     } catch {
@@ -622,7 +672,7 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
               iconColor: '#C9A227',
               extra: {
                 tag: 'test-adhan-30s',
-                type: 'adhan',
+                type: alertType,
                 audioUrl: localAudioUrl,
                 prayerNameAr: opts.prayerName,
                 voiceId: opts.voiceId,

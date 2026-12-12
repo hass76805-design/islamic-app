@@ -435,476 +435,494 @@ export function getAyahAudioUrl(
   return getSurahAudioUrl(reciterId, surahNumber);
 }
 
-// 30 verified working high-quality Adhan voices (every URL tested HTTP 200/206 audio/mpeg or bundled offline)
-export const ADHAN_VOICES_30: AdhanVoice[] = [
+// ==================== 10 BUNDLED OFFLINE ADHAN VOICES (100% AUTHENTIC SHEIKH == AUDIO FILE) ====================
+export const OFFLINE_ADHAN_VOICES_10: AdhanVoice[] = [
   {
-    id: 'adhan-alafasy',
-    nameAr: 'أذان الشيخ مشاري العفاسي',
+    id: 'muezzin-makkah',
+    nameAr: 'أذان المسجد الحرام — علي أحمد ملا',
+    muezzinAr: 'الشيخ علي أحمد ملا',
+    locationAr: 'مكة المكرمة — متاح أوفلاين ✓',
+    descAr: 'أذان المسجد الحرام الجهوري بصوت الشيخ علي أحمد ملا',
+    url: '/adhan-sounds/makkah.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'adhan',
+  },
+  {
+    id: 'muezzin-alafasy',
+    nameAr: 'أذان الشيخ مشاري راشد العفاسي',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الكويت (يعمل بدون نت)',
-    url: '/audio/adhan-alafasy.mp3',
-    fallbackUrl: '/adhan-sounds/mishary-alafasy.mp3',
+    locationAr: 'الكويت — متاح أوفلاين ✓',
+    descAr: 'أذان ندي خاشع بصوت الشيخ مشاري راشد العفاسي',
+    url: '/adhan-sounds/mishary-alafasy.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 2.4,
+    category: 'adhan',
+  },
+  {
+    id: 'muezzin-jalil',
+    nameAr: 'أذان الشيخ خالد الجليل',
+    muezzinAr: 'الشيخ خالد الجليل',
+    locationAr: 'الرياض — متاح أوفلاين ✓',
+    descAr: 'أذان مؤثر بنبرة حجازية بصوت الشيخ خالد الجليل',
+    url: '/adhan-sounds/khalid-aljalil.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 3.1,
+    category: 'adhan',
+  },
+  {
+    id: 'muezzin-naina',
+    nameAr: 'أذان الشيخ أحمد نعينع',
+    muezzinAr: 'الشيخ أحمد نعينع',
+    locationAr: 'مصر — متاح أوفلاين ✓',
+    descAr: 'الأذان المصري الأصيل بصوت القارئ الدكتور أحمد نعينع',
+    url: '/adhan-sounds/ahmed-naina.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.6,
+    category: 'adhan',
+  },
+  {
+    id: 'muezzin-egyptian',
+    nameAr: 'الأذان المصري الأصيل (إذاعة القاهرة)',
+    muezzinAr: 'الأذان المصري الكلاسيكي',
+    locationAr: 'القاهرة — متاح أوفلاين ✓',
+    descAr: 'أذان القاهرة التراثي الكامل المحفوظ داخل التطبيق',
+    url: '/adhan-sounds/egyptian.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.6,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-madinah-haram',
+    nameAr: 'أذان المسجد النبوي الشريف',
+    muezzinAr: 'مؤذن المسجد النبوي الشريف',
+    locationAr: 'المدينة المنورة — متاح أوفلاين ✓',
+    descAr: 'أذان المسجد النبوي الشريف بنبرة المدينة الهادئة',
+    url: '/audio/adhan-madinah.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 2.2,
+    category: 'adhan',
   },
   {
     id: 'adhan-abdulbasit',
     nameAr: 'أذان الشيخ عبد الباسط عبد الصمد',
     muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
-    locationAr: 'مصر',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Abdulbasit_Abdusamad_1_-_Egypt_(%D8%B9%D8%A8%D8%AF_%D8%A7%D9%84%D8%A8%D8%A7%D8%B3%D8%B7_%D8%B9%D8%A8%D8%AF_%D8%A7%D9%84%D8%B5%D9%85%D8%AF_-_%D9%85%D8%B5%D8%B1).mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    locationAr: 'مصر — متاح أوفلاين ✓',
+    descAr: 'الأذان المجود بصوت الشيخ عبد الباسط عبد الصمد رحمه الله',
+    url: '/adhan-sounds/abdulbasit.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'adhan',
   },
   {
     id: 'adhan-minshawi',
     nameAr: 'أذان الشيخ محمد صديق المنشاوي',
     muezzinAr: 'الشيخ محمد صديق المنشاوي',
-    locationAr: 'مصر',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Mohamed_Siddiq_El-Minshawi_-_Egypt_1_(%D9%85%D8%AD%D9%85%D8%AF_%D8%B5%D8%AF%D9%8A%D9%82_%D8%A7%D9%84%D9%85%D9%86%D8%B4%D8%A7%D9%88%D9%8A_-_%D9%85%D8%B5%D8%B1).mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    locationAr: 'مصر — متاح أوفلاين ✓',
+    descAr: 'الأذان الخاشع بصوت الشيخ محمد صديق المنشاوي رحمه الله',
+    url: '/adhan-sounds/minshawi.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'adhan',
   },
   {
     id: 'adhan-husary',
     nameAr: 'أذان الشيخ محمود خليل الحصري',
     muezzinAr: 'الشيخ محمود خليل الحصري',
-    locationAr: 'القاهرة',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Mahmoud_Khalil_Al_Hussary_-_Cairo_(%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9).mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
-  },
-  {
-    id: 'adhan-ghamdi',
-    nameAr: 'أذان الحرمين — الشيخ سعد الغامدي',
-    muezzinAr: 'الشيخ سعد الغامدي',
-    locationAr: 'السعودية',
-    url: 'https://cdn.aladhan.com/audio/adhans/a7.mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
-  },
-  {
-    id: 'adhan-ajamy',
-    nameAr: 'أذان الشيخ أحمد بن علي العجمي',
-    muezzinAr: 'الشيخ أحمد بن علي العجمي',
-    locationAr: 'السعودية',
-    url: 'https://cdn.aladhan.com/audio/adhans/a9.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-makkah',
-    nameAr: 'أذان المسجد الحرام — علي أحمد ملا',
-    muezzinAr: 'الشيخ علي أحمد ملا',
-    locationAr: 'مكة المكرمة (يعمل بدون نت)',
-    url: '/audio/adhan-makkah.mp3',
-    fallbackUrl: '/adhan-sounds/makkah.mp3',
-  },
-  {
-    id: 'adhan-farooq',
-    nameAr: 'أذان الشيخ فاروق حضراوي',
-    muezzinAr: 'الشيخ فاروق بن عبد الرحمن حضراوي',
-    locationAr: 'المسجد الحرام',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Faruq_Abdul_Rahman_Hadrawe_-_Al_Haram_Al_Maki_(%D9%81%D8%A7%D8%B1%D9%88%D9%82_%D8%B9%D8%A8%D8%AF%D8%A7%D9%84%D8%B1%D8%AD%D9%85%D9%86_%D8%AD%D8%B6%D8%B1%D8%A7%D9%88%D9%8A_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A).mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
+    locationAr: 'القاهرة — متاح أوفلاين ✓',
+    descAr: 'الأذان المتقن بصوت الشيخ محمود خليل الحصري رحمه الله',
+    url: '/adhan-sounds/husary.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
+    category: 'adhan',
   },
   {
     id: 'adhan-qatami',
     nameAr: 'أذان الشيخ ناصر القطامي',
     muezzinAr: 'الشيخ ناصر القطامي',
-    locationAr: 'الرياض',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Nasser_Al_Qatami_-_HQ_(%D9%86%D8%A7%D8%B5%D8%B1_%D8%A7%D9%84%D9%82%D8%B7%D8%A7%D9%85%D9%8A).mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
+    locationAr: 'الرياض — متاح أوفلاين ✓',
+    descAr: 'الأذان المؤثر بصوت الشيخ ناصر القطامي',
+    url: '/adhan-sounds/nasser-alqatami.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'adhan',
   },
+];
+
+// ==================== 20 VERIFIED DOWNLOADABLE ADHAN VOICES (STRICTLY MATCHED SHEIKH == URL) ====================
+export const DOWNLOADABLE_ADHAN_VOICES_20: AdhanVoice[] = [
   {
     id: 'adhan-dosari',
     nameAr: 'أذان الشيخ ياسر الدوسري',
     muezzinAr: 'الشيخ ياسر الدوسري',
-    locationAr: 'مكة المكرمة',
+    locationAr: 'المسجد الحرام — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Yasser_Al-Dosari_-_Saudi_Arabia_(%D9%8A%D8%A7%D8%B3%D8%B1_%D8%A7%D9%84%D8%AF%D9%88%D8%B3%D8%B1%D9%8A_-_%D8%A7%D9%84%D9%85%D9%85%D9%84%D9%83%D8%A9_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9_%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9).mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 1.4,
+    category: 'adhan',
   },
   {
     id: 'adhan-islam-sobhi',
     nameAr: 'أذان القارئ إسلام صبحي',
-    muezzinAr: 'الشيخ إسلام صبحي',
-    locationAr: 'مصر',
+    muezzinAr: 'القارئ إسلام صبحي',
+    locationAr: 'مصر — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/islam-sobhi-01.mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.4,
+    category: 'adhan',
   },
   {
-    id: 'adhan-muaiqly',
-    nameAr: 'أذان الحرم المكي — ماهر المعيقلي',
-    muezzinAr: 'الشيخ ماهر المعيقلي',
-    locationAr: 'المسجد الحرام',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/makkah-haram-01.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-sudais',
-    nameAr: 'أذان الحرم المكي — عبد الرحمن السديس',
-    muezzinAr: 'الشيخ عبد الرحمن السديس',
-    locationAr: 'المسجد الحرام',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/makkah-haram-02.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-shuraim',
-    nameAr: 'أذان الحرم المكي — سعود الشريم',
-    muezzinAr: 'الشيخ سعود الشريم',
-    locationAr: 'المسجد الحرام',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/makkah-haram-03.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-alijaber',
-    nameAr: 'أذان الشيخ علي جابر',
-    muezzinAr: 'الشيخ علي عبد الله جابر',
-    locationAr: 'المسجد الحرام',
-    url: 'https://archive.org/download/azan-iqamah/%D8%A3%D8%B0%D8%A7%D9%86%20%D8%A7%D9%84%D9%81%D8%AC%D8%B1%20%D8%B9%D8%A7%D9%851402%D9%87%D9%80.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-luhaidan',
-    nameAr: 'أذان الشيخ محمد اللحيدان',
-    muezzinAr: 'الشيخ محمد اللحيدان — جامع الراجحي',
-    locationAr: 'الرياض',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Adhan_Masjid_Al_Rajehe_Saudi_Arabia_1_(%D8%A3%D8%B0%D8%A7%D9%86_%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B1%D8%A7%D8%AC%D8%AD%D9%8A_%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9).mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
-  },
-  {
-    id: 'adhan-hatem-farid',
-    nameAr: 'أذان الشيخ حاتم فريد الواعر',
-    muezzinAr: 'الشيخ حاتم فريد الواعر',
-    locationAr: 'مصر',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Adhan_Fajr_Cairo_Egypt_(%D8%A3%D8%B0%D8%A7%D9%86_%D8%A7%D9%84%D9%81%D8%AC%D8%B1_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9_%D9%85%D8%B5%D8%B1).mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
-  },
-  {
-    id: 'adhan-moataz-hamdi',
-    nameAr: 'أذان الشيخ معتز الحمدي',
-    muezzinAr: 'الشيخ معتز الحمدي — المقام المصري',
-    locationAr: 'القاهرة',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/egypt-traditional-01.mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    id: 'adhan-farooq',
+    nameAr: 'أذان الشيخ فاروق حضراوي',
+    muezzinAr: 'الشيخ فاروق بن عبد الرحمن حضراوي',
+    locationAr: 'المسجد الحرام — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Faruq_Abdul_Rahman_Hadrawe_-_Al_Haram_Al_Maki_(%D9%81%D8%A7%D8%B1%D9%88%D9%82_%D8%B9%D8%A8%D8%AF%D8%A7%D9%84%D8%B1%D8%AD%D9%85%D9%86_%D8%AD%D8%B6%D8%B1%D8%A7%D9%88%D9%8A_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.5,
+    category: 'adhan',
   },
   {
     id: 'adhan-qazabri',
     nameAr: 'أذان الشيخ عمر القزابري',
     muezzinAr: 'الشيخ عمر القزابري',
-    locationAr: 'المغرب',
+    locationAr: 'المغرب — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Omar_Al_Kazabri_(%D8%B9%D9%85%D8%B1_%D8%A7%D9%84%D9%82%D8%B2%D8%A7%D8%A8%D8%B1%D9%8A).mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-matroud',
-    nameAr: 'أذان الشيخ عبد الله المطرود',
-    muezzinAr: 'الشيخ عبد الله المطرود',
-    locationAr: 'المدينة المنورة',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/madinah-01.mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 1.8,
+    category: 'adhan',
   },
   {
     id: 'adhan-majed-zamil',
     nameAr: 'أذان الشيخ ماجد الزامل',
     muezzinAr: 'الشيخ ماجد الزامل',
-    locationAr: 'الرياض',
+    locationAr: 'الرياض — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Majid_Al_Zamel_(%D9%85%D8%A7%D8%AC%D8%AF_%D8%A7%D9%84%D8%B2%D8%A7%D9%85%D9%84).mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 2.6,
+    category: 'adhan',
   },
   {
     id: 'adhan-hamad-deghreri',
     nameAr: 'أذان الشيخ حمد الدغريري',
     muezzinAr: 'الشيخ حمد الدغريري',
-    locationAr: 'السعودية',
+    locationAr: 'السعودية — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Hamad_Al_Daghriri_-_HQ_(%D8%AD%D9%85%D8%AF_%D8%A7%D9%84%D8%AF%D8%BA%D8%B1%D9%8A%D8%B1%D9%8A).mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'adhan-ayman-ramadan',
-    nameAr: 'أذان الشيخ أيمن رمضان',
-    muezzinAr: 'الشيخ أيمن رمضان — المسجد النبوي',
-    locationAr: 'المدينة المنورة (يعمل بدون نت)',
-    url: '/audio/adhan-madinah.mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.6,
+    category: 'adhan',
   },
   {
     id: 'adhan-hassan-saleh',
     nameAr: 'أذان الشيخ حسن صالح',
     muezzinAr: 'الشيخ حسن صالح بعلول',
-    locationAr: 'مصر',
+    locationAr: 'مصر — متاح للتحميل',
     url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Hassan_Salah_Baalul_(%D8%AD%D8%B3%D9%86_%D8%B5%D8%A7%D9%84%D8%AD_%D8%A8%D8%B9%D9%84%D9%88%D9%84).mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 2.8,
+    category: 'adhan',
   },
   {
-    id: 'adhan-ayyub',
-    nameAr: 'أذان الشيخ محمد أيوب',
-    muezzinAr: 'الشيخ محمد أيوب',
-    locationAr: 'المدينة المنورة',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Adhan_Al_Haram_Al_Madani_-_Al_Madinah_1_(%D8%A3%D8%B0%D8%A7%D9%86_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D8%AF%D9%86%D9%8A_-_%D8%A7%D9%84%D9%85%D8%AF%D9%8A%D9%86%D8%A9_%D8%A7%D9%84%D9%85%D9%86%D9%88%D8%B1%D8%A9).mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
+    id: 'adhan-refaat-cairo',
+    nameAr: 'أذان الشيخ محمد رفعت',
+    muezzinAr: 'الشيخ محمد رفعت',
+    locationAr: 'القاهرة — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Muhammad_Refaat_-_Cairo_(%D9%85%D8%AD%D9%85%D8%AF_%D8%B1%D9%81%D8%B9%D8%AA_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.4,
+    category: 'adhan',
   },
   {
-    id: 'adhan-aziz-alili',
-    nameAr: 'أذان الشيخ عزيز العليلي',
-    muezzinAr: 'الشيخ عزيز العليلي — المسجد الأقصى',
-    locationAr: 'القدس الشريف',
-    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Adhan_Al_Aqsa_-_Jerusalem_(%D8%A3%D8%B0%D8%A7%D9%86_%D8%A7%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%A3%D9%82%D8%B5%D9%89_-_%D8%A7%D9%84%D9%82%D8%AF%D8%B3).mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
+    id: 'adhan-mustafa-ismail',
+    nameAr: 'أذان الشيخ مصطفى إسماعيل',
+    muezzinAr: 'الشيخ مصطفى إسماعيل',
+    locationAr: 'مصر — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Mustafa_Ismail_-_Egypt_(%D9%85%D8%B5%D8%B7%D9%81%D9%89_%D8%A5%D8%B3%D9%85%D8%A7%D8%B9%D9%8A%D9%84_-_%D9%85%D8%B5%D8%B1).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.7,
+    category: 'adhan',
   },
   {
-    id: 'adhan-rachid-bilal',
-    nameAr: 'أذان الشيخ رشيد بلال',
-    muezzinAr: 'الشيخ رشيد بلال',
-    locationAr: 'المغرب العربي',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/cheb-ali-north-africa-01.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
+    id: 'adhan-naqshabandi-sheikh',
+    nameAr: 'أذان الشيخ سيد النقشبندي',
+    muezzinAr: 'الشيخ سيد النقشبندي',
+    locationAr: 'مصر — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Sheikh_Al_Naqshbandi_(%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%A7%D9%84%D9%86%D9%82%D8%B4%D8%A8%D9%86%D8%AF%D9%89).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 2.1,
+    category: 'adhan',
   },
   {
-    id: 'adhan-idris-abkar',
-    nameAr: 'أذان الشيخ إدريس أبكر',
-    muezzinAr: 'الشيخ إدريس أبكر',
-    locationAr: 'الرياض',
-    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/ahmad-al-nafees-01.mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
+    id: 'adhan-toubar',
+    nameAr: 'أذان الشيخ نصر الدين طوبار',
+    muezzinAr: 'الشيخ نصر الدين طوبار',
+    locationAr: 'مصر — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Nasreddine_Toubar_(%D9%86%D8%B5%D8%B1_%D8%A7%D9%84%D8%AF%D9%8A%D9%86_%D8%B7%D9%88%D8%A8%D8%A7%D8%B1).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 4.0,
+    category: 'adhan',
   },
   {
-    id: 'adhan-khalid-aljalil',
-    nameAr: 'أذان الشيخ خالد الجليل',
-    muezzinAr: 'الشيخ خالد الجليل',
-    locationAr: 'الرياض (يعمل بدون نت)',
-    url: '/adhan-sounds/khalid-aljalil.mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
+    id: 'adhan-zahrani',
+    nameAr: 'أذان الشيخ منصور الزهراني',
+    muezzinAr: 'الشيخ منصور الزهراني',
+    locationAr: 'السعودية — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Mansur_Al_Zahrane_-_HQ_(%D9%85%D9%86%D8%B5%D9%88%D8%B1_%D8%A7%D9%84%D8%B2%D9%87%D8%B1%D8%A7%D9%86%D9%8A).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.7,
+    category: 'adhan',
   },
   {
-    id: 'adhan-ahmed-naina',
-    nameAr: 'أذان الشيخ أحمد نعينع',
-    muezzinAr: 'الشيخ أحمد نعينع',
-    locationAr: 'مصر (يعمل بدون نت)',
-    url: '/adhan-sounds/ahmed-naina.mp3',
-    fallbackUrl: '/adhan-sounds/egyptian.mp3',
+    id: 'adhan-nafees',
+    nameAr: 'أذان الشيخ أحمد النفيس',
+    muezzinAr: 'الشيخ أحمد النفيس',
+    locationAr: 'الكويت — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Ahmad_Al_Nafees_(%D8%A3%D8%AD%D9%85%D8%AF_%D8%A7%D9%84%D9%86%D9%81%D9%8A%D8%B3).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.3,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-wadi-yamani',
+    nameAr: 'أذان الشيخ وديع اليمني',
+    muezzinAr: 'الشيخ وديع اليمني',
+    locationAr: 'اليمن — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Wadi_Al_Yamani_(%D9%88%D8%AF%D9%8A%D8%B9_%D8%A7%D9%84%D9%8A%D9%85%D9%86%D9%8A).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.1,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-taha-junayd',
+    nameAr: 'أذان القارئ محمد طه الجنيد',
+    muezzinAr: 'القارئ محمد طه الجنيد',
+    locationAr: 'البحرين — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Taha_Al_Junayd_(%D8%B7%D9%87_%D8%A7%D9%84%D8%AC%D9%86%D9%8A%D8%AF).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.5,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-shuaisha',
+    nameAr: 'أذان الشيخ أبو العينين شعيشع',
+    muezzinAr: 'الشيخ أبو العينين شعيشع',
+    locationAr: 'القاهرة — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Abul_Ainain_Shuaisha_-_Cairo_(%D8%A3%D8%A8%D9%88_%D8%A7%D9%84%D8%B9%D9%8A%D9%86%D9%8A%D9%86_%D8%B4%D8%B9%D9%8A%D8%B4%D8%B9_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.5,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-sharqawi',
+    nameAr: 'أذان الشيخ أدهم الشرقاوي',
+    muezzinAr: 'الشيخ أدهم الشرقاوي',
+    locationAr: 'مصر — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Adham_Al_Sharqawe_(%D8%A3%D8%AF%D9%87%D9%85_%D8%A7%D9%84%D8%B4%D8%B1%D9%82%D8%A7%D9%88%D9%8A).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 5.9,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-nasser-obaid',
+    nameAr: 'أذان الشيخ ناصر العبيد',
+    muezzinAr: 'الشيخ ناصر العبيد',
+    locationAr: 'السعودية — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Nasser_Al_Obaid_1_(%D9%86%D8%A7%D8%B5%D8%B1_%D8%A7%D9%84%D8%B9%D8%A8%D9%8A%D8%AF).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 4.6,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-nayf-fedah',
+    nameAr: 'أذان الشيخ نايف فداح (الحرم المكي)',
+    muezzinAr: 'الشيخ نايف فداح',
+    locationAr: 'المسجد الحرام — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Nayf_Fedah_-_Al_Haram_Al_Maki_(%D9%86%D8%A7%D9%8A%D9%81_%D9%81%D8%AF%D8%A7%D8%AD_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A).mp3',
+    isOfflineBundled: false,
+    estimatedMb: 0.4,
+    category: 'adhan',
+  },
+  {
+    id: 'adhan-salman-utaybi',
+    nameAr: 'أذان الشيخ سلمان العتيبي',
+    muezzinAr: 'الشيخ سلمان العتيبي',
+    locationAr: 'الرياض — متاح للتحميل',
+    url: 'https://raw.githubusercontent.com/mohsalvi/adhan-audio/main/general/salman-al-utaybi-01.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.6,
+    category: 'adhan',
   },
 ];
 
-export const ADHAN_VOICES_9: AdhanVoice[] = ADHAN_VOICES_30.slice(0, 9);
-export const ADHAN_VOICES_3: AdhanVoice[] = ADHAN_VOICES_30.slice(0, 3);
-
-export const MUEZZIN_POPUP_VOICES_5: AdhanVoice[] = [
-  {
-    id: 'muezzin-makkah',
-    nameAr: 'الحرم المكي — علي أحمد ملا',
-    muezzinAr: 'أذان الحرم المكي الشريف',
-    locationAr: 'مكة المكرمة (أوفلاين)',
-    url: '/adhan-sounds/makkah.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'muezzin-alafasy',
-    nameAr: 'الشيخ مشاري راشد العفاسي',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الكويت (أوفلاين)',
-    url: '/adhan-sounds/mishary-alafasy.mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
-  },
-  {
-    id: 'muezzin-jalil',
-    nameAr: 'الشيخ خالد الجليل',
-    muezzinAr: 'الشيخ خالد الجليل',
-    locationAr: 'الرياض (أوفلاين)',
-    url: '/adhan-sounds/khalid-aljalil.mp3',
-    fallbackUrl: '/audio/adhan-alafasy.mp3',
-  },
-  {
-    id: 'muezzin-naina',
-    nameAr: 'الشيخ أحمد نعينع',
-    muezzinAr: 'الشيخ أحمد نعينع',
-    locationAr: 'مصر (أوفلاين)',
-    url: '/adhan-sounds/ahmed-naina.mp3',
-    fallbackUrl: '/audio/adhan-makkah.mp3',
-  },
-  {
-    id: 'muezzin-egyptian',
-    nameAr: 'الأذان المصري الأصيل',
-    muezzinAr: 'الأذان المصري الأصيل',
-    locationAr: 'القاهرة (أوفلاين)',
-    url: '/adhan-sounds/egyptian.mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
-  },
+// 30 Total Authentic Adhan Voices = 10 Bundled Offline + 20 Optional Downloadable
+export const ADHAN_VOICES_30: AdhanVoice[] = [
+  ...OFFLINE_ADHAN_VOICES_10,
+  ...DOWNLOADABLE_ADHAN_VOICES_20,
 ];
+
+export const ADHAN_VOICES_9: AdhanVoice[] = OFFLINE_ADHAN_VOICES_10.slice(0, 9);
+export const ADHAN_VOICES_3: AdhanVoice[] = OFFLINE_ADHAN_VOICES_10.slice(0, 3);
+export const MUEZZIN_POPUP_VOICES_5: AdhanVoice[] = OFFLINE_ADHAN_VOICES_10.slice(0, 5);
+export const LOCAL_ADHAN_VOICES: AdhanVoice[] = OFFLINE_ADHAN_VOICES_10;
 
 const LEGACY_ADHAN_ID_ALIASES: Record<string, string> = {
-  'adhan-madinah': 'adhan-ayyub',
-  'adhan-aqsa': 'adhan-aziz-alili',
-  'adhan-egypt': 'adhan-moataz-hamdi',
-  'adhan-fajr': 'adhan-ayman-ramadan',
-  'adhan-istanbul': 'adhan-farooq',
-  'adhan-sham': 'adhan-alijaber',
-  'adhan-haramain': 'adhan-makkah',
-  'adhan-refaat': 'adhan-abdulbasit',
-  'adhan-naqshabandi': 'adhan-minshawi',
-  'adhan-bukhari': 'adhan-ayyub',
-  'adhan-reis': 'adhan-farooq',
-  'adhan-shaker': 'adhan-makkah',
-  'adhan-khoja': 'adhan-makkah',
-  'adhan-afifi': 'adhan-matroud',
-  'adhan-imran': 'adhan-ayman-ramadan',
-  'adhan-quba': 'adhan-ayyub',
+  'adhan-makkah': 'muezzin-makkah',
+  'adhan-alafasy': 'muezzin-alafasy',
+  'adhan-khalid-aljalil': 'muezzin-jalil',
+  'adhan-ahmed-naina': 'muezzin-naina',
+  'adhan-ayman-ramadan': 'adhan-madinah-haram',
+  'adhan-madinah': 'adhan-madinah-haram',
+  'adhan-haramain': 'muezzin-makkah',
+  'adhan-refaat': 'adhan-refaat-cairo',
+  'adhan-naqshabandi': 'adhan-naqshabandi-sheikh',
   'adhan-azhar': 'adhan-husary',
-  'adhan-amr': 'adhan-ahmed-naina',
+  'adhan-amr': 'muezzin-naina',
   'adhan-zayed': 'adhan-dosari',
   'adhan-maghreb': 'adhan-qazabri',
-  'adhan-ramadan-fajr': 'adhan-alafasy',
+  'adhan-ramadan-fajr': 'muezzin-alafasy',
+  'adhan-fajr': 'adhan-madinah-haram',
+  'adhan-shaker': 'muezzin-makkah',
+  'adhan-khoja': 'muezzin-makkah',
+  'adhan-imran': 'adhan-madinah-haram',
+  'adhan-egypt': 'muezzin-egyptian',
 };
 
-export const LOCAL_ADHAN_VOICES: AdhanVoice[] = [
-  ...MUEZZIN_POPUP_VOICES_5,
-  {
-    id: 'adhan-ayman-ramadan',
-    nameAr: 'أذان المسجد النبوي — الشيخ أيمن رمضان',
-    muezzinAr: 'الشيخ أيمن رمضان — المسجد النبوي',
-    locationAr: 'المدينة المنورة (ملف صوتي داخل التطبيق)',
-    url: '/audio/adhan-madinah.mp3',
-    fallbackUrl: '/audio/adhan-madinah.mp3',
-  },
-  {
-    id: 'adhan-alafasy',
-    nameAr: 'أذان الشيخ مشاري العفاسي (النسخة الكاملة)',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الكويت (ملف صوتي داخل التطبيق)',
-    url: '/audio/adhan-alafasy.mp3',
-    fallbackUrl: '/adhan-sounds/mishary-alafasy.mp3',
-  },
-  {
-    id: 'adhan-makkah',
-    nameAr: 'أذان المسجد الحرام — علي أحمد ملا',
-    muezzinAr: 'الشيخ علي أحمد ملا',
-    locationAr: 'مكة المكرمة (ملف صوتي داخل التطبيق)',
-    url: '/audio/adhan-makkah.mp3',
-    fallbackUrl: '/adhan-sounds/makkah.mp3',
-  },
-];
-
-export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
-  {
-    id: 'iqamah-alafasy',
-    nameAr: 'إقامة الحرم المكي (ملف داخل التطبيق)',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الإقامة الشرعية — بدون نت',
-    descAr: 'صوت الإقامة الشرعية فقط — قد قامت الصلاة (ملف محلي)',
-    url: '/audio/iqamah-makkah.mp3',
-    fallbackUrl: '/audio/iqamah-makkah.mp3',
-  },
-  {
-    id: 'iqamah-ghamdi',
-    nameAr: 'إقامة المسجد النبوي (ملف داخل التطبيق)',
-    muezzinAr: 'الشيخ سعد الغامدي',
-    locationAr: 'الإقامة الشرعية — بدون نت',
-    descAr: 'صوت الإقامة الشرعية فقط بصوت خاشع (ملف محلي)',
-    url: '/audio/iqamah-madinah.mp3',
-    fallbackUrl: '/audio/iqamah-madinah.mp3',
-  },
-  {
-    id: 'iqamah-abdulbasit',
-    nameAr: 'إقامة الحرم الشريف (ملف داخل التطبيق)',
-    muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
-    locationAr: 'الإقامة الشرعية — بدون نت',
-    descAr: 'صوت الإقامة الشرعية فقط بنبرة خاشعة (ملف محلي)',
-    url: '/audio/iqamah-haram.mp3',
-    fallbackUrl: '/audio/iqamah-haram.mp3',
-  },
-];
-
-function forceBundledLocalVoice(voice: AdhanVoice, defaultLocalUrl: string): AdhanVoice {
-  const isLocal = (u?: string) => Boolean(u && u.startsWith('/') && !u.startsWith('//'));
-  const localUrl = isLocal(voice.url)
-    ? voice.url
-    : isLocal(voice.fallbackUrl)
-      ? voice.fallbackUrl!
-      : defaultLocalUrl;
-  const localFallback = isLocal(voice.fallbackUrl)
-    ? voice.fallbackUrl!
-    : localUrl;
-  return {
-    ...voice,
-    url: localUrl,
-    fallbackUrl: localFallback,
-  };
-}
-
+// Strictly truthful resolution: NEVER swap a Sheikh's ID/name onto another Sheikh's MP3 file
 export function resolveAdhanVoiceById(id?: string | null): AdhanVoice {
   if (!id || id === 'unselected') {
-    return MUEZZIN_POPUP_VOICES_5[0];
+    return OFFLINE_ADHAN_VOICES_10[0];
   }
   const normalized = LEGACY_ADHAN_ID_ALIASES[id] || id;
   const found =
-    LOCAL_ADHAN_VOICES.find((v) => v.id === normalized) ||
     ADHAN_VOICES_30.find((v) => v.id === normalized) ||
-    MUEZZIN_POPUP_VOICES_5[0];
-  return forceBundledLocalVoice(found, '/adhan-sounds/makkah.mp3');
+    OFFLINE_ADHAN_VOICES_10[0];
+  return found;
 }
 
-// الإقامة الحقيقية فقط ("قد قامت الصلاة") — ملفات محلية داخل التطبيق بدون نت
-export const IQAMAH_VOICES_10: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
+// ==================== IQAMAH OFFLINE VOICES (TRUTHFULLY LABELED RECORDINGS) ====================
+export const LOCAL_IQAMAH_VOICES: AdhanVoice[] = [
+  {
+    id: 'iqamah-makkah',
+    nameAr: 'إقامة المسجد الحرام — مكة المكرمة',
+    muezzinAr: 'مؤذن المسجد الحرام',
+    locationAr: 'مكة المكرمة — متاح أوفلاين ✓',
+    descAr: 'صوت الإقامة الشرعية من الحرم المكي — قد قامت الصلاة (ملف محلي)',
+    url: '/audio/iqamah-makkah.mp3',
+    fallbackUrl: '/audio/iqamah-makkah.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
+    category: 'iqamah',
+  },
+  {
+    id: 'iqamah-madinah',
+    nameAr: 'إقامة المسجد النبوي — المدينة المنورة',
+    muezzinAr: 'مؤذن المسجد النبوي',
+    locationAr: 'المدينة المنورة — متاح أوفلاين ✓',
+    descAr: 'صوت الإقامة الشرعية من المسجد النبوي الشريف (ملف محلي)',
+    url: '/audio/iqamah-madinah.mp3',
+    fallbackUrl: '/audio/iqamah-madinah.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
+    category: 'iqamah',
+  },
+  {
+    id: 'iqamah-haram',
+    nameAr: 'إقامة الحرم الشريف — الصيغة الشرعية',
+    muezzinAr: 'مؤذن الحرم الشريف',
+    locationAr: 'الحرم الشريف — متاح أوفلاين ✓',
+    descAr: 'صوت الإقامة الشرعية بنبرة هادئة واضحة (ملف محلي)',
+    url: '/audio/iqamah-haram.mp3',
+    fallbackUrl: '/audio/iqamah-haram.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
+    category: 'iqamah',
+  },
+];
 
-export const IQAMAH_VOICES_3: AdhanVoice[] = IQAMAH_VOICES_10;
+export const IQAMAH_VOICES_10: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
+export const IQAMAH_VOICES_3: AdhanVoice[] = LOCAL_IQAMAH_VOICES;
 
 const LEGACY_IQAMAH_ALIASES: Record<string, string> = {
-  'iqamah-makkah': 'iqamah-alafasy',
-  'iqamah-madinah': 'iqamah-ghamdi',
-  'iqamah-haram': 'iqamah-abdulbasit',
-  'iqamah-qatami': 'iqamah-alafasy',
+  'iqamah-alafasy': 'iqamah-makkah',
+  'iqamah-ghamdi': 'iqamah-madinah',
+  'iqamah-abdulbasit': 'iqamah-haram',
+  'iqamah-qatami': 'iqamah-makkah',
 };
 
 export function resolveIqamahVoiceById(id?: string | null): AdhanVoice {
   if (!id) return LOCAL_IQAMAH_VOICES[0];
   const normalized = LEGACY_IQAMAH_ALIASES[id] || id;
-  const found =
-    LOCAL_IQAMAH_VOICES.find((v) => v.id === normalized) || LOCAL_IQAMAH_VOICES[0];
-  return forceBundledLocalVoice(found, '/audio/iqamah-makkah.mp3');
+  return (
+    LOCAL_IQAMAH_VOICES.find((v) => v.id === normalized) ||
+    LOCAL_IQAMAH_VOICES[0]
+  );
 }
 
-// تنبيه قبل الصلاة بصوت شيوخ حقيقي — العفاسي، الغامدي، عبد الباسط، وإلا صلاتي (بدون رنات أو نغمات)
-export const PRE_ADHAN_VOICES_10: Array<{
-  id: string;
-  nameAr: string;
-  muezzinAr: string;
-  locationAr: string;
-  descAr: string;
-  url: string;
-  fallbackUrl: string;
-}> = [
+// ==================== 5 PRE-ADHAN OFFLINE SHEIKH VOICES (ZERO ROBOT / ZERO CHIME) ====================
+export const PRE_ADHAN_VOICES_5: AdhanVoice[] = [
   {
     id: 'pre-sheikh-alafasy',
-    nameAr: 'الشيخ مشاري راشد العفاسي (اقتربت صلاة...)',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ مشاري راشد العفاسي',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'صوت شيخ حقيقي (أوفلاين)',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
     descAr: 'نداء واضح: اقتربت صلاة الفجر / الظهر / العصر / المغرب / العشاء قبل الموعد',
     url: '/audio/pre-adhan/alafasy-general.mp3',
     fallbackUrl: '/audio/pre-adhan/alafasy-general.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.2,
+    category: 'pre-adhan',
   },
   {
     id: 'pre-sheikh-ghamdi',
-    nameAr: 'الشيخ سعد الغامدي (اقتربت صلاة...)',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ سعد الغامدي',
     muezzinAr: 'الشيخ سعد الغامدي',
-    locationAr: 'صوت شيخ حقيقي (أوفلاين)',
-    descAr: 'نداء خاشع وهادئ قبل موعد كل صلاة',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'نداء خاشع وهادئ قبل موعد كل صلاة بـ 10 دقائق',
     url: '/audio/pre-adhan/ghamdi-general.mp3',
     fallbackUrl: '/audio/pre-adhan/ghamdi-general.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.2,
+    category: 'pre-adhan',
   },
   {
     id: 'pre-sheikh-abdulbasit',
-    nameAr: 'الشيخ عبد الباسط عبد الصمد (اقتربت صلاة...)',
+    nameAr: 'تنبيه قبل الصلاة — الشيخ عبد الباسط عبد الصمد',
     muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
-    locationAr: 'صوت شيخ حقيقي (أوفلاين)',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
     descAr: 'نداء وقور بنبرة مصرية أصيلة قبل موعد كل صلاة',
     url: '/audio/pre-adhan/abdulbasit-general.mp3',
     fallbackUrl: '/audio/pre-adhan/abdulbasit-general.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.2,
+    category: 'pre-adhan',
   },
   {
     id: 'pre-sheikh-illa-salati',
     nameAr: 'إلا صلاتي ما أخليها — الشيخ مشاري العفاسي',
     muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'صوت شيخ حقيقي (أوفلاين)',
-    descAr: 'أنشودة التذكير الشهيرة: إلا صلاتي ما أخليها هي حياتي ودنيتي فيها',
+    locationAr: 'صوت شيخ حقيقي — متاح أوفلاين ✓',
+    descAr: 'تذكير روحي: إلا صلاتي ما أخليها هي حياتي ودنيتي فيها',
     url: '/audio/pre-adhan/illa-salati.mp3',
-    fallbackUrl: '/audio/pre-adhan-illa-salati.mp3',
+    fallbackUrl: '/audio/pre-adhan/illa-salati.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'pre-adhan',
+  },
+  {
+    id: 'pre-sheikh-hisn',
+    nameAr: 'استغفار ودعاء التهيؤ للصلاة — حصن المسلم',
+    muezzinAr: 'حصن المسلم',
+    locationAr: 'أدعية مأثورة — متاح أوفلاين ✓',
+    descAr: 'تهيئة القلب بالاستغفار والذكر قبل دخول وقت الصلاة',
+    url: '/audio/pre-istighfar.mp3',
+    fallbackUrl: '/audio/pre-istighfar.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'pre-adhan',
   },
 ];
 
-export const PRE_ADHAN_VOICES_3 = PRE_ADHAN_VOICES_10;
+export const PRE_ADHAN_VOICES_10 = PRE_ADHAN_VOICES_5;
+export const PRE_ADHAN_VOICES_3 = PRE_ADHAN_VOICES_5;
 
 const LEGACY_PRE_ADHAN_ALIASES: Record<string, string> = {
   'pre-chime': 'pre-sheikh-alafasy',
@@ -913,11 +931,11 @@ const LEGACY_PRE_ADHAN_ALIASES: Record<string, string> = {
   'pre-illa-salati': 'pre-sheikh-illa-salati',
 };
 
-export function resolvePreAdhanVoiceById(id?: string | null) {
-  if (!id) return PRE_ADHAN_VOICES_10[0];
+export function resolvePreAdhanVoiceById(id?: string | null): AdhanVoice {
+  if (!id) return PRE_ADHAN_VOICES_5[0];
   const normalized = LEGACY_PRE_ADHAN_ALIASES[id] || id;
   return (
-    PRE_ADHAN_VOICES_10.find((p) => p.id === normalized) || PRE_ADHAN_VOICES_10[0]
+    PRE_ADHAN_VOICES_5.find((p) => p.id === normalized) || PRE_ADHAN_VOICES_5[0]
   );
 }
 
@@ -929,9 +947,13 @@ export function getPreAdhanAudioUrl(
   if (norm === 'pre-sheikh-illa-salati') {
     return '/audio/pre-adhan/illa-salati.mp3';
   }
-  const pKey = prayerKey && ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].includes(prayerKey)
-    ? prayerKey
-    : 'general';
+  if (norm === 'pre-sheikh-hisn') {
+    return '/audio/pre-istighfar.mp3';
+  }
+  const pKey =
+    prayerKey && ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].includes(prayerKey)
+      ? prayerKey
+      : 'general';
   if (norm === 'pre-sheikh-ghamdi') {
     return `/audio/pre-adhan/ghamdi-${pKey}.mp3`;
   }
@@ -939,6 +961,72 @@ export function getPreAdhanAudioUrl(
     return `/audio/pre-adhan/abdulbasit-${pKey}.mp3`;
   }
   return `/audio/pre-adhan/alafasy-${pKey}.mp3`;
+}
+
+// ==================== 5 QIYAM AL-LAYL VOICES (2 OFFLINE + 3 VERIFIED DOWNLOADABLE) ====================
+export const QIYAM_VOICES_5: AdhanVoice[] = [
+  {
+    id: 'qiyam-naqshabandi',
+    nameAr: 'ابتهال مولاي إني ببابك قد بسطت يدي',
+    muezzinAr: 'الشيخ سيد النقشبندي',
+    locationAr: 'ابتهالات السحر — متاح أوفلاين ✓',
+    descAr: 'ابتهال خاشع لقيام الليل الساعة ١٠:٠٠ م بدون إنترنت',
+    url: '/audio/tawasih-naqshabandi-1.mp3',
+    fallbackUrl: '/audio/tawasih-naqshabandi-1.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 3.6,
+    category: 'qiyam',
+  },
+  {
+    id: 'qiyam-istighfar',
+    nameAr: 'أدعية السحر والاستغفار — حصن المسلم',
+    muezzinAr: 'حصن المسلم',
+    locationAr: 'دعاء قيام الليل — متاح أوفلاين ✓',
+    descAr: 'استغفار وأدعية التهجد وقيام الليل المحفوظة داخل التطبيق',
+    url: '/audio/pre-istighfar.mp3',
+    fallbackUrl: '/audio/pre-istighfar.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
+    category: 'qiyam',
+  },
+  {
+    id: 'qiyam-alafasy',
+    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي',
+    muezzinAr: 'الشيخ مشاري راشد العفاسي',
+    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
+    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي (يا أيها المزمل قم الليل)',
+    url: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1/073.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.7,
+    category: 'qiyam',
+  },
+  {
+    id: 'qiyam-dosari',
+    nameAr: 'سورة المزمل (قيام الليل) — ياسر الدوسري',
+    muezzinAr: 'الشيخ ياسر الدوسري',
+    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
+    descAr: 'سورة المزمل كاملة بصوت الشيخ ياسر الدوسري إمام الحرم المكي',
+    url: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/073.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.4,
+    category: 'qiyam',
+  },
+  {
+    id: 'qiyam-muaiqly',
+    nameAr: 'سورة المزمل (قيام الليل) — ماهر المعيقلي',
+    muezzinAr: 'الشيخ ماهر المعيقلي',
+    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
+    descAr: 'سورة المزمل كاملة بصوت الشيخ ماهر المعيقلي إمام الحرم المكي',
+    url: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r3/073.mp3',
+    isOfflineBundled: false,
+    estimatedMb: 3.6,
+    category: 'qiyam',
+  },
+];
+
+export function resolveQiyamVoiceById(id?: string | null): AdhanVoice {
+  if (!id) return QIYAM_VOICES_5[0];
+  return QIYAM_VOICES_5.find((q) => q.id === id) || QIYAM_VOICES_5[0];
 }
 
 // التواشيح وتكبيرات العيد محفوظة هنا للمعاينة المكتبية فقط ولا تُستخدم في شاشة التنبيهات
@@ -1159,22 +1247,29 @@ export function resolveSalawatTrackById(id?: string | null): SalawatAudioTrack {
 }
 
 export const ADHAN_TONE_DESCRIPTIONS: Record<string, {maqamAr: string; paceFactor: number}> = {
-  'adhan-makkah': {maqamAr: 'النغمة: المقام المكي الجَهوري (الحجاز)', paceFactor: 1.0},
-  'adhan-alafasy': {maqamAr: 'النغمة: نبرة العفاسي الندية (الراست)', paceFactor: 1.0},
-  'adhan-abdulbasit': {maqamAr: 'النغمة: الأذان المصري الخاشع — عبد الباسط', paceFactor: 0.96},
-  'adhan-minshawi': {maqamAr: 'النغمة: تلاوة الأذان الخاشعة — المنشاوي', paceFactor: 0.96},
-  'adhan-husary': {maqamAr: 'النغمة: الأذان المتقن — الحصري', paceFactor: 0.96},
-  'adhan-ghamdi': {maqamAr: 'النغمة: نبرة الحرمين — سعد الغامدي', paceFactor: 0.98},
-  'adhan-ajamy': {maqamAr: 'النغمة: أداء أحمد بن علي العجمي', paceFactor: 1.0},
-  'iqamah-alafasy': {maqamAr: 'إقامة الشيخ مشاري راشد العفاسي — الإقامة فقط', paceFactor: 1.0},
-  'iqamah-ghamdi': {maqamAr: 'إقامة الشيخ سعد الغامدي — الإقامة فقط', paceFactor: 1.0},
-  'iqamah-abdulbasit': {maqamAr: 'إقامة الشيخ عبد الباسط عبد الصمد — الإقامة فقط', paceFactor: 1.0},
-  'iqamah-qatami': {maqamAr: 'إقامة الشيخ ناصر القطامي — الإقامة فقط', paceFactor: 1.0},
-  'muezzin-makkah': {maqamAr: 'النغمة: أذان الحرم المكي الشريف (بدون نت)', paceFactor: 1.0},
-  'muezzin-naina': {maqamAr: 'النغمة: الشيخ أحمد نعينع (بدون نت)', paceFactor: 0.98},
-  'muezzin-jalil': {maqamAr: 'النغمة: الشيخ خالد الجليل (بدون نت)', paceFactor: 1.0},
-  'muezzin-alafasy': {maqamAr: 'النغمة: الشيخ مشاري راشد العفاسي (بدون نت)', paceFactor: 1.0},
-  'muezzin-egyptian': {maqamAr: 'النغمة: الأذان المصري الأصيل (بدون نت)', paceFactor: 0.96},
+  'muezzin-makkah': {maqamAr: 'النغمة: المقام المكي الجَهوري — علي أحمد ملا', paceFactor: 1.0},
+  'muezzin-alafasy': {maqamAr: 'النغمة: نبرة الشيخ مشاري العفاسي الندية', paceFactor: 1.0},
+  'muezzin-jalil': {maqamAr: 'النغمة: أذان الشيخ خالد الجليل الخاشع', paceFactor: 1.0},
+  'muezzin-naina': {maqamAr: 'النغمة: أذان الشيخ أحمد نعينع المصري', paceFactor: 0.98},
+  'muezzin-egyptian': {maqamAr: 'النغمة: الأذان المصري التراثي (إذاعة القاهرة)', paceFactor: 0.96},
+  'adhan-madinah-haram': {maqamAr: 'النغمة: أذان المسجد النبوي الشريف', paceFactor: 0.98},
+  'adhan-abdulbasit': {maqamAr: 'النغمة: الأذان المجود — الشيخ عبد الباسط عبد الصمد', paceFactor: 0.96},
+  'adhan-minshawi': {maqamAr: 'النغمة: الأذان الخاشع — الشيخ محمد صديق المنشاوي', paceFactor: 0.96},
+  'adhan-husary': {maqamAr: 'النغمة: الأذان المتقن — الشيخ محمود خليل الحصري', paceFactor: 0.96},
+  'adhan-qatami': {maqamAr: 'النغمة: أذان الشيخ ناصر القطامي', paceFactor: 0.98},
+  'iqamah-makkah': {maqamAr: 'إقامة المسجد الحرام — مكة المكرمة', paceFactor: 1.0},
+  'iqamah-madinah': {maqamAr: 'إقامة المسجد النبوي — المدينة المنورة', paceFactor: 1.0},
+  'iqamah-haram': {maqamAr: 'إقامة الحرم الشريف — الصيغة الشرعية', paceFactor: 1.0},
+  'pre-sheikh-alafasy': {maqamAr: 'نداء ما قبل الصلاة — الشيخ مشاري راشد العفاسي', paceFactor: 1.0},
+  'pre-sheikh-ghamdi': {maqamAr: 'نداء ما قبل الصلاة — الشيخ سعد الغامدي', paceFactor: 1.0},
+  'pre-sheikh-abdulbasit': {maqamAr: 'نداء ما قبل الصلاة — الشيخ عبد الباسط عبد الصمد', paceFactor: 1.0},
+  'pre-sheikh-illa-salati': {maqamAr: 'إلا صلاتي — الشيخ مشاري العفاسي', paceFactor: 1.0},
+  'pre-sheikh-hisn': {maqamAr: 'استغفار وذكر قبل الصلاة — حصن المسلم', paceFactor: 1.0},
+  'qiyam-naqshabandi': {maqamAr: 'ابتهال السحر وقيام الليل — الشيخ سيد النقشبندي', paceFactor: 1.0},
+  'qiyam-istighfar': {maqamAr: 'أدعية السحر والاستغفار — حصن المسلم', paceFactor: 1.0},
+  'qiyam-alafasy': {maqamAr: 'سورة المزمل — الشيخ مشاري راشد العفاسي', paceFactor: 1.0},
+  'qiyam-dosari': {maqamAr: 'سورة المزمل — الشيخ ياسر الدوسري', paceFactor: 1.0},
+  'qiyam-muaiqly': {maqamAr: 'سورة المزمل — الشيخ ماهر المعيقلي', paceFactor: 1.0},
 };
 
 export const FAMOUS_SURAHS_30: FamousSurahItem[] = [

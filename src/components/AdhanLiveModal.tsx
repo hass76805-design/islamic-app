@@ -25,27 +25,38 @@ import {
   ADHAN_TONE_DESCRIPTIONS,
   IQAMAH_VOICES_3,
   POST_ADHAN_DUA,
+  PRE_ADHAN_VOICES_5,
+  QIYAM_VOICES_5,
 } from '../data/reciters';
-import {AdhanVoice, PrayerScheduleItem} from '../types';
+import {AdhanVoice, PrayerKey, PrayerScheduleItem} from '../types';
 import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
+import {AdhanFullScreen} from './AdhanFullScreen';
+import {IqamahScreen} from './IqamahScreen';
+import {PreAdhanAlertScreen} from './PreAdhanAlertScreen';
+import {QiyamAlLaylScreen} from './QiyamAlLaylScreen';
 
 interface AdhanLiveModalProps {
   prayerNameAr: string;
+  prayerKey?: PrayerKey;
   voice: AdhanVoice;
   cityAr: string;
   countryAr: string;
   now: Date;
   schedule?: PrayerScheduleItem[];
-  mode?: 'adhan' | 'iqamah' | 'dua' | 'tawasih' | 'eid';
+  mode?: 'pre-adhan' | 'adhan' | 'iqamah' | 'qiyam' | 'dua' | 'tawasih' | 'eid';
   isPreview?: boolean;
   postAdhanDuaEnabled?: boolean;
   iqamahVoice?: AdhanVoice;
   iqamahMinutes?: number;
+  preAdhanVoice?: AdhanVoice;
+  preAdhanMinutes?: number;
+  qiyamVoice?: AdhanVoice;
+  qiyamTimeLabelAr?: string;
   adhanVolume?: number;
   iqamahVolume?: number;
   postAdhanDuaVoice?: AdhanVoice;
@@ -121,11 +132,132 @@ function buildEidLines(): string[] {
 
 export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   prayerNameAr,
+  prayerKey,
   voice,
   cityAr,
   countryAr,
   now,
   mode = 'adhan',
+  isPreview = false,
+  postAdhanDuaEnabled = true,
+  iqamahVoice,
+  iqamahMinutes = 20,
+  preAdhanVoice,
+  preAdhanMinutes = 10,
+  qiyamVoice,
+  qiyamTimeLabelAr = '١٠:٠٠ مساءً',
+  adhanVolume = 100,
+  iqamahVolume = 100,
+  postAdhanDuaVoice,
+  postAdhanDuaDelaySeconds = 135,
+  onConfirmPrayed,
+  isPrayerConfirmed = false,
+  onSnooze5Min,
+  onClose,
+  onPlayPostAzkar,
+}) => {
+  if (mode === 'pre-adhan') {
+    return (
+      <PreAdhanAlertScreen
+        prayerNameAr={prayerNameAr}
+        prayerKey={prayerKey}
+        voice={preAdhanVoice || voice || PRE_ADHAN_VOICES_5[0]}
+        cityAr={cityAr}
+        countryAr={countryAr}
+        now={now}
+        preAdhanMinutes={preAdhanMinutes}
+        volumePercent={adhanVolume}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (mode === 'adhan') {
+    return (
+      <AdhanFullScreen
+        prayerNameAr={prayerNameAr}
+        voice={voice}
+        cityAr={cityAr}
+        countryAr={countryAr}
+        now={now}
+        isPreview={isPreview}
+        adhanVolume={adhanVolume}
+        onConfirmPrayed={onConfirmPrayed}
+        isPrayerConfirmed={isPrayerConfirmed}
+        onSnooze5Min={onSnooze5Min}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (mode === 'iqamah') {
+    return (
+      <IqamahScreen
+        prayerNameAr={prayerNameAr}
+        iqamahVoice={iqamahVoice || voice || IQAMAH_VOICES_3[0]}
+        cityAr={cityAr}
+        countryAr={countryAr}
+        now={now}
+        iqamahVolume={iqamahVolume}
+        iqamahMinutes={iqamahMinutes}
+        isPreview={isPreview}
+        onConfirmPrayed={onConfirmPrayed}
+        isPrayerConfirmed={isPrayerConfirmed}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (mode === 'qiyam') {
+    return (
+      <QiyamAlLaylScreen
+        voice={qiyamVoice || voice || QIYAM_VOICES_5[0]}
+        cityAr={cityAr}
+        countryAr={countryAr}
+        now={now}
+        qiyamTimeLabelAr={qiyamTimeLabelAr}
+        volumePercent={adhanVolume}
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <AdhanLibraryMediaModal
+      prayerNameAr={prayerNameAr}
+      voice={voice}
+      cityAr={cityAr}
+      countryAr={countryAr}
+      now={now}
+      mode={mode}
+      isPreview={isPreview}
+      postAdhanDuaEnabled={postAdhanDuaEnabled}
+      iqamahVoice={iqamahVoice}
+      iqamahMinutes={iqamahMinutes}
+      adhanVolume={adhanVolume}
+      iqamahVolume={iqamahVolume}
+      postAdhanDuaVoice={postAdhanDuaVoice}
+      postAdhanDuaDelaySeconds={postAdhanDuaDelaySeconds}
+      onConfirmPrayed={onConfirmPrayed}
+      isPrayerConfirmed={isPrayerConfirmed}
+      onSnooze5Min={onSnooze5Min}
+      onClose={onClose}
+      onPlayPostAzkar={onPlayPostAzkar}
+    />
+  );
+};
+
+const AdhanLibraryMediaModal: React.FC<
+  Omit<AdhanLiveModalProps, 'mode'> & {
+    mode: 'adhan' | 'iqamah' | 'dua' | 'tawasih' | 'eid';
+  }
+> = ({
+  prayerNameAr,
+  voice,
+  cityAr,
+  countryAr,
+  now,
+  mode = 'dua',
   isPreview = false,
   postAdhanDuaEnabled = true,
   iqamahVoice,

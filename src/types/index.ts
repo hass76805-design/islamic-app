@@ -100,6 +100,9 @@ export interface AdhanVoice {
   url: string;
   fallbackUrl?: string;
   descAr?: string;
+  isOfflineBundled?: boolean;
+  estimatedMb?: number;
+  category?: 'adhan' | 'iqamah' | 'pre-adhan' | 'qiyam' | 'dua';
 }
 
 export interface FamousSurahItem {
@@ -384,6 +387,7 @@ export interface AppSettings {
   preferredSalawatTrack?: string;
   adhanVolume?: number;
   iqamahVolume?: number;
-  qiyamTimeMode?: '2am' | 'before_fajr';
+  qiyamTimeMode?: '10pm' | '2am' | 'before_fajr';
+  preferredQiyamSound?: string;
   autoLocationEnabled?: boolean;
 }

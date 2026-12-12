@@ -100,7 +100,7 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "revision": "e29331195c6d45afd4e058387bd2b253"
   }, {
     "url": "index.html",
-    "revision": "1fe401a5fe51f301133a26adbe6d438a"
+    "revision": "56d6bf5367fa4fc04bf1baa105083f92"
   }, {
     "url": "icon.svg",
     "revision": "2d30a0f66eead5f6b4d579d97f73b596"
@@ -429,10 +429,10 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "audio/pre-adhan/abdulbasit-asr.mp3",
     "revision": "cac574480a73462606d6aa706c9f1176"
   }, {
-    "url": "assets/style-QJvGqj-M.css",
+    "url": "assets/style-UGXAcyZf.css",
     "revision": null
   }, {
-    "url": "assets/index.vite-DOWblAHw.js",
+    "url": "assets/index.vite-BcCPQ-ZW.js",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG-20261206-WA5347_7ad88323.jpg",
@@ -444,8 +444,14 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "assets/aistudio/IMG-20261120-WA4940_5880b328.jpg",
     "revision": null
   }, {
+    "url": "adhan-sounds/nasser-alqatami.mp3",
+    "revision": "61ec31313be708b9680db0fb89f6e2cf"
+  }, {
     "url": "adhan-sounds/mishary-alafasy.mp3",
     "revision": "bac1b999ef00add2364054e8592046b2"
+  }, {
+    "url": "adhan-sounds/minshawi.mp3",
+    "revision": "e2eb1ac48eda365a5caf8138ed32331a"
   }, {
     "url": "adhan-sounds/makkah.mp3",
     "revision": "96a615f6423f81d4d665146288819047"
@@ -453,11 +459,17 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "adhan-sounds/khalid-aljalil.mp3",
     "revision": "5902938f3fa04a89cf00e5c21f5e5049"
   }, {
+    "url": "adhan-sounds/husary.mp3",
+    "revision": "87f58725cd9fbcb7da4189913de875b5"
+  }, {
     "url": "adhan-sounds/egyptian.mp3",
     "revision": "19496951716fdb8bd768312c94fdde03"
   }, {
     "url": "adhan-sounds/ahmed-naina.mp3",
     "revision": "c060263585f251660cc31d220e797cc1"
+  }, {
+    "url": "adhan-sounds/abdulbasit.mp3",
+    "revision": "80c8e82137a6ef4ba1b69ab57cf0d8ee"
   }, {
     "url": "adhan-sw.js",
     "revision": "74e08fdf9551eb092ce505044ab1fd8e"
@@ -483,11 +495,17 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "pwa-512x512.png",
     "revision": "abb21f1444da91aca161f287f7739a06"
   }, {
+    "url": "adhan-sounds/abdulbasit.mp3",
+    "revision": "80c8e82137a6ef4ba1b69ab57cf0d8ee"
+  }, {
     "url": "adhan-sounds/ahmed-naina.mp3",
     "revision": "c060263585f251660cc31d220e797cc1"
   }, {
     "url": "adhan-sounds/egyptian.mp3",
     "revision": "19496951716fdb8bd768312c94fdde03"
+  }, {
+    "url": "adhan-sounds/husary.mp3",
+    "revision": "87f58725cd9fbcb7da4189913de875b5"
   }, {
     "url": "adhan-sounds/khalid-aljalil.mp3",
     "revision": "5902938f3fa04a89cf00e5c21f5e5049"
@@ -495,8 +513,14 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
     "url": "adhan-sounds/makkah.mp3",
     "revision": "96a615f6423f81d4d665146288819047"
   }, {
+    "url": "adhan-sounds/minshawi.mp3",
+    "revision": "e2eb1ac48eda365a5caf8138ed32331a"
+  }, {
     "url": "adhan-sounds/mishary-alafasy.mp3",
     "revision": "bac1b999ef00add2364054e8592046b2"
+  }, {
+    "url": "adhan-sounds/nasser-alqatami.mp3",
+    "revision": "61ec31313be708b9680db0fb89f6e2cf"
   }, {
     "url": "audio/adhan-alafasy.mp3",
     "revision": "bac1b999ef00add2364054e8592046b2"
