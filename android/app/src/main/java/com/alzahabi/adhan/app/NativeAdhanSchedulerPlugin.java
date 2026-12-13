@@ -28,6 +28,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
 
     public static final String PREFS_NAME = "alzahabi_native_alerts_prefs";
     public static final String KEY_ALERTS_JSON = "alerts_json";
+    public static final String KEY_PRAYER_CONFIG_JSON = "prayer_config_json";
     public static final String KEY_DISMISSED_JSON = "dismissed_prayers_json";
     public static final String KEY_SCHEDULED_IDS = "scheduled_request_codes";
     public static final String KEY_SALAWAT_ENABLED = "salawat_enabled";
@@ -219,6 +220,33 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void savePrayerConfig(PluginCall call) {
+        try {
+            String configJson = call.getString("configJson", "{}");
+            Context ctx = getContext();
+            if (ctx != null) {
+                SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().putString(KEY_PRAYER_CONFIG_JSON, configJson).apply();
+            }
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("saved", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void ensurePrayerService(PluginCall call) {
+        try {
+            PrayerService.startSafely(getContext());
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("started", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void scheduleAllAlerts(PluginCall call) {
         String alertsJson = call.getString("alertsJson", "[]");
         Context ctx = getContext();
@@ -226,6 +254,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         prefs.edit().putString(KEY_ALERTS_JSON, alertsJson).apply();
 
         int scheduled = scheduleAlertsFromStorage(ctx);
+        PrayerService.startSafely(ctx);
         JSObject ret = new JSObject();
         ret.put("scheduled", scheduled);
         call.resolve(ret);
@@ -404,21 +433,8 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     ) {
         if (am == null || ctx == null || broadcastPi == null) return;
         boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
-        boolean useAlarmClock =
-            canExact
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
-                && ("adhan".equals(type) || "test-adhan".equals(type) || "iqamah".equals(type) || "qiyam".equals(type));
-
         try {
-            if (useAlarmClock) {
-                Intent showIntent = new Intent(ctx, MainActivity.class);
-                showIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                int showFlags = PendingIntent.FLAG_UPDATE_CURRENT |
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-                PendingIntent showPi = PendingIntent.getActivity(ctx, (reqCode ^ 0x400000) & 0x7fffffff, showIntent, showFlags);
-                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(ts, showPi);
-                am.setAlarmClock(info, broadcastPi);
-            } else if (canExact) {
+            if (canExact) {
                 AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
             } else {
                 AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
@@ -429,6 +445,48 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    public static int recalculateAndScheduleNative(Context ctx) {
+        return recalculateAndScheduleNative(ctx, false);
+    }
+
+    public static int recalculateAndScheduleNative(Context ctx, boolean forceRecalculate) {
+        if (ctx == null) return 0;
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String existingAlerts = prefs.getString(KEY_ALERTS_JSON, "");
+            String configJson = prefs.getString(KEY_PRAYER_CONFIG_JSON, "");
+
+            boolean hasFutureAlerts = false;
+            if (!forceRecalculate && existingAlerts != null && !existingAlerts.isEmpty()) {
+                long now = System.currentTimeMillis();
+                JSONArray arr = new JSONArray(existingAlerts);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && item.optLong("timestamp", 0L) > now + 1500L) {
+                        hasFutureAlerts = true;
+                        break;
+                    }
+                }
+            }
+
+            if (forceRecalculate || !hasFutureAlerts) {
+                if (configJson != null && !configJson.trim().isEmpty()) {
+                    String freshJson = PrayerTimeNativeCalculator.generateNativeAlertsJson(configJson);
+                    if (freshJson != null && !freshJson.equals("[]")) {
+                        prefs.edit().putString(KEY_ALERTS_JSON, freshJson).apply();
+                    }
+                } else if (!hasFutureAlerts) {
+                    String cairoFallbackJson = PrayerTimeNativeCalculator.generateNativeAlertsJson("{}");
+                    if (cairoFallbackJson != null && !cairoFallbackJson.equals("[]")) {
+                        prefs.edit().putString(KEY_ALERTS_JSON, cairoFallbackJson).apply();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return scheduleAlertsFromStorage(ctx);
     }
 
     public static void cancelExistingAlarms(Context ctx) {

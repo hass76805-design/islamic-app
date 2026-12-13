@@ -107,13 +107,16 @@ import {
 import {processPendingDownloadsIfReady} from './services/downloadManager';
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
+  AdhanSixPermissionKey,
   areMilitaryAdhanPermissionsGranted,
+  CAIRO_DEFAULT_COORDS,
   captureLocationOnceIfNeeded,
   getMissingAdhanPermissionsList,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
   markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
   getOrCreateGlobalAudioContext,
+  openAdhanPermissionSystemPage,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
@@ -125,12 +128,14 @@ import {
 import {
   consumePendingNativeFullScreenAdhan,
   dismissNativePrayerReminder,
+  ensureNativePrayerService,
   getDesktopBridge,
   setNativeSalawatConfig,
   stopActiveNativeAdhan,
   subscribeNativeFullScreenAdhan,
   subscribeNativeLocalNotificationEvents,
   syncAlertsToNativePlatform,
+  syncNativePrayerConfig,
   triggerBrandedNativeNotification,
 } from './utils/nativeBridge';
 
@@ -197,10 +202,11 @@ function persistFiredAlert(key: string) {
   }
 }
 
-const DEFAULT_BENI_SUEF_CITY: UserLocation =
-  PRESET_CITIES.find((c) => c.city === 'بني سويف') ||
-  PRESET_CITIES.find((c) => c.city === 'القاهرة') ||
-  PRESET_CITIES[7];
+const DEFAULT_CAIRO_CITY: UserLocation =
+  PRESET_CITIES.find((c) => c.city === 'القاهرة') || {
+    ...CAIRO_DEFAULT_COORDS,
+    isGps: false,
+  };
 
 const DEFAULT_SETTINGS: AppSettings = {
   calculationMethod: 'UmmAlQura',
@@ -332,7 +338,7 @@ function AppContent({
 
   const [location, setLocation] = useLocalStorage<UserLocation>(
     'ana_muslim_location',
-    DEFAULT_BENI_SUEF_CITY,
+    DEFAULT_CAIRO_CITY,
   );
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -618,30 +624,23 @@ function AppContent({
     return () => setRootBackHandler(null);
   }, [navigateBackFromStack]);
 
-  // Ensure initial non-GPS default migrates cleanly to Cairo + Egyptian method
+  // Ensure non-GPS default cleanly points to Cairo if user hasn't picked a city or GPS is off
   const cairoInitRef = useRef(false);
   useEffect(() => {
     if (cairoInitRef.current || typeof window === 'undefined') return;
     cairoInitRef.current = true;
     try {
-      if (window.localStorage.getItem('alzahabi_cairo_default_v2') !== '1') {
-        window.localStorage.setItem('alzahabi_cairo_default_v2', '1');
-        if (!location.isGps && location.city === 'مكة المكرمة') {
-          setLocation(DEFAULT_BENI_SUEF_CITY);
-          setSettings((s) => ({
-            ...s,
-            calculationMethod: s.calculationMethod || 'UmmAlQura',
-            preAdhanMinutes: 10,
-            preferredPreAdhanSound: 'pre-sheikh-alafasy',
-            lockScreenKeepAlive: true,
-            prayerConfirmReminderEnabled: true,
-          }));
+      void ensureNativePrayerService();
+      if (window.localStorage.getItem('alzahabi_cairo_default_v3') !== '1') {
+        window.localStorage.setItem('alzahabi_cairo_default_v3', '1');
+        if (!location.isGps && (location.city === 'مكة المكرمة' || location.city === 'بني سويف')) {
+          setLocation(DEFAULT_CAIRO_CITY);
         }
       }
     } catch {
       // ignore storage failure
     }
-  }, [location.isGps, location.city, setLocation, setSettings]);
+  }, [location.isGps, location.city, setLocation]);
 
   // Unlock Web Audio cleanly on first user interaction (no silent looping WAV to avoid speaker hiss)
   const unlockAudioEngine = useCallback(() => {
@@ -1674,7 +1673,32 @@ function AppContent({
     const activeSalawatTrack = resolveSalawatTrackById(
       settings.preferredSalawatTrack,
     );
-    // Always sync upcoming alerts to native Android (AlarmManager), iOS (LocalNotifications), and Electron Desktop
+    // Always sync upcoming alerts and native offline recalculation config to Android/iOS/Desktop
+    void syncNativePrayerConfig({
+      latitude: location.latitude || CAIRO_DEFAULT_COORDS.latitude,
+      longitude: location.longitude || CAIRO_DEFAULT_COORDS.longitude,
+      city: location.city || CAIRO_DEFAULT_COORDS.city,
+      calculationMethod: settings.calculationMethod || 'UmmAlQura',
+      madhab: settings.madhab || 'Shafi',
+      dstEnabled: Boolean(settings.dstEnabled),
+      adhanEnabled: Boolean(settings.adhanEnabled),
+      preAdhanEnabled: Boolean(settings.preAdhanEnabled ?? true),
+      preAdhanMinutes: settings.preAdhanMinutes ?? 10,
+      iqamahEnabled: Boolean(settings.iqamahEnabled ?? true),
+      iqamahMinutes: iqamahDelayMin,
+      qiyamEnabled: Boolean(settings.qiyamEnabled ?? true),
+      qiyamTimeMode: settings.qiyamTimeMode || '10pm',
+      prayerOffsets: settings.prayerOffsets || DEFAULT_PRAYER_OFFSETS,
+      enabledPrayers: settings.enabledPrayers || {},
+      perPrayerAdhan: settings.perPrayerAdhan || {},
+      preferredAdhan: settings.preferredAdhan,
+      perPrayerIqamah: settings.perPrayerIqamah || {},
+      preferredIqamah: settings.preferredIqamah,
+      preferredPreAdhanSound: settings.preferredPreAdhanSound,
+      preferredQiyamSound: settings.preferredQiyamSound,
+      adhanVolume: adhanVolRatio,
+      iqamahVolume: iqamahVolRatio,
+    });
     void syncAlertsToNativePlatform(alerts);
     void setNativeSalawatConfig(
       Boolean(settings.salawatReminderEnabled),
@@ -2305,6 +2329,32 @@ function AppContent({
     }));
   }, [unlockAudioEngine, setLocation, setSettings]);
 
+  const handleActivateSinglePermission = useCallback(
+    async (key: AdhanSixPermissionKey) => {
+      unlockAudioEngine();
+      try {
+        const snap = await openAdhanPermissionSystemPage(key, ({latitude, longitude}) => {
+          markLocationSavedOnce();
+          const nearest = findNearestCity(latitude, longitude);
+          setLocation({
+            latitude,
+            longitude,
+            city: nearest.city,
+            country: nearest.country,
+            isGps: true,
+          });
+        });
+        setAdhanPermSnapshot(snap);
+        setAdhanPermChecked(true);
+      } catch {
+        // never crash if system settings activity is missing
+      } finally {
+        void syncAllRealPermissions();
+      }
+    },
+    [unlockAudioEngine, setLocation, syncAllRealPermissions],
+  );
+
   const handleRequestGps = useCallback(() => {
     setGpsLoading(true);
     setGpsError(null);
@@ -2884,6 +2934,7 @@ function AppContent({
               onOpenQuranTest={handleOpenQuranTest}
               onOpenMoreSubPage={handleOpenMoreSubPage}
               missingPermissions={missingPermissionsList}
+              onActivatePermission={(k) => void handleActivateSinglePermission(k)}
             />
           )}
 

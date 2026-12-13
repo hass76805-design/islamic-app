@@ -45,8 +45,8 @@ import {
 } from '../types';
 import {
   AppPermissionKey,
-  formatShortPermissionBadgeAr,
   OPEN_SETTINGS_STEPS_AR,
+  openNativeBootAutostartSettings,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
@@ -313,78 +313,38 @@ export const MoreView: React.FC<MoreViewProps> = ({
         )}
         {subPage === 'settings' && (
           <div className="space-y-3">
-            {/* Quick Navigate to Dedicated 6-Card Permissions Page */}
-            <button
-              type="button"
-              onClick={() => onSelectSubPage('permissions')}
-              className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-3xl border-2 border-[#C9A227] bg-[#0A0802] p-4 text-right text-white shadow-xl active:scale-[0.98]"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/20 text-[#FCE38A]">
-                  <ShieldCheck className="h-6 w-6" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold text-[#FCE38A]">
-                    شاشة «فعّل الأذان صح» (٦ أذونات)
-                  </h3>
-                  <p className="truncate text-xs text-zinc-300">
-                    كل إذن في بطاقة منفصلة: الإشعارات، المنبه الدقيق، التراكب، البطارية، الخلفية، والموقع
-                  </p>
-                </div>
-              </div>
-              <ChevronLeft className="h-5 w-5 shrink-0 text-[#C9A227]" />
-            </button>
-
-            {/* Real System & Background Permissions Card */}
-            <div className="space-y-2.5 rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
-                    <ShieldCheck className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      الأذونات الحقيقية للنظام والتشغيل بالخلفية
-                    </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                      حالة أذونات الهاتف الرسمية (مفعل بالأخضر / غير مفعل بالأحمر مع طلب الإذن)
-                    </p>
-                  </div>
-                </div>
-              </div>
+            {/* Compact System Permissions & Auto-Start Card */}
+            <div className="space-y-2 rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 dark:bg-[#050505]">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-[#FCE38A]">
+                أذونات الأذان والتشغيل التلقائي
+              </h3>
 
               {permSnap && (
-                <div className="space-y-2 text-xs font-bold">
+                <div className="space-y-1.5 text-xs font-bold">
                   {(
                     [
                       'notifications',
-                      'location',
                       'exactAlarm',
-                      'battery',
                       'overlay',
-                      'doNotDisturb',
+                      'battery',
+                      'backgroundActivity',
+                      'location',
                     ] as AppPermissionKey[]
                   ).map((key) => {
                     const st = permSnap[key];
-                    const isGranted = st?.granted;
-                    const badgeLabel = st
-                      ? formatShortPermissionBadgeAr(st.status)
-                      : 'غير مفعل - اضغط للتفعيل';
+                    const isGranted = Boolean(st?.granted);
                     return (
                       <div
                         key={key}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/30 bg-black/40 p-2.5 text-right"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/30 bg-black/75 px-3 py-1.5 text-right"
                       >
-                        <span className="text-xs font-extrabold text-white">
-                          {st?.nameAr || key}
+                        <span className="truncate text-xs font-bold text-white">
+                          {st?.nameAr || key} {isGranted ? '✅' : '❌'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (st?.status === 'denied') {
-                              const opened = await openNativeOrBrowserSettings();
-                              if (!opened) setShowPermSteps(true);
-                            } else {
+                        {!isGranted && (
+                          <button
+                            type="button"
+                            onClick={async () => {
                               if (key === 'location') {
                                 onRequestGps();
                               }
@@ -400,18 +360,12 @@ export const MoreView: React.FC<MoreViewProps> = ({
                                 setShowPermSteps(true);
                               }
                               setPermSnap(await readRealPermissionsSnapshot());
-                            }
-                          }}
-                          className={`min-h-[38px] shrink-0 rounded-xl px-3 text-xs font-extrabold transition active:scale-95 ${
-                            isGranted
-                              ? 'bg-emerald-600 text-white shadow-[0_0_12px_rgba(16,185,129,0.3)]'
-                              : st?.status === 'unsupported'
-                                ? 'border border-amber-500/50 bg-amber-950/60 text-amber-200'
-                                : 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.4)]'
-                          }`}
-                        >
-                          {badgeLabel}
-                        </button>
+                            }}
+                            className="min-h-[30px] shrink-0 rounded-lg bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95"
+                          >
+                            فعّل
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -420,11 +374,11 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onSelectSubPage('permissions')}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
+                onClick={() => void openNativeBootAutostartSettings()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>فتح شاشة «فعّل الأذان صح» (خطوة بخطوة)</span>
+                <span>فعّل التشغيل التلقائي</span>
               </button>
 
               {permSnap &&
@@ -435,10 +389,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
                       const opened = await openNativeOrBrowserSettings();
                       if (!opened) setShowPermSteps((v) => !v);
                     }}
-                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/70 bg-rose-950/30 px-3 text-xs font-extrabold text-rose-500 dark:text-rose-300"
+                    className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/70 bg-rose-950/30 px-3 text-xs font-extrabold text-rose-500 dark:text-rose-300"
                   >
                     <Settings className="h-4 w-4" />
-                    <span>افتح الإعدادات واسمح بالأذونات المحظورة</span>
+                    <span>افتح إعدادات التطبيق</span>
                   </button>
                 )}
 

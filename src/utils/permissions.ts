@@ -896,6 +896,13 @@ async function ensureNativeAdhanChannels() {
   }
 }
 
+export const CAIRO_DEFAULT_COORDS = {
+  latitude: 30.0444,
+  longitude: 31.2357,
+  city: 'القاهرة',
+  country: 'مصر',
+};
+
 export const BENI_SUEF_COORDS = {
   latitude: 29.0661,
   longitude: 31.0994,
@@ -948,10 +955,10 @@ export function areFirstFourAdhanPermissionsGranted(
 
 const ADHAN_SIX_LABELS_AR: Record<AdhanSixPermissionKey, string> = {
   notifications: 'الإشعارات',
-  exactAlarm: 'المنبه الدقيق (Exact Alarm)',
+  exactAlarm: 'المنبه الدقيق',
   overlay: 'الظهور فوق التطبيقات',
   battery: 'تجاهل تحسين البطارية',
-  backgroundActivity: 'التشغيل في الخلفية والتشغيل التلقائي',
+  backgroundActivity: 'التشغيل بالخلفية والتلقائي',
   location: 'الموقع',
 };
 

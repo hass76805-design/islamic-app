@@ -52,66 +52,44 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
   useEffect(() => {
     let cancelled = false;
 
-    // Reveal the two lines right after the 2.5s slow-motion float-up completes
     const textTimer = window.setTimeout(() => {
       if (!cancelled) {
         setShowTexts(true);
       }
-    }, 2500);
+    }, 900);
 
-    // Hard safety ceiling so splash never blocks app entry
+    // Hard 2-second cap — always enters Home automatically
     maxCeilingTimerRef.current = window.setTimeout(() => {
       finishSplash();
-    }, 9500);
+    }, 2000);
 
-    const audio = new Audio(LOCAL_ALAFASY_SPLASH_URL);
-    audio.volume = 1;
-    audio.preload = 'auto';
-    audioRef.current = audio;
-
-    // If audio is blocked by autoplay policy or fails offline, exit right after logo animation + text reveal (~3.8s)
-    const offlineFallbackTimer = window.setTimeout(() => {
-      if (!finishedRef.current && audio.paused) {
-        finishSplash();
-      }
-    }, 3800);
-
-    let triedRemote = false;
-    audio.onended = () => {
-      finishSplash();
-    };
-    audio.onerror = () => {
-      if (
-        !triedRemote &&
-        typeof navigator !== 'undefined' &&
-        navigator.onLine
-      ) {
-        triedRemote = true;
-        audio.src = REMOTE_ALAFASY_SPLASH_URL;
-        audio.load();
-        startAlafasyAudio(audio);
-        return;
-      }
-      window.setTimeout(() => finishSplash(), 1200);
-    };
-
-    startAlafasyAudio(audio);
+    try {
+      const audio = new Audio(LOCAL_ALAFASY_SPLASH_URL);
+      audio.volume = 1;
+      audio.preload = 'auto';
+      audioRef.current = audio;
+      startAlafasyAudio(audio);
+    } catch {
+      // Never block splash if WebView audio fails
+    }
 
     return () => {
       cancelled = true;
       window.clearTimeout(textTimer);
-      window.clearTimeout(offlineFallbackTimer);
       if (maxCeilingTimerRef.current) {
         window.clearTimeout(maxCeilingTimerRef.current);
       }
       if (audioRef.current) {
-        audioRef.current.pause();
+        try {
+          audioRef.current.pause();
+        } catch {
+          // ignore
+        }
         audioRef.current = null;
       }
     };
   }, [finishSplash, startAlafasyAudio]);
 
-  // If browser blocked autoplay without gesture, tapping once plays Alafasy immediately
   const handleSplashTap = () => {
     if (finishedRef.current) return;
     const audio = audioRef.current;
@@ -133,19 +111,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
           className="fixed inset-0 z-[99999] flex w-full flex-col items-center justify-center overflow-hidden bg-[#000000] px-6 text-center select-none"
           aria-label="البرنامج الإسلامي الأزهري"
         >
-          {/* Ambient golden glow synced with 2.5s slow-motion float */}
           <motion.div
             initial={{opacity: 0.25, scale: 0.9}}
             animate={{opacity: 0.65, scale: 1.15}}
-            transition={{duration: 2.5, ease: 'easeOut'}}
+            transition={{duration: 1.3, ease: 'easeOut'}}
             className="pointer-events-none absolute h-[82vmin] w-[82vmin] rounded-full bg-[radial-gradient(circle,rgba(218,175,45,0.46)_0%,rgba(201,162,39,0.16)_46%,rgba(0,0,0,0)_74%)]"
           />
 
-          {/* Single Centered 1024x1024 High-Quality PNG Icon — floats smoothly up & scales 1.0 -> 1.15 over 2.5s */}
           <motion.div
             initial={{scale: 1, y: 0}}
             animate={{scale: 1.15, y: -34}}
-            transition={{duration: 2.5, ease: 'easeOut'}}
+            transition={{duration: 1.3, ease: 'easeOut'}}
             onAnimationComplete={() => setShowTexts(true)}
             className="relative flex flex-col items-center"
           >
@@ -158,11 +134,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
             </div>
           </motion.div>
 
-          {/* Text revealed strictly once AFTER the 2.5s icon animation completes */}
           <motion.div
             initial={{opacity: 0, y: 12}}
             animate={showTexts ? {opacity: 1, y: -8} : {opacity: 0, y: 12}}
-            transition={{duration: 0.45, ease: 'easeOut'}}
+            transition={{duration: 0.35, ease: 'easeOut'}}
             className="relative z-10 mt-6 flex max-w-md flex-col items-center gap-2.5"
           >
             <p className="font-quran text-2xl leading-relaxed font-extrabold text-[#FCE38A] drop-shadow-[0_2px_14px_rgba(201,162,39,0.48)] sm:text-3xl">

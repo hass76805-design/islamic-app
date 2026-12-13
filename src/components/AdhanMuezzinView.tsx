@@ -2,14 +2,12 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlarmClock,
   ArrowLeft,
-  BatteryCharging,
   BellRing,
   Check,
   ChevronDown,
   Clock,
   Cloud,
   Download,
-  Layers,
   MapPin,
   Moon,
   Navigation,
@@ -73,15 +71,13 @@ import {
   captureLocationOnceIfNeeded,
   getMissingAdhanPermissionsList,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
-  isNativeCapacitorAndroid,
-  isNativeCapacitorIos,
   markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
   openAdhanPermissionSystemPage,
+  openNativeBootAutostartSettings,
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
-  RealPermissionStatus,
   requestRealLocationPermission,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
@@ -98,6 +94,7 @@ import {
   precomputeMonthlyPrayerCache,
 } from '../utils/prayerTimes';
 import {AdhanLiveModal} from './AdhanLiveModal';
+import {CompactPermissionsBox} from './CompactPermissionsBox';
 
 interface AdhanMuezzinViewProps {
   now: Date;
@@ -1052,81 +1049,45 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     id: AdhanSixPermissionKey;
     permKey: AdhanSixPermissionKey;
     title: string;
-    subtitle: string;
-    androidOnly: boolean;
     granted: boolean;
-    status?: RealPermissionStatus;
-    icon: React.ReactNode;
   }> = [
     {
       id: 'notifications',
       permKey: 'notifications',
-      title: '١. الإشعارات',
-      subtitle: 'صفحة إشعارات التطبيق الرسمية حتى مع إغلاقه',
-      androidOnly: false,
+      title: 'الإشعارات',
       granted: Boolean(permSnapshot?.notifications.granted),
-      status: permSnapshot?.notifications.status,
-      icon: <BellRing className="h-4 w-4 text-[#F6D365]" />,
     },
     {
       id: 'exactAlarm',
       permKey: 'exactAlarm',
-      title: '٢. المنبه الدقيق (Exact Alarm)',
-      subtitle: 'أساسي للأذان وقيام الليل في الثانية المحددة',
-      androidOnly: true,
+      title: 'المنبه الدقيق',
       granted: Boolean(permSnapshot?.exactAlarm.granted),
-      status: permSnapshot?.exactAlarm.status,
-      icon: <AlarmClock className="h-4 w-4 text-[#F6D365]" />,
     },
     {
       id: 'overlay',
       permKey: 'overlay',
-      title: '٣. الظهور فوق التطبيقات',
-      subtitle: 'عشان الأذان يظهر فوق قفل الشاشة وفوق أي تطبيق',
-      androidOnly: true,
+      title: 'الظهور فوق التطبيقات',
       granted: Boolean(permSnapshot?.overlay.granted),
-      status: permSnapshot?.overlay.status,
-      icon: <Layers className="h-4 w-4 text-[#F6D365]" />,
     },
     {
       id: 'battery',
       permKey: 'battery',
-      title: '٤. تجاهل تحسين البطارية',
-      subtitle: 'عشان الموبايل ميقتلش الأذان في الخلفية',
-      androidOnly: true,
+      title: 'تجاهل تحسين البطارية',
       granted: Boolean(permSnapshot?.battery.granted),
-      status: permSnapshot?.battery.status,
-      icon: <BatteryCharging className="h-4 w-4 text-[#F6D365]" />,
     },
     {
       id: 'backgroundActivity',
       permKey: 'backgroundActivity',
-      title: '٥. التشغيل في الخلفية والتشغيل التلقائي',
-      subtitle: 'تشغيل الأذان وقيام الليل في الخلفية وإعادة الجدولة',
-      androidOnly: true,
+      title: 'التشغيل بالخلفية والتلقائي',
       granted: backgroundReady,
-      status: permSnapshot?.backgroundActivity.status,
-      icon: <ShieldCheck className="h-4 w-4 text-[#F6D365]" />,
     },
     {
       id: 'location',
       permKey: 'location',
-      title: '٦. الموقع',
-      subtitle: 'تحديد مدينتك ومواقيت الصلاة والقبلة بدقة',
-      androidOnly: false,
+      title: 'الموقع',
       granted: locationSavedOnce,
-      status: permSnapshot?.location.status,
-      icon: <MapPin className="h-4 w-4 text-[#F6D365]" />,
     },
   ];
-
-  const getPermBadgeText = (status: RealPermissionStatus | undefined, androidOnly: boolean) => {
-    if (status === 'granted') return 'متفعل ✅';
-    if (androidOnly && !isNativeCapacitorAndroid() && !isNativeCapacitorIos()) {
-      return 'Android APK';
-    }
-    return 'فعّل الآن';
-  };
 
   return (
     <div
@@ -1206,34 +1167,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </button>
           </div>
 
-          {missingPermissionsList.length > 0 && (
-            <section className="rounded-2xl border-2 border-red-500/70 bg-[#230B0B]/95 p-3 text-white shadow-lg">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-red-200">
-                    تنبيه: {missingPermissionsList.length} إذن مش متفعل للأذان وقيام الليل
-                  </p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-zinc-200">
-                    ناقص: {missingPermissionsList.map((p) => p.labelAr).join(' · ')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onOpenPermissionsScreen) {
-                    onOpenPermissionsScreen();
-                  } else {
-                    setSubScreen('settings');
-                  }
-                }}
-                className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#F6D365] to-[#D4A738] px-3 text-xs font-black text-[#0B231A] active:scale-[0.98]"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>افتح شاشة «فعّل الأذان صح»</span>
-              </button>
-            </section>
-          )}
+          <CompactPermissionsBox
+            missingPermissions={missingPermissionsList}
+            onActivatePermission={(k) => void handleRequestSinglePermission(k)}
+          />
 
           {/* ==================== HERO CLOCK + DATE + NEXT PRAYER ==================== */}
           <section className="relative overflow-hidden rounded-[22px] border-[1.5px] border-[#C9A227]/80 bg-gradient-to-b from-[#133529] to-[#0D281F] shadow-[0_14px_34px_rgba(0,0,0,0.42)]">
@@ -1572,58 +1509,6 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 : 'جرب الاذان بعد 30 ثانية'}
             </span>
           </button>
-
-          {/* ==================== 6 ADHAN PERMISSIONS PANEL (ON MAIN ADHAN SECTION) ==================== */}
-          <section className="rounded-2xl border border-[#C9A227]/50 bg-[#102E23]/95 p-3 shadow-lg">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
-                <h3 className="text-xs font-extrabold text-[#F6D365]">
-                  أذونات الأذان وقيام الليل (٦ كروت)
-                </h3>
-              </div>
-              {onOpenPermissionsScreen && (
-                <button
-                  type="button"
-                  onClick={onOpenPermissionsScreen}
-                  className="rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2 py-1 text-[10px] font-extrabold text-[#FCE38A]"
-                >
-                  فعّل الأذان صح
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 gap-1.5">
-              {adhanSixPermissionsList.map((perm) => (
-                <div
-                  key={perm.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/30 bg-[#0C241B] px-2.5 py-1.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0">{perm.icon}</span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-extrabold text-white">
-                        {perm.title}
-                      </p>
-                      <p className="truncate text-[10px] text-[#D6CEB8]/75">
-                        {perm.subtitle}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleRequestSinglePermission(perm.permKey)}
-                    className={`min-h-[28px] shrink-0 rounded-lg px-2 text-[10px] font-extrabold transition active:scale-95 ${
-                      perm.granted
-                        ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
-                        : 'bg-[#F6D365] text-[#0B231A]'
-                    }`}
-                  >
-                    {getPermBadgeText(perm.status, perm.androidOnly)}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
         </div>
       ) : (
         /* ==================== ADHAN SETTINGS SCREEN ==================== */
@@ -2086,77 +1971,42 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
           </section>
 
-          {/* Card 6: The 6 Adhan Permissions (Individual cards + Link to «فعّل الأذان صح») */}
-          <section className="rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
-            <div className="flex items-center justify-center gap-2 text-center">
-              <h2 className="text-lg font-extrabold text-[#F6D365]">
-                أذونات الأذان الستة
-              </h2>
-              <ShieldCheck className="h-4 w-4 text-[#F6D365]" />
-            </div>
-            <p className="mt-1 text-center text-[11px] font-medium text-[#D6CEB8]/90">
-              كل إذن يفتح صفحته الرسمية الخاصة في إعدادات الموبايل بدون إغلاق التطبيق
-            </p>
+          {/* Card 6: Compact Adhan Permissions & Auto-Start */}
+          <section className="space-y-2 rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
+            <h2 className="text-sm font-extrabold text-[#F6D365]">
+              أذونات الأذان والتشغيل التلقائي
+            </h2>
 
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (onOpenPermissionsScreen) {
-                    onOpenPermissionsScreen();
-                  } else {
-                    setShowSettingsGuide(true);
-                  }
-                }}
-                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#F6D365] to-[#D4A738] px-2.5 text-xs font-extrabold text-[#0B231A] active:scale-95"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>فعّل الأذان صح</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSettingsGuide(true)}
-                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/55 bg-[#0C241B] px-2.5 text-xs font-extrabold text-[#F6D365] active:scale-95"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span>دليل الإعدادات</span>
-              </button>
-            </div>
-
-            <div className="mt-3 space-y-2">
-              {adhanSixPermissionsList.map((perm) => {
-                const badgeText = getPermBadgeText(perm.status, perm.androidOnly);
-                return (
-                  <div
-                    key={perm.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="shrink-0">{perm.icon}</span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-extrabold text-white">
-                          {perm.title}
-                        </p>
-                        <p className="truncate text-[10px] text-[#D6CEB8]/80">
-                          {perm.subtitle}
-                        </p>
-                      </div>
-                    </div>
+            <div className="space-y-1.5">
+              {adhanSixPermissionsList.map((perm) => (
+                <div
+                  key={perm.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-1.5"
+                >
+                  <span className="truncate text-xs font-extrabold text-white">
+                    {perm.title} {perm.granted ? '✅' : '❌'}
+                  </span>
+                  {!perm.granted && (
                     <button
                       type="button"
                       onClick={() => void handleRequestSinglePermission(perm.permKey)}
-                      className={`min-h-[32px] shrink-0 rounded-lg px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
-                        perm.granted
-                          ? 'border border-emerald-400/50 bg-emerald-900/50 text-emerald-200'
-                          : 'bg-[#F6D365] text-[#0B231A]'
-                      }`}
+                      className="min-h-[30px] shrink-0 rounded-lg bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95"
                     >
-                      {badgeText}
+                      فعّل
                     </button>
-                  </div>
-                );
-              })}
+                  )}
+                </div>
+              ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => void openNativeBootAutostartSettings()}
+              className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-[#F6D365] to-[#D4A738] px-3 text-xs font-extrabold text-[#0B231A] active:scale-95"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>فعّل التشغيل التلقائي</span>
+            </button>
           </section>
 
           {/* Card 7: Muezzin Master Controls, Calculation Method & Live Test */}

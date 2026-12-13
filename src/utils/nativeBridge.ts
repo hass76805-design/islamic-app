@@ -60,6 +60,8 @@ interface NativeAdhanSchedulerPlugin {
     audioUrl?: string;
     voiceId?: string;
   }): Promise<{scheduled: boolean; nextAt?: number}>;
+  savePrayerConfig?(opts: {configJson: string}): Promise<{saved: boolean}>;
+  ensurePrayerService?(): Promise<{started: boolean}>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
   scheduleTestAdhan(opts: {
@@ -446,6 +448,34 @@ export async function setNativeSalawatConfig(
         audioUrl,
         voiceId,
       });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function syncNativePrayerConfig(config: Record<string, unknown>): Promise<void> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.savePrayerConfig?.({
+        configJson: JSON.stringify(config),
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function ensureNativePrayerService(): Promise<void> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.ensurePrayerService?.();
     } catch {
       // ignore
     }

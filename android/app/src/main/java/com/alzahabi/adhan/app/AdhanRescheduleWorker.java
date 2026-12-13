@@ -24,7 +24,8 @@ public class AdhanRescheduleWorker extends Worker {
     @Override
     public Result doWork() {
         try {
-            NativeAdhanSchedulerPlugin.scheduleAlertsFromStorage(getApplicationContext());
+            PrayerService.startSafely(getApplicationContext());
+            NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(getApplicationContext(), false);
             return Result.success();
         } catch (Exception e) {
             return Result.retry();

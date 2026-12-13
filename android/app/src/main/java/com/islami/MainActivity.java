@@ -20,8 +20,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // تسجيل بلاجن إعدادات أندرويد الحقيقية في كاباسيتور
-        registerPlugin(IslamiSettingsPlugin.class);
+        try {
+            // تسجيل بلاجن إعدادات أندرويد الحقيقية في كاباسيتور
+            registerPlugin(IslamiSettingsPlugin.class);
+        } catch (Exception ignored) {
+        }
         super.onCreate(savedInstanceState);
     }
 
@@ -102,7 +105,7 @@ public class MainActivity extends BridgeActivity {
         if (context == null) return;
         String pkg = context.getPackageName();
         if (pkg == null || pkg.isEmpty()) {
-            pkg = "com.islami";
+            pkg = "com.alzahabi.adhan.app";
         }
 
         // المحاولة الأولى: صفحة الظهور فوق التطبيقات الخاصة بالتطبيق
@@ -179,7 +182,7 @@ public class MainActivity extends BridgeActivity {
             Context ctx = getContext();
             String pkg = ctx.getPackageName();
             if (pkg == null || pkg.isEmpty()) {
-                pkg = "com.islami";
+                pkg = "com.alzahabi.adhan.app";
             }
 
             boolean batteryGranted = true;

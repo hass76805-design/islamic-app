@@ -69,6 +69,12 @@ import {
   subscribeOfflineDownloadState,
 } from '../utils/offlineAudioCache';
 
+import {
+  CompactMissingPermissionItem,
+  CompactPermissionsBox,
+} from './CompactPermissionsBox';
+import {AdhanSixPermissionKey} from '../utils/permissions';
+
 interface HomeViewProps {
   now: Date;
   location: UserLocation;
@@ -85,7 +91,8 @@ interface HomeViewProps {
   lastReadPage?: number;
   onOpenQuranTest: () => void;
   onOpenMoreSubPage: (sub: MoreSubPageId, storyCat?: StoryCategoryId) => void;
-  missingPermissions?: Array<{key: string; labelAr: string}>;
+  missingPermissions?: CompactMissingPermissionItem[];
+  onActivatePermission?: (key: AdhanSixPermissionKey) => void;
 }
 
 const PRAYER_ICON: Record<PrayerKey, React.ReactNode> = {
@@ -114,6 +121,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenQuranTest,
   onOpenMoreSubPage,
   missingPermissions = [],
+  onActivatePermission,
 }) => {
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -543,34 +551,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Non-blocking Missing Permissions Alert -> Opens "فعّل الأذان صح" (6 separate cards) */}
-      {missingPermissions.length > 0 && (
-        <section className="space-y-2.5 rounded-3xl border-2 border-red-500/70 bg-[#180A0A] p-3.5 text-white">
-          <div className="flex items-start gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-red-500/60 bg-red-500/15 text-red-300">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-extrabold text-red-200">
-                أذونات ناقصة للأذان وقيام الليل ({missingPermissions.length})
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-zinc-200">
-                ناقص التفعيل:{' '}
-                {missingPermissions.map((p) => p.labelAr).join(' · ')}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onOpenMoreSubPage('permissions')}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>افتح «فعّل الأذان صح»</span>
-          </button>
-        </section>
-      )}
+      <CompactPermissionsBox
+        missingPermissions={missingPermissions}
+        onActivatePermission={(key) => {
+          if (onActivatePermission) {
+            onActivatePermission(key);
+          } else {
+            onOpenMoreSubPage('permissions');
+          }
+        }}
+      />
 
       {/* Native Android Hero Card: Clock + Countdown Ring + 6 Prayers Grid */}
       <section className="rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 dark:bg-[#050505]">
