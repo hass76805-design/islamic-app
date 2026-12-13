@@ -10,17 +10,6 @@ android {
     buildFeatures {
         buildConfig true
     }
-    signingConfigs {
-        debug {
-            def fixedKeystore = file('alzahabi-debug.keystore')
-            if (fixedKeystore.exists()) {
-                storeFile fixedKeystore
-                storePassword System.getenv("ALZAHABI_KS_PASS") ?: 'alzahabi123'
-                keyAlias System.getenv("ALZAHABI_KEY_ALIAS") ?: 'alzahabi'
-                keyPassword System.getenv("ALZAHABI_KEY_PASS") ?: 'alzahabi123'
-            }
-        }
-    }
     defaultConfig {
         applicationId "com.alzahabi.adhan.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -42,7 +31,6 @@ android {
     }
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false

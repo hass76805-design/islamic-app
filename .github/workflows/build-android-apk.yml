@@ -30,27 +30,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Restore consistent APK signing keystore
-        id: cache-keystore
-        uses: actions/cache@v4
-        with:
-          path: android/app/alzahabi-debug.keystore
-          key: alzahabi-fixed-signing-keystore-v1
-
-      - name: Ensure consistent APK signing keystore exists
-        if: steps.cache-keystore.outputs.cache-hit != 'true'
-        run: |
-          if [ ! -f android/app/alzahabi-debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore android/app/alzahabi-debug.keystore \
-              -storepass alzahabi123 \
-              -keypass alzahabi123 \
-              -alias alzahabi \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=AlZahabi Adhan, OU=Mobile, O=AlZahabi, L=Cairo, S=Cairo, C=EG"
-          fi
 
       - name: تثبيت Android SDK يدويا
         run: |
@@ -130,7 +109,7 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
           echo "Using JAVA_HOME=$JAVA_HOME"
-          ./gradlew assembleDebug --stacktrace --info -Dorg.gradle.java.home="$JAVA_HOME"
+          ./gradlew assembleDebug --stacktrace --info
 
       - name: إعداد مخرجات APK المسماة
         run: |
