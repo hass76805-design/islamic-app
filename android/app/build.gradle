@@ -3,6 +3,10 @@ apply plugin: 'com.android.application'
 android {
     namespace = "com.alzahabi.adhan.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
     buildFeatures {
         buildConfig true
     }
