@@ -2942,6 +2942,7 @@ function AppContent({
                   });
                 }
                 void syncAllRealPermissions();
+                handleTabSelect('adhan');
               }}
               onCancelManual={() => setManualWizardOpen(false)}
             />
@@ -3280,6 +3281,14 @@ function AppContent({
               onOpenMoreSubPage={handleOpenMoreSubPage}
               missingPermissions={missingPermissionsList}
               onActivatePermission={(k) => void handleActivateSinglePermission(k)}
+              onOpenAdhanPermissionsWizard={() => {
+                const areAllOk = areMilitaryAdhanPermissionsGranted(adhanPermSnapshot);
+                if (!areAllOk) {
+                  setManualWizardOpen(true);
+                } else {
+                  handleTabSelect('adhan');
+                }
+              }}
             />
           )}
 

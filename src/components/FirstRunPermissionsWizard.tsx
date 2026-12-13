@@ -46,22 +46,22 @@ interface WizardStepConfig {
 
 const WIZARD_STEPS: WizardStepConfig[] = [
   {
-    key: 'notifications',
+    key: 'location',
     order: 1,
+    titleAr: 'تحديد الموقع الجغرافي (GPS)',
+    subtitleAr:
+      'تحديد موقعك تلقائيًا لحساب مواقيت الصلاة بدقة تامة في مدينتك.',
+    buttonLabelAr: 'تحديد الموقع تلقائيًا الآن',
+    icon: MapPin,
+  },
+  {
+    key: 'notifications',
+    order: 2,
     titleAr: 'إذن الإشعارات',
     subtitleAr:
       'لازم لتشغيل تنبيهات الأذان والإقامة وقيام الليل والشاشة الكاملة على الهاتف.',
     buttonLabelAr: 'تفعيل الإشعارات الآن',
     icon: BellRing,
-  },
-  {
-    key: 'location',
-    order: 2,
-    titleAr: 'إذن الموقع (GPS)',
-    subtitleAr:
-      'لحساب مواقيت الصلاة في مدينتك بدقة من أول تشغيل بدون بحث يدوي.',
-    buttonLabelAr: 'تحديد الموقع الآن',
-    icon: MapPin,
   },
   {
     key: 'exactAlarm',
@@ -104,6 +104,7 @@ const WIZARD_STEPS: WizardStepConfig[] = [
 interface FirstRunPermissionsWizardProps {
   initialSnapshot?: RealPermissionSnapshot;
   forceAllSteps?: boolean;
+  initialStepIndex?: number;
   onSaveLocation: (loc: UserLocation) => void;
   onCompleted: (finalSnapshot: RealPermissionSnapshot) => void;
   onCancelManual?: () => void;
@@ -114,6 +115,7 @@ export const FirstRunPermissionsWizard: React.FC<
 > = ({
   initialSnapshot,
   forceAllSteps = false,
+  initialStepIndex,
   onSaveLocation,
   onCompleted,
   onCancelManual,
@@ -122,6 +124,7 @@ export const FirstRunPermissionsWizard: React.FC<
     initialSnapshot || INITIAL_REAL_PERMISSION_SNAPSHOT,
   );
   const [stepIndex, setStepIndex] = useState<number>(() => {
+    if (initialStepIndex !== undefined) return initialStepIndex;
     if (forceAllSteps || !initialSnapshot) return 0;
     const firstMissingIdx = WIZARD_STEPS.findIndex(
       (s) => !initialSnapshot[s.key]?.granted,

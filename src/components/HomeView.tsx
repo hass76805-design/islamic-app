@@ -93,6 +93,7 @@ interface HomeViewProps {
   onOpenMoreSubPage: (sub: MoreSubPageId, storyCat?: StoryCategoryId) => void;
   missingPermissions?: CompactMissingPermissionItem[];
   onActivatePermission?: (key: AdhanSixPermissionKey) => void;
+  onOpenAdhanPermissionsWizard?: () => void;
 }
 
 const PRAYER_ICON: Record<PrayerKey, React.ReactNode> = {
@@ -122,6 +123,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenMoreSubPage,
   missingPermissions = [],
   onActivatePermission,
+  onOpenAdhanPermissionsWizard,
 }) => {
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -335,7 +337,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
       badgeAr: '30 صوتًا',
       icon: <BellRing className="h-5 w-5" />,
       accent: 'gold',
-      onClick: () => onNavigateTab('adhan'),
+      onClick: () => {
+        onRequestGps();
+        if (onOpenAdhanPermissionsWizard) {
+          onOpenAdhanPermissionsWizard();
+        } else {
+          onNavigateTab('adhan');
+        }
+      },
     },
     {
       id: 'quran_audio',
@@ -530,22 +539,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       badgeAr: 'التزام يومي',
       icon: <CheckCircle2 className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('tracker'),
-    },
-    {
-      id: 'permissions',
-      titleAr: 'أذونات النظام والخلفية',
-      subtitleAr: 'الإشعارات والبطارية والأذان',
-      badgeAr: 'النظام',
-      icon: <ShieldCheck className="h-5 w-5" />,
-      onClick: () => onOpenMoreSubPage('permissions'),
-    },
-    {
-      id: 'settings',
-      titleAr: 'الإعدادات والحفظ المحلي',
-      subtitleAr: 'النسخ الاحتياطي والقراء والمظهر',
-      badgeAr: 'حفظ محلي',
-      icon: <Sparkles className="h-5 w-5" />,
-      onClick: () => onNavigateTab('settings'),
     },
   ];
 
