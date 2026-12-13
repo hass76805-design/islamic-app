@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   List,
+  Loader2,
   Mic,
   Palette,
   Pause,
@@ -50,9 +52,13 @@ import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
+  countCachedSurahsForReciter,
+  downloadReciterMushafCompleteOffline,
+  isAudioCached,
   isQuranShowingInitialSeedOnly,
   loadOfflineJson,
   resolveOfflinePlayableUrl,
+  TOP_THREE_OFFLINE_RECITERS,
 } from '../utils/offlineAudioCache';
 import {AyahReciterSheet} from './AyahReciterSheet';
 import {SurahHeaderFrame} from './IslamicOrnament';
@@ -216,22 +222,40 @@ export const QuranView: React.FC<QuranViewProps> = ({
   );
 
   // Hardware Back handlers
+  const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
+  const [offlineIncludeAyahs, setOfflineIncludeAyahs] = useState(false);
+  const [offlineTopThreeCounts, setOfflineTopThreeCounts] = useState<
+    Partial<Record<ReciterId, number>>
+  >({});
+  const [offlineDownloadState, setOfflineDownloadState] = useState<{
+    mode: 'single' | 'top3';
+    reciterId: ReciterId;
+    done: number;
+    total: number;
+    stage: string;
+  } | null>(null);
+  const offlineAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
+
   useHardwareBack(Boolean(floatingPopup), () => {
     setFloatingPopup(null);
     setPopupSubmenu('none');
   });
   useHardwareBack(indexOpen, () => setIndexOpen(false));
   useHardwareBack(mushafSheetOpen, () => setMushafSheetOpen(false));
+  useHardwareBack(offlineSheetOpen, () => setOfflineSheetOpen(false));
   useHardwareBack(Boolean(ayahDetailModal), () => setAyahDetailModal(null));
 
   // Audio state
   const [playingAyahId, setPlayingAyahId] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [audioFallbackNotice, setAudioFallbackNotice] = useState<string | null>(null);
   const [correctingAyahBanner, setCorrectingAyahBanner] =
     useState<PageEntry | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playSessionRef = useRef<number>(0);
+  const playFullSurahAudioRef = useRef<(surah: CompactSurah) => void>(() => {});
 
   const [retryTick, setRetryTick] = useState(0);
 
@@ -469,11 +493,38 @@ export const QuranView: React.FC<QuranViewProps> = ({
     setIsPlaying(false);
     setPlayingAyahId(null);
     setCorrectingAyahBanner(null);
+    setAudioFallbackNotice(null);
   }, []);
+
+  const handleAyahPlaybackFailure = useCallback(
+    async (entry: PageEntry, session: number) => {
+      if (session !== playSessionRef.current) return;
+      const surahCached = await isAudioCached(
+        getSurahAudioUrl(preferredReciter, entry.surah.n),
+      );
+      if (session !== playSessionRef.current) return;
+      if (surahCached) {
+        setAudioError(null);
+        setAudioFallbackNotice(
+          `تم تشغيل تلاوة ${entry.surah.name} كاملة من الذاكرة المحلية بدون إنترنت`,
+        );
+        playFullSurahAudioRef.current(entry.surah);
+        return;
+      }
+      setIsPlaying(false);
+      setPlayingAyahId(null);
+      setAudioFallbackNotice(null);
+      setAudioError(
+        'هذه التلاوة غير محمّلة أوفلاين بعد — اضغط «أوفلاين» بالأعلى لتحميل المنشاوي أو عبد الباسط أو العفاسي.',
+      );
+    },
+    [preferredReciter],
+  );
 
   const playSingleAyahOrSequence = useCallback(
     (entry: PageEntry, continuePage = false, slowTajweed = false) => {
       setAudioError(null);
+      setAudioFallbackNotice(null);
       const rawUrl = getAyahAudioUrl(
         preferredReciter,
         entry.surah.n,
@@ -540,9 +591,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         audio.onerror = () => {
           if (session !== playSessionRef.current) return;
           audio.playbackRate = 1;
-          setIsPlaying(false);
-          setPlayingAyahId(null);
-          setAudioError('القراءة والتفسير متاحان بالكامل — هذه التلاوة الصوتية غير محفوظة محليًا بعد');
+          void handleAyahPlaybackFailure(entry, session);
         };
 
         audio
@@ -553,11 +602,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
           .catch(() => {
             if (session !== playSessionRef.current) return;
             audio.playbackRate = 1;
-            setIsPlaying(false);
+            void handleAyahPlaybackFailure(entry, session);
           });
       });
     },
-    [preferredReciter, pageEntries, isPlaying, playingAyahId, stopAudio],
+    [
+      preferredReciter,
+      pageEntries,
+      isPlaying,
+      playingAyahId,
+      stopAudio,
+      handleAyahPlaybackFailure,
+    ],
   );
 
   const playSurahAyahsSequentially = useCallback(
@@ -589,7 +645,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
           if (session !== playSessionRef.current) return;
           setIsPlaying(false);
           setPlayingAyahId(null);
-          setAudioError('القراءة والتفسير متاحان بالكامل — لم تُحفظ تلاوة هذه السورة محليًا بعد');
+          setAudioError(
+            'القراءة والتفسير متاحان بالكامل — اضغط «أوفلاين» بالأعلى لتحميل تلاوة هذا القارئ دون إنترنت.',
+          );
         };
         audio.play().catch(() => {
           if (session !== playSessionRef.current) return;
@@ -627,6 +685,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
           if (session !== playSessionRef.current) return;
           setIsPlaying(false);
           setPlayingAyahId(null);
+          setAudioFallbackNotice(null);
         };
         audio.onerror = () => {
           if (session !== playSessionRef.current) return;
@@ -641,14 +700,128 @@ export const QuranView: React.FC<QuranViewProps> = ({
     },
     [preferredReciter, playSurahAyahsSequentially],
   );
+  playFullSurahAudioRef.current = playFullSurahAudio;
+
+  const refreshOfflineTopThreeCounts = useCallback(async () => {
+    const entries = await Promise.all(
+      TOP_THREE_OFFLINE_RECITERS.map(async (recId) => {
+        const res = await countCachedSurahsForReciter(recId);
+        return [recId, res.cachedCount] as const;
+      }),
+    );
+    if (!isMountedRef.current) return;
+    setOfflineTopThreeCounts((prev) => {
+      const next = {...prev};
+      for (const [id, c] of entries) {
+        next[id] = c;
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    void refreshOfflineTopThreeCounts();
     return () => {
+      isMountedRef.current = false;
+      offlineAbortRef.current?.abort();
       if (audioRef.current) {
         audioRef.current.pause();
       }
     };
-  }, []);
+  }, [refreshOfflineTopThreeCounts]);
+
+  const cancelOfflineMushafDownload = () => {
+    offlineAbortRef.current?.abort();
+    offlineAbortRef.current = null;
+    setOfflineDownloadState(null);
+  };
+
+  const handleDownloadSingleMushafReciter = async (reciterId: ReciterId) => {
+    if (offlineDownloadState) return;
+    const controller = new AbortController();
+    offlineAbortRef.current = controller;
+    setOfflineDownloadState({
+      mode: 'single',
+      reciterId,
+      done: 0,
+      total: offlineIncludeAyahs ? 6350 : 114,
+      stage: 'جاري تجهيز المصحف والتلاوة أوفلاين...',
+    });
+
+    await downloadReciterMushafCompleteOffline(
+      reciterId,
+      {includeFullAyahs: offlineIncludeAyahs},
+      ({done, total, stage}) => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        setOfflineDownloadState({
+          mode: 'single',
+          reciterId,
+          done,
+          total,
+          stage,
+        });
+      },
+      controller.signal,
+    );
+
+    if (!isMountedRef.current) return;
+    setSeedOnlyMode(isQuranShowingInitialSeedOnly());
+    await refreshOfflineTopThreeCounts();
+    offlineAbortRef.current = null;
+    setOfflineDownloadState(null);
+  };
+
+  const handleDownloadAllThreeMushafReciters = async () => {
+    if (offlineDownloadState) return;
+    const controller = new AbortController();
+    offlineAbortRef.current = controller;
+    const perReciterEstimate = offlineIncludeAyahs ? 6350 : 114;
+    const grandTotal = TOP_THREE_OFFLINE_RECITERS.length * perReciterEstimate;
+    let completedBefore = 0;
+
+    setOfflineDownloadState({
+      mode: 'top3',
+      reciterId: TOP_THREE_OFFLINE_RECITERS[0],
+      done: 0,
+      total: grandTotal,
+      stage: 'جاري حفظ المصحف والقراء الثلاثة بدون إنترنت...',
+    });
+
+    for (const recId of TOP_THREE_OFFLINE_RECITERS) {
+      if (controller.signal.aborted || !isMountedRef.current) break;
+      let lastTotal = perReciterEstimate;
+      await downloadReciterMushafCompleteOffline(
+        recId,
+        {includeFullAyahs: offlineIncludeAyahs},
+        ({done, total, stage}) => {
+          if (!isMountedRef.current || controller.signal.aborted) return;
+          lastTotal = Math.max(1, total);
+          setOfflineDownloadState({
+            mode: 'top3',
+            reciterId: recId,
+            done: completedBefore + done,
+            total:
+              completedBefore +
+              lastTotal +
+              (TOP_THREE_OFFLINE_RECITERS.length -
+                1 -
+                TOP_THREE_OFFLINE_RECITERS.indexOf(recId)) *
+                lastTotal,
+            stage,
+          });
+        },
+        controller.signal,
+      );
+      completedBefore += lastTotal;
+    }
+
+    if (!isMountedRef.current) return;
+    setSeedOnlyMode(isQuranShowingInitialSeedOnly());
+    await refreshOfflineTopThreeCounts();
+    offlineAbortRef.current = null;
+    setOfflineDownloadState(null);
+  };
 
   // Dismiss 4-button Ayah dock when tapping outside
   useEffect(() => {
@@ -829,15 +1002,15 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   return (
     <div className="space-y-1.5">
-      {/* COMPACT TOP BAR: "فهرس" BUTTON + PAGE & SHEIKH + 10-MUSHAF SWITCHER */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/80 bg-[#070602] px-2.5 py-1.5 text-white">
+      {/* COMPACT TOP BAR: "فهرس" BUTTON + PAGE & SHEIKH + OFFLINE + 10-MUSHAF SWITCHER */}
+      <div className="flex items-center justify-between gap-1.5 rounded-2xl border border-[#C9A227]/80 bg-[#070602] px-2.5 py-1.5 text-white">
         <button
           type="button"
           onClick={() => {
             setDrawerTab('surah');
             setIndexOpen(true);
           }}
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-black active:scale-95"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl bg-[#C9A227] px-2.5 py-1.5 text-xs font-extrabold text-black active:scale-95"
         >
           <List className="h-4 w-4" />
           <span>فهرس</span>
@@ -852,20 +1025,41 @@ export const QuranView: React.FC<QuranViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setMushafSheetOpen(true)}
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#C9A227]/75 bg-[#161105] px-2.5 py-1.5 text-[11px] font-extrabold text-[#FCE38A] active:scale-95"
-        >
-          <Palette className="h-3.5 w-3.5 text-[#C9A227]" />
-          <span>المصاحف</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              void refreshOfflineTopThreeCounts();
+              setOfflineSheetOpen(true);
+            }}
+            aria-label="المصحف أوفلاين (المنشاوي وعبد الباسط والعفاسي)"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-emerald-500/60 bg-emerald-950/35 px-2 py-1.5 text-[11px] font-extrabold text-emerald-300 active:scale-95"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>أوفلاين</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMushafSheetOpen(true)}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-[#C9A227]/75 bg-[#161105] px-2 py-1.5 text-[11px] font-extrabold text-[#FCE38A] active:scale-95"
+          >
+            <Palette className="h-3.5 w-3.5 text-[#C9A227]" />
+            <span>المصاحف</span>
+          </button>
+        </div>
       </div>
 
       {seedOnlyMode && (
         <div className="rounded-2xl border border-[#C9A227]/60 bg-[#120E04] px-3 py-2 text-center text-[11px] font-bold leading-relaxed text-[#FCE38A]">
           وضع الأوفلاين المبدئي: السور الأساسية والقصار متاحة الآن من الذاكرة المحلية دون إنترنت.
         </div>
+      )}
+
+      {audioFallbackNotice && (
+        <p className="rounded-xl border border-emerald-500/50 bg-emerald-950/35 px-3 py-2 text-center text-xs font-bold text-emerald-300">
+          {audioFallbackNotice}
+        </p>
       )}
 
       {audioError && (
@@ -2188,6 +2382,226 @@ export const QuranView: React.FC<QuranViewProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOP 3 RECITERS FULL OFFLINE MUSHAF SHEET */}
+      {offlineSheetOpen && (
+        <div className="fixed inset-0 z-50 flex w-full items-end justify-center bg-black/90">
+          <div className="animate-sheet-up flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t-2 border-x-2 border-[#C9A227] bg-[#050505] text-white">
+            <div className="flex items-center justify-between border-b border-[#C9A227]/35 px-4 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#FCE38A]">
+                  المصحف أوفلاين بالكامل — المنشاوي · عبد الباسط · العفاسي
+                </h3>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  احفظ القرآن كامل 604 صفحة + التفسيرين + التلاوات لتعمل بدون إنترنت تمامًا
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfflineSheetOpen(false)}
+                aria-label="إغلاق"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/60 text-[#F3D56B]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {/* Written Quran + Tafsir status */}
+              <div className="rounded-2xl border border-[#C9A227]/50 bg-[#0D0A02] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#FCE38A]">
+                      نصوص المصحف (604 صفحة) + التفسير الميسر + السعدي
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-300">
+                      {seedOnlyMode
+                        ? 'مفعّل الوضع المبدئي حاليًا — اتصل بالإنترنت لحفظ الـ 604 صفحة والتفسيرين'
+                        : 'محفوظة بالكامل في الذاكرة المحلية وتعمل بدون إنترنت ✓'}
+                    </p>
+                  </div>
+                  <CheckCircle2
+                    className={`h-5 w-5 shrink-0 ${
+                      seedOnlyMode ? 'text-[#C9A227]' : 'text-emerald-400'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Ayah-by-Ayah Toggle */}
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#C9A227]/45 bg-[#0A0904] p-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white">
+                    تضمين التلاوة آية بآية (6,236 آية)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    عند التفعيل يحمل ملف كل آية بجانب الـ 114 سورة كاملة (يحتاج مساحة وإنترنت أكبر)
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={offlineIncludeAyahs}
+                  disabled={offlineDownloadState !== null}
+                  onChange={(e) => setOfflineIncludeAyahs(e.target.checked)}
+                  className="h-5 w-5 shrink-0 accent-[#C9A227]"
+                />
+              </label>
+
+              {/* Progress Banner */}
+              {offlineDownloadState && (
+                <div className="space-y-2 rounded-2xl border-2 border-[#C9A227] bg-[#141004] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FCE38A]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>
+                          الشيخ{' '}
+                          {RECITERS_50.find(
+                            (r) => r.id === offlineDownloadState.reciterId,
+                          )?.shortNameAr || ''}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-zinc-300">
+                        {offlineDownloadState.stage}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={cancelOfflineMushafDownload}
+                      className="shrink-0 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 py-1.5 text-xs font-bold text-rose-200"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#C9A227]">
+                    <span className="font-mono-num">
+                      {offlineDownloadState.done} / {offlineDownloadState.total}
+                    </span>
+                    <span className="font-mono-num">
+                      {Math.min(
+                        100,
+                        Math.round(
+                          (offlineDownloadState.done /
+                            Math.max(1, offlineDownloadState.total)) *
+                            100,
+                        ),
+                      )}
+                      %
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                    <div
+                      className="h-full rounded-full bg-[#C9A227] transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (offlineDownloadState.done /
+                              Math.max(1, offlineDownloadState.total)) *
+                              100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Download All 3 Reciters Action */}
+              {!offlineDownloadState && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAllThreeMushafReciters()}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.99]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>
+                    تحميل الثلاثة بالكامل بدون نت (المنشاوي + عبد الباسط + العفاسي)
+                  </span>
+                </button>
+              )}
+
+              {/* Top 3 Reciters Individual Cards */}
+              <div className="space-y-2.5">
+                {TOP_THREE_OFFLINE_RECITERS.map((recId) => {
+                  const rec = RECITERS_50.find((r) => r.id === recId);
+                  if (!rec) return null;
+                  const count = offlineTopThreeCounts[recId] ?? 0;
+                  const isFull = count >= 114;
+                  const isActiveReciter = preferredReciter === recId;
+                  return (
+                    <div
+                      key={recId}
+                      className={`rounded-2xl border-2 p-3 ${
+                        isActiveReciter
+                          ? 'border-[#FCE38A] bg-[#161105]'
+                          : 'border-[#C9A227]/45 bg-[#0A0904]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-extrabold text-[#FCE38A]">
+                            الشيخ {rec.nameAr}
+                            {isActiveReciter ? ' · القارئ النشط' : ''}
+                          </p>
+                          <p className="font-mono-num mt-0.5 text-[11px] text-zinc-300">
+                            {isFull
+                              ? 'محفوظ 114/114 سورة كاملة أوفلاين ✓'
+                              : `محفوظ ${count}/114 سورة في الذاكرة المحلية`}
+                          </p>
+                        </div>
+                        {isFull && (
+                          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopAudio();
+                            onChangePreferredReciter(recId);
+                          }}
+                          className={`min-h-[38px] flex-1 rounded-xl border px-3 text-xs font-bold ${
+                            isActiveReciter
+                              ? 'border-[#FCE38A] bg-[#C9A227]/20 text-[#FCE38A]'
+                              : 'border-[#C9A227]/50 text-white'
+                          }`}
+                        >
+                          {isActiveReciter ? 'القارئ الحالي ✓' : 'استخدم في المصحف'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={offlineDownloadState !== null}
+                          onClick={() =>
+                            void handleDownloadSingleMushafReciter(recId)
+                          }
+                          className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold disabled:opacity-50 ${
+                            isFull
+                              ? 'border border-emerald-500/60 bg-emerald-950/40 text-emerald-300'
+                              : 'bg-[#C9A227] text-black'
+                          }`}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>
+                            {offlineIncludeAyahs
+                              ? 'تحميل آية بآية + 114 سورة'
+                              : isFull
+                                ? 'تحديث 114 سورة'
+                                : 'تحميل 114 سورة + المصحف'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

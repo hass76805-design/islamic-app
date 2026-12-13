@@ -138,7 +138,12 @@ public class AdhanForegroundService extends Service {
         int fgType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             : 0;
-        ServiceCompat.startForeground(this, FOREGROUND_ID, notif, fgType);
+        try {
+            ServiceCompat.startForeground(this, FOREGROUND_ID, notif, fgType);
+        } catch (Exception ignored) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         acquireAlarmWakeLock();
         if (isPrayerCritical) {
@@ -366,7 +371,12 @@ public class AdhanForegroundService extends Service {
                     if (fallbackUri == null) {
                         fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                     }
-                    mediaPlayer.setDataSource(this, fallbackUri);
+                    if (fallbackUri != null) {
+                        mediaPlayer.setDataSource(this, fallbackUri);
+                    } else {
+                        stopAudio();
+                        return;
+                    }
                 }
             }
 

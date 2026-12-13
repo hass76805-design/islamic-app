@@ -38,18 +38,24 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             return;
         }
 
-        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wl = null;
-        if (pm != null) {
-            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
-            wl.acquire(20_000L);
+        try {
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
+                wl.acquire(20_000L);
+            }
+        } catch (Exception ignored) {
         }
 
         try {
-            Intent serviceIntent = new Intent(context, AdhanForegroundService.class);
-            serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
-            serviceIntent.putExtras(intent);
-            ContextCompat.startForegroundService(context, serviceIntent);
+            try {
+                Intent serviceIntent = new Intent(context, AdhanForegroundService.class);
+                serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
+                serviceIntent.putExtras(intent);
+                ContextCompat.startForegroundService(context, serviceIntent);
+            } catch (Exception ignored) {
+            }
 
             boolean isCritical =
                 "adhan".equals(type)
@@ -77,8 +83,11 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             }
 
             if ("adhan".equals(type) || "iqamah".equals(type) || "qiyam".equals(type)) {
-                NativeAdhanSchedulerPlugin.scheduleAlertsFromStorage(context);
-                AdhanRescheduleWorker.enqueueImmediateReschedule(context);
+                try {
+                    NativeAdhanSchedulerPlugin.scheduleAlertsFromStorage(context);
+                    AdhanRescheduleWorker.enqueueImmediateReschedule(context);
+                } catch (Exception ignored) {
+                }
             }
         } finally {
             if (wl != null && wl.isHeld()) {

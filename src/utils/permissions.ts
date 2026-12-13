@@ -22,11 +22,11 @@ export type AppPermissionKey =
 
 export type AdhanSixPermissionKey =
   | 'notifications'
-  | 'location'
   | 'exactAlarm'
-  | 'backgroundActivity'
+  | 'overlay'
   | 'battery'
-  | 'bootCompleted';
+  | 'backgroundActivity'
+  | 'location';
 
 export interface PermissionEntryState {
   key: AppPermissionKey;
@@ -36,6 +36,7 @@ export interface PermissionEntryState {
   descAr: string;
   badgeLabelAr: string;
   fineGranted?: boolean;
+  unsupportedOnDevice?: boolean;
 }
 
 export type RealPermissionSnapshot = Record<
@@ -66,6 +67,7 @@ interface SystemPermissionsNativePlugin {
   checkSpecialPermissions(): Promise<
     Partial<Record<AppPermissionKey | 'fineLocation' | 'coarseLocation', string>> & {
       canScheduleExactAlarms?: boolean;
+      exactAlarmSupported?: boolean;
       isIgnoringBatteryOptimizations?: boolean;
       isBackgroundRestricted?: boolean;
       isBootReceiverEnabled?: boolean;
@@ -423,6 +425,8 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   const legacyNotif = normalizeBridgeStatus(legacyStatus.notifications);
   if (isDesktopElectron()) {
     notifStatus = 'granted';
+  } else if (nativeAndroid && specialNotif) {
+    notifStatus = specialNotif;
   } else if (native) {
     let pushState: RealPermissionStatus | null = null;
     if (Capacitor.isPluginAvailable('PushNotifications')) {
@@ -659,6 +663,8 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       status: exactAlarmStatus,
       granted: exactAlarmStatus === 'granted',
       badgeLabelAr: formatShortPermissionBadgeAr(exactAlarmStatus),
+      unsupportedOnDevice:
+        nativeAndroid && specialNativeStatus.exactAlarmSupported === false,
     },
     backgroundActivity: {
       ...INITIAL_REAL_PERMISSION_SNAPSHOT.backgroundActivity,
@@ -918,19 +924,12 @@ export async function openNativeNotificationSettings(): Promise<void> {
 
 export function getMilitaryRequiredKeys(): AdhanSixPermissionKey[] {
   if (isNativeCapacitorAndroid()) {
-    return [
-      'notifications',
-      'location',
-      'exactAlarm',
-      'backgroundActivity',
-      'battery',
-      'bootCompleted',
-    ];
+    return ['notifications', 'exactAlarm', 'overlay', 'battery'];
   }
   if (isNativeCapacitorIos()) {
-    return ['notifications', 'location', 'backgroundActivity'];
+    return ['notifications', 'backgroundActivity'];
   }
-  return ['notifications', 'location'];
+  return ['notifications'];
 }
 
 export function areMilitaryAdhanPermissionsGranted(
@@ -939,6 +938,42 @@ export function areMilitaryAdhanPermissionsGranted(
   if (!snap) return false;
   const required = getMilitaryRequiredKeys();
   return required.every((key) => Boolean(snap[key]?.granted));
+}
+
+export function areFirstFourAdhanPermissionsGranted(
+  snap: RealPermissionSnapshot | null,
+): boolean {
+  return areMilitaryAdhanPermissionsGranted(snap);
+}
+
+const ADHAN_SIX_LABELS_AR: Record<AdhanSixPermissionKey, string> = {
+  notifications: 'الإشعارات',
+  exactAlarm: 'المنبه الدقيق (Exact Alarm)',
+  overlay: 'الظهور فوق التطبيقات',
+  battery: 'تجاهل تحسين البطارية',
+  backgroundActivity: 'التشغيل في الخلفية والتشغيل التلقائي',
+  location: 'الموقع',
+};
+
+export function getMissingAdhanPermissionsList(
+  snap: RealPermissionSnapshot | null,
+): Array<{key: AdhanSixPermissionKey; labelAr: string}> {
+  if (!snap) return [];
+  const keys: AdhanSixPermissionKey[] = isNativeCapacitorAndroid()
+    ? [
+        'notifications',
+        'exactAlarm',
+        'overlay',
+        'battery',
+        'backgroundActivity',
+        'location',
+      ]
+    : isNativeCapacitorIos()
+      ? ['notifications', 'backgroundActivity', 'location']
+      : ['notifications', 'location'];
+  return keys
+    .filter((key) => !snap[key]?.granted)
+    .map((key) => ({key, labelAr: ADHAN_SIX_LABELS_AR[key]}));
 }
 
 export async function openNativeLocationSettings(): Promise<void> {
@@ -1264,42 +1299,34 @@ export async function openAdhanPermissionSystemPage(
   key: AdhanSixPermissionKey,
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionSnapshot> {
-  const before = await readRealPermissionsSnapshot();
   switch (key) {
     case 'notifications': {
-      if (before.notifications.status === 'prompt') {
-        const res = await requestRealNotificationPermission();
-        if (res !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
-          await openNativeNotificationSettings();
-        }
-      } else {
+      if (isNativeCapacitorAndroid() || isNativeCapacitorIos()) {
         await openNativeNotificationSettings();
-      }
-      break;
-    }
-    case 'location': {
-      if (before.location.status === 'prompt') {
-        const res = await requestRealLocationPermission(onGpsCoords);
-        if (res !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
-          await openNativeLocationSettings();
-        }
       } else {
-        await openNativeLocationSettings();
+        await requestRealNotificationPermission();
       }
       break;
     }
     case 'exactAlarm':
       await openNativeExactAlarmSettings();
       break;
-    case 'backgroundActivity':
-      await openNativeBackgroundSettings();
+    case 'overlay':
+      await openNativeOverlaySettings();
       break;
     case 'battery':
       await openNativeBatterySettings();
       break;
-    case 'bootCompleted':
-      await openNativeBootAutostartSettings();
+    case 'backgroundActivity':
+      await openNativeBackgroundSettings();
       break;
+    case 'location': {
+      const res = await requestRealLocationPermission(onGpsCoords);
+      if (res !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
+        await openNativeLocationSettings();
+      }
+      break;
+    }
   }
   return readRealPermissionsSnapshot();
 }
@@ -1606,7 +1633,7 @@ export async function launchAndroidSettingIntent(
     }
   }
 
-  const packageData = dataUri || 'package:com.islami';
+  const packageData = dataUri || 'package:com.alzahabi.adhan.app';
   const intentUrlWithData = `intent:#Intent;action=${action};data=${packageData};end`;
   const intentUrlPlain = `intent:#Intent;action=${action};end`;
 

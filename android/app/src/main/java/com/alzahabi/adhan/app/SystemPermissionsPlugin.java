@@ -69,91 +69,138 @@ public class SystemPermissionsPlugin extends Plugin {
         return "denied";
     }
 
+    private boolean isIntentSupported(Context ctx, Intent intent) {
+        try {
+            return intent != null && intent.resolveActivity(ctx.getPackageManager()) != null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private JSObject buildSnapshot() {
         Context ctx = getContext();
         String pkg = ctx.getPackageName();
 
         // 1. Notifications (POST_NOTIFICATIONS on API 33+ and channel/system toggle)
-        boolean notifGranted;
-        String notifStatus;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            boolean postPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED;
-            boolean sysEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
-            notifGranted = postPerm && sysEnabled;
-            notifStatus = notifGranted
-                ? "granted"
-                : resolveRuntimePermStatus(ctx, Manifest.permission.POST_NOTIFICATIONS, KEY_ASKED_NOTIF, false);
-        } else {
-            notifGranted = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
-            notifStatus = notifGranted ? "granted" : "denied";
+        boolean notifGranted = false;
+        String notifStatus = "prompt";
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                boolean postPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED;
+                boolean sysEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+                notifGranted = postPerm && sysEnabled;
+                notifStatus = notifGranted
+                    ? "granted"
+                    : resolveRuntimePermStatus(ctx, Manifest.permission.POST_NOTIFICATIONS, KEY_ASKED_NOTIF, false);
+            } else {
+                notifGranted = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+                notifStatus = notifGranted ? "granted" : "denied";
+            }
+        } catch (Exception ignored) {
+            notifGranted = false;
+            notifStatus = "prompt";
         }
 
         // 2. Fine Location (ACCESS_FINE_LOCATION strictly required for accurate prayer times)
-        boolean fineLocationGranted =
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean coarseLocationGranted =
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-        String locStatus = fineLocationGranted
-            ? "granted"
-            : resolveRuntimePermStatus(ctx, Manifest.permission.ACCESS_FINE_LOCATION, KEY_ASKED_LOC, false);
+        boolean fineLocationGranted = false;
+        boolean coarseLocationGranted = false;
+        String locStatus = "prompt";
+        try {
+            fineLocationGranted =
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            coarseLocationGranted =
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            locStatus = fineLocationGranted
+                ? "granted"
+                : resolveRuntimePermStatus(ctx, Manifest.permission.ACCESS_FINE_LOCATION, KEY_ASKED_LOC, false);
+        } catch (Exception ignored) {
+            locStatus = "prompt";
+        }
 
         // 3. Exact Alarm (SCHEDULE_EXACT_ALARM / AlarmManager.canScheduleExactAlarms)
         boolean exactAlarmGranted = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-            exactAlarmGranted = am != null && am.canScheduleExactAlarms();
+        boolean exactAlarmSettingsSupported = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                exactAlarmGranted = am != null && am.canScheduleExactAlarms();
+                Intent exactIntent = new Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:" + pkg)
+                );
+                exactAlarmSettingsSupported = isIntentSupported(ctx, exactIntent);
+            }
+        } catch (Exception ignored) {
+            exactAlarmGranted = false;
+            exactAlarmSettingsSupported = false;
         }
 
         // 4. Background Activity / Foreground Service (ActivityManager.isBackgroundRestricted on API 28+)
         boolean fgPermGranted = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            fgPermGranted =
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.FOREGROUND_SERVICE)
-                    == PackageManager.PERMISSION_GRANTED;
-        }
         boolean backgroundRestricted = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am != null) {
-                backgroundRestricted = am.isBackgroundRestricted();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                fgPermGranted =
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.FOREGROUND_SERVICE)
+                        == PackageManager.PERMISSION_GRANTED;
+                ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) {
+                    backgroundRestricted = am.isBackgroundRestricted();
+                }
             }
+        } catch (Exception ignored) {
+            backgroundRestricted = false;
         }
         boolean backgroundActivityGranted = fgPermGranted && !backgroundRestricted;
 
         // 5. Battery Optimization Exemption (PowerManager.isIgnoringBatteryOptimizations)
         boolean batteryGranted = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
-            batteryGranted = pm != null && pm.isIgnoringBatteryOptimizations(pkg);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                batteryGranted = pm != null && pm.isIgnoringBatteryOptimizations(pkg);
+            }
+        } catch (Exception ignored) {
+            batteryGranted = false;
         }
 
         // 6. Boot Completed (RECEIVE_BOOT_COMPLETED + AdhanBootReceiver enabled)
-        boolean bootPermGranted =
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_BOOT_COMPLETED)
-                == PackageManager.PERMISSION_GRANTED;
+        boolean bootPermGranted = true;
         boolean bootReceiverEnabled = true;
         try {
+            bootPermGranted =
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_BOOT_COMPLETED)
+                    == PackageManager.PERMISSION_GRANTED;
             ComponentName receiver = new ComponentName(ctx, AdhanBootReceiver.class);
             int componentState = ctx.getPackageManager().getComponentEnabledSetting(receiver);
             bootReceiverEnabled = componentState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
         } catch (Exception ignored) {
-            bootReceiverEnabled = false;
+            bootReceiverEnabled = true;
         }
         boolean bootCompletedGranted = bootPermGranted && bootReceiverEnabled && !backgroundRestricted;
 
-        // Extra native flags
+        // 7. Display Over Other Apps (SYSTEM_ALERT_WINDOW)
         boolean overlayGranted = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            overlayGranted = Settings.canDrawOverlays(ctx);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                overlayGranted = Settings.canDrawOverlays(ctx);
+            }
+        } catch (Exception ignored) {
+            overlayGranted = false;
         }
 
+        // 8. Do Not Disturb Policy Access
         boolean dndGranted = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            dndGranted = nm != null && nm.isNotificationPolicyAccessGranted();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                dndGranted = nm != null && nm.isNotificationPolicyAccessGranted();
+            }
+        } catch (Exception ignored) {
+            dndGranted = false;
         }
 
         JSObject ret = new JSObject();
@@ -168,6 +215,7 @@ public class SystemPermissionsPlugin extends Plugin {
         ret.put("overlay", overlayGranted ? "granted" : "prompt");
         ret.put("doNotDisturb", dndGranted ? "granted" : "prompt");
         ret.put("canScheduleExactAlarms", exactAlarmGranted);
+        ret.put("exactAlarmSupported", exactAlarmSettingsSupported);
         ret.put("isIgnoringBatteryOptimizations", batteryGranted);
         ret.put("isBackgroundRestricted", backgroundRestricted);
         ret.put("isBootReceiverEnabled", bootReceiverEnabled);
@@ -177,12 +225,15 @@ public class SystemPermissionsPlugin extends Plugin {
     }
 
     private void launchSettingsIntentSafe(PluginCall call, Intent primaryIntent, Intent fallbackIntent) {
-        try {
-            startActivityForResult(call, primaryIntent, "onSystemSettingsResult");
-            return;
-        } catch (Exception ignored) {
+        Context ctx = getContext();
+        if (primaryIntent != null && isIntentSupported(ctx, primaryIntent)) {
+            try {
+                startActivityForResult(call, primaryIntent, "onSystemSettingsResult");
+                return;
+            } catch (Exception ignored) {
+            }
         }
-        if (fallbackIntent != null) {
+        if (fallbackIntent != null && isIntentSupported(ctx, fallbackIntent)) {
             try {
                 startActivityForResult(call, fallbackIntent, "onSystemSettingsResult");
                 return;
@@ -199,15 +250,20 @@ public class SystemPermissionsPlugin extends Plugin {
 
     @PluginMethod
     public void requestOverlayPermission(PluginCall call) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(getContext())) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             call.resolve(buildSnapshot());
             return;
         }
+        String pkg = getContext().getPackageName();
         Intent intent = new Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:" + getContext().getPackageName())
+            Uri.parse("package:" + pkg)
         );
-        launchSettingsIntentSafe(call, intent, null);
+        Intent fallback = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + pkg)
+        );
+        launchSettingsIntentSafe(call, intent, fallback);
     }
 
     @PluginMethod
@@ -221,21 +277,34 @@ public class SystemPermissionsPlugin extends Plugin {
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:" + pkg)
         );
-        Intent listIntent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-        launchSettingsIntentSafe(call, directIntent, listIntent);
+        Intent appDetailsIntent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + pkg)
+        );
+        launchSettingsIntentSafe(call, directIntent, appDetailsIntent);
     }
 
     @PluginMethod
     public void requestExactAlarmPermission(PluginCall call) {
+        Context ctx = getContext();
+        String pkg = ctx.getPackageName();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             call.resolve(buildSnapshot());
             return;
         }
-        Intent intent = new Intent(
+        Intent exactIntent = new Intent(
             Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-            Uri.parse("package:" + getContext().getPackageName())
+            Uri.parse("package:" + pkg)
         );
-        launchSettingsIntentSafe(call, intent, null);
+        Intent appDetailsIntent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + pkg)
+        );
+        if (!isIntentSupported(ctx, exactIntent)) {
+            launchSettingsIntentSafe(call, appDetailsIntent, null);
+            return;
+        }
+        launchSettingsIntentSafe(call, exactIntent, appDetailsIntent);
     }
 
     @PluginMethod
@@ -246,44 +315,18 @@ public class SystemPermissionsPlugin extends Plugin {
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:" + pkg)
         );
-        Intent batteryListIntent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-        launchSettingsIntentSafe(call, appDetailsIntent, batteryListIntent);
+        launchSettingsIntentSafe(call, appDetailsIntent, null);
     }
 
     @PluginMethod
     public void openBootAutostartSettings(PluginCall call) {
         Context ctx = getContext();
-        PackageManager pm = ctx.getPackageManager();
         String pkg = ctx.getPackageName();
-
-        Intent[] oemIntents = new Intent[] {
-            new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
-            new Intent().setComponent(new ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity")),
-            new Intent().setComponent(new ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
-            new Intent().setComponent(new ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")),
-            new Intent().setComponent(new ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
-            new Intent().setComponent(new ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")),
-            new Intent().setComponent(new ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
-            new Intent().setComponent(new ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
-            new Intent().setComponent(new ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
-            new Intent().setComponent(new ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.MainActivity"))
-        };
-
-        for (Intent oemIntent : oemIntents) {
-            if (oemIntent.resolveActivity(pm) != null) {
-                try {
-                    startActivityForResult(call, oemIntent, "onSystemSettingsResult");
-                    return;
-                } catch (Exception ignored) {
-                }
-            }
-        }
-
-        Intent fallback = new Intent(
+        Intent appDetailsIntent = new Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:" + pkg)
         );
-        launchSettingsIntentSafe(call, fallback, null);
+        launchSettingsIntentSafe(call, appDetailsIntent, null);
     }
 
     @PluginMethod
@@ -322,8 +365,7 @@ public class SystemPermissionsPlugin extends Plugin {
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:" + pkg)
         );
-        Intent locationSourceIntent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-        launchSettingsIntentSafe(call, appDetailsIntent, locationSourceIntent);
+        launchSettingsIntentSafe(call, appDetailsIntent, null);
     }
 
     @PluginMethod

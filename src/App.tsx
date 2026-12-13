@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
-import {AdhanMilitaryLockScreen} from './components/AdhanMilitaryLockScreen';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
@@ -110,6 +109,7 @@ import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
   areMilitaryAdhanPermissionsGranted,
   captureLocationOnceIfNeeded,
+  getMissingAdhanPermissionsList,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
   markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
@@ -248,7 +248,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   postAdhanDuaDelaySeconds: 135,
   qiyamEnabled: true,
   qiyamTimeMode: '10pm',
-  preferredQiyamSound: 'qiyam-naqshabandi',
+  preferredQiyamSound: 'qiyam-muzzammil-alafasy',
   adhanVolume: 100,
   iqamahVolume: 100,
   autoLocationEnabled: true,
@@ -2535,7 +2535,13 @@ function AppContent({
     });
   };
 
-  const showHomePermBanner = false;
+  const missingPermissionsList = useMemo(
+    () =>
+      adhanPermChecked
+        ? getMissingAdhanPermissionsList(adhanPermSnapshot)
+        : [],
+    [adhanPermChecked, adhanPermSnapshot],
+  );
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-[#000000]">
@@ -2877,11 +2883,7 @@ function AppContent({
               lastReadPage={lastRead.page || khatma.currentPage || 1}
               onOpenQuranTest={handleOpenQuranTest}
               onOpenMoreSubPage={handleOpenMoreSubPage}
-              showPermBanner={showHomePermBanner}
-              notifPermGranted={notifPermState === 'granted'}
-              notifPermStatus={notifPermState}
-              onActivateAllPermissions={handleActivateAllPermissions}
-              onDismissPermBanner={() => {}}
+              missingPermissions={missingPermissionsList}
             />
           )}
 
@@ -2909,48 +2911,20 @@ function AppContent({
             />
           )}
 
-          {activeTab === 'adhan' &&
-            (!adhanPermChecked ||
-            !areMilitaryAdhanPermissionsGranted(adhanPermSnapshot) ? (
-              <AdhanMilitaryLockScreen
-                snapshot={adhanPermSnapshot}
-                isRevoked={adhanPermRevoked}
-                onSaveLocation={setLocation}
-                onSnapshotUpdated={(nextSnap) => {
-                  setAdhanPermSnapshot(nextSnap);
-                  setAdhanPermChecked(true);
-                  if (areMilitaryAdhanPermissionsGranted(nextSnap)) {
-                    adhanWasPreviouslyGrantedRef.current = true;
-                    setAdhanPermRevoked(false);
-                  }
-                }}
-                onAllGranted={(grantedSnap) => {
-                  adhanWasPreviouslyGrantedRef.current = true;
-                  setAdhanPermRevoked(false);
-                  setAdhanPermSnapshot(grantedSnap);
-                  setAdhanPermChecked(true);
-                  unlockAudioEngine();
-                  setSettings((s) => ({
-                    ...s,
-                    adhanEnabled: true,
-                    backgroundAlertsEnabled: true,
-                    lockScreenKeepAlive: true,
-                  }));
-                }}
-              />
-            ) : (
-              <AdhanMuezzinView
-                now={now}
-                location={location}
-                onSelectLocation={setLocation}
-                onRequestGps={handleRequestGps}
-                gpsLoading={gpsLoading}
-                settings={settings}
-                onUpdateSettings={setSettings}
-                onActivateAdhanEngine={handleActivateAllPermissions}
-                parentPermSnapshot={adhanPermSnapshot}
-              />
-            ))}
+          {activeTab === 'adhan' && (
+            <AdhanMuezzinView
+              now={now}
+              location={location}
+              onSelectLocation={setLocation}
+              onRequestGps={handleRequestGps}
+              gpsLoading={gpsLoading}
+              settings={settings}
+              onUpdateSettings={setSettings}
+              onActivateAdhanEngine={handleActivateAllPermissions}
+              parentPermSnapshot={adhanPermSnapshot}
+              onOpenPermissionsScreen={() => handleOpenMoreSubPage('permissions')}
+            />
+          )}
 
           {activeTab === 'azkar' && (
             <AzkarView

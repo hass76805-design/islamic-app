@@ -112,19 +112,26 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   quran: {
     id: 'quran',
     labelAr: 'صفحة المصحف - بالاستماع والتفسير',
-    descAr: 'المصحف كامل 604 صفحة بالتشكيل والتفسير وتلاوات القراء',
+    descAr: 'المصحف كامل 604 صفحة بالتشكيل والتفسير وتلاوات المنشاوي وعبد الباسط والعفاسي أوفلاين',
     iconKey: 'book_open',
     inMoreMenu: false,
-    estimatedMb: 420,
-    estimatedMinutes: 8,
+    estimatedMb: 980,
+    estimatedMinutes: 15,
     getOfflineUrls: (preferredReciter) => {
+      const topThree: ReciterId[] = ['minshawi', 'abdulbasit', 'alafasy'];
+      const fullReciters = Array.from(
+        new Set<ReciterId>([...topThree, preferredReciter]),
+      );
       const urls: string[] = [
         '/data/quran.json',
         '/data/tafsir.json',
-        ...Array.from({length: 114}, (_, i) =>
-          getSurahAudioUrl(preferredReciter, i + 1),
-        ),
+        '/data/tafsir-saadi.json',
       ];
+      for (const recId of fullReciters) {
+        for (let sNum = 1; sNum <= 114; sNum++) {
+          urls.push(getSurahAudioUrl(recId, sNum));
+        }
+      }
       const sharedSheikhSurahs = [
         1, 18, 36, 55, 56, 67, 87, 97, 108, 112, 113, 114,
       ];
@@ -135,10 +142,13 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
       }
       for (const [sNum, ayahCount] of SHORT_SURAHS_OFFLINE_AYAHS) {
         for (let a = 1; a <= ayahCount; a++) {
+          for (const recId of topThree) {
+            urls.push(getAyahAudioUrl(recId, sNum, a));
+          }
           urls.push(getAyahAudioUrl(preferredReciter, sNum, a));
         }
       }
-      return urls;
+      return Array.from(new Set(urls));
     },
   },
   adhan: {
@@ -166,12 +176,12 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   quran_audio: {
     id: 'quran_audio',
     labelAr: 'القرآن بصوت (50 شيخًا)',
-    descAr: 'قائمة 50 شيخًا كاملين بدون تكرار مع 114 سورة MP3 لكل شيخ',
-    moreDescAr: '50 شيخًا مرتبين تحت بعض · اختر الشيخ ثم السورة للاستماع MP3',
+    descAr: 'القرآن كامل 114 سورة أوفلاين للمنشاوي وعبد الباسط والعفاسي + 50 شيخًا MP3',
+    moreDescAr: 'القرآن كامل بدون نت للمنشاوي وعبد الباسط والعفاسي · 50 شيخًا مرتبين',
     iconKey: 'audio_lines',
     inMoreMenu: true,
-    estimatedMb: 95,
-    estimatedMinutes: 3,
+    estimatedMb: 850,
+    estimatedMinutes: 14,
     getOfflineUrls: (preferredReciter) => {
       const targetReciters = Array.from(
         new Set<ReciterId>([
@@ -181,10 +191,9 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
           preferredReciter,
         ]),
       );
-      const offlineSurahs = [1, 18, 36, 55, 56, 67, 87, 97, 108, 112, 113, 114];
       const urls: string[] = [];
       for (const recId of targetReciters) {
-        for (const sNum of offlineSurahs) {
+        for (let sNum = 1; sNum <= 114; sNum++) {
           urls.push(getSurahAudioUrl(recId, sNum));
         }
       }

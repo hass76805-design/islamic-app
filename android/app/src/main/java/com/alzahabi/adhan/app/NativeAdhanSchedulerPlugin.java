@@ -104,7 +104,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             audioUrl = localVoiceFile.getAbsolutePath();
         } else if (audioUrl == null || audioUrl.isEmpty() || audioUrl.startsWith("http")) {
             if ("iqamah".equals(alertType)) audioUrl = "/audio/iqamah-makkah.mp3";
-            else if ("qiyam".equals(alertType)) audioUrl = "/audio/tawasih-naqshabandi-1.mp3";
+            else if ("qiyam".equals(alertType)) audioUrl = "/audio/qiyam-alafasy-muzzammil.mp3";
             else if ("pre-adhan".equals(alertType)) audioUrl = "/audio/pre-adhan/alafasy-general.mp3";
             else audioUrl = "/adhan-sounds/makkah.mp3";
         }
@@ -367,8 +367,11 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             } else {
                 AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
             }
-        } catch (SecurityException se) {
-            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
+        } catch (Exception se) {
+            try {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, nextTriggerAt, pi);
+            } catch (Exception ignored) {
+            }
         }
         return nextTriggerAt;
     }
@@ -420,7 +423,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             } else {
                 AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
             }
-        } catch (SecurityException se) {
+        } catch (Exception se) {
             try {
                 AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
             } catch (Exception ignored) {
@@ -497,7 +500,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     if ("iqamah".equals(type)) {
                         audioUrl = "/audio/iqamah-makkah.mp3";
                     } else if ("qiyam".equals(type)) {
-                        audioUrl = "/audio/tawasih-naqshabandi-1.mp3";
+                        audioUrl = "/audio/qiyam-alafasy-muzzammil.mp3";
                     } else if ("pre-adhan".equals(type)) {
                         audioUrl = "/audio/pre-adhan/alafasy-general.mp3";
                     } else if ("adhan".equals(type)) {

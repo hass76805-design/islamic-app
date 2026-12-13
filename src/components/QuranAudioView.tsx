@@ -24,7 +24,9 @@ import {registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {
   cacheAudioUrl,
+  countCachedSurahsForReciter,
   downloadReciterCompleteQuranOffline,
+  downloadTopThreeRecitersQuranAudioOffline,
   isAudioCached,
   loadOfflineJson,
   resolveOfflinePlayableUrl,
@@ -205,8 +207,10 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
   const [shuffleMode, setShuffleMode] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
   const [cachedSurahsMap, setCachedSurahsMap] = useState<Record<string, boolean>>({});
+  const [topThreeCounts, setTopThreeCounts] = useState<Partial<Record<ReciterId, number>>>({});
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [bulkDownloadProgress, setBulkDownloadProgress] = useState<{
+    mode: 'single' | 'top3';
     reciterId: ReciterId;
     done: number;
     total: number;
@@ -221,6 +225,8 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
   const playedHistoryRef = useRef<number[]>([]);
   const surahsListRef = useRef(surahsList);
   surahsListRef.current = surahsList;
+  const bulkAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
 
   useHardwareBack(fullScreenPlayerOpen, () => {
     setFullScreenPlayerOpen(false);
@@ -305,9 +311,33 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      bulkAbortRef.current?.abort();
       stopAndCleanAudio();
     };
+  }, []);
+
+  const refreshTopThreeCounts = async () => {
+    const entries = await Promise.all(
+      TOP_THREE_OFFLINE_RECITERS.map(async (recId) => {
+        const res = await countCachedSurahsForReciter(recId);
+        return [recId, res.cachedCount] as const;
+      }),
+    );
+    if (!isMountedRef.current) return;
+    setTopThreeCounts((prev) => {
+      const next = {...prev};
+      for (const [id, count] of entries) {
+        next[id] = count;
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    void refreshTopThreeCounts();
   }, []);
 
   useEffect(() => {
@@ -496,10 +526,81 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
     if (downloadingKey === key) return;
     setDownloadingKey(key);
     const ok = await cacheAudioUrl(getSurahAudioUrl(sheikh.id, surah.n));
+    if (!isMountedRef.current) return;
     setDownloadingKey((prev) => (prev === key ? null : prev));
     if (ok) {
       setCachedSurahsMap((prev) => ({...prev, [key]: true}));
+      if (TOP_THREE_OFFLINE_RECITERS.includes(sheikh.id)) {
+        void refreshTopThreeCounts();
+      }
     }
+  };
+
+  const cancelBulkDownload = () => {
+    bulkAbortRef.current?.abort();
+    bulkAbortRef.current = null;
+    setBulkDownloadProgress(null);
+  };
+
+  const startSingleReciterOfflineDownload = async (reciterId: ReciterId) => {
+    if (bulkDownloadProgress) return;
+    const controller = new AbortController();
+    bulkAbortRef.current = controller;
+    setBulkDownloadProgress({mode: 'single', reciterId, done: 0, total: 114});
+
+    await downloadReciterCompleteQuranOffline(
+      reciterId,
+      (done, total) => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        setBulkDownloadProgress({mode: 'single', reciterId, done, total});
+      },
+      controller.signal,
+    );
+
+    if (!isMountedRef.current) return;
+    const updates: Record<string, boolean> = {};
+    for (const s of surahsList) {
+      if (await isAudioCached(getSurahAudioUrl(reciterId, s.n))) {
+        updates[`${reciterId}:${s.n}`] = true;
+      }
+    }
+    if (!isMountedRef.current) return;
+    setCachedSurahsMap((prev) => ({...prev, ...updates}));
+    if (TOP_THREE_OFFLINE_RECITERS.includes(reciterId)) {
+      await refreshTopThreeCounts();
+    }
+    bulkAbortRef.current = null;
+    setBulkDownloadProgress(null);
+  };
+
+  const startTopThreeOfflineDownload = async () => {
+    if (bulkDownloadProgress) return;
+    const controller = new AbortController();
+    bulkAbortRef.current = controller;
+    setBulkDownloadProgress({
+      mode: 'top3',
+      reciterId: TOP_THREE_OFFLINE_RECITERS[0],
+      done: 0,
+      total: TOP_THREE_OFFLINE_RECITERS.length * 114,
+    });
+
+    await downloadTopThreeRecitersQuranAudioOffline(
+      ({done, total, currentReciterId}) => {
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        setBulkDownloadProgress({
+          mode: 'top3',
+          reciterId: currentReciterId,
+          done,
+          total,
+        });
+      },
+      controller.signal,
+    );
+
+    if (!isMountedRef.current) return;
+    await refreshTopThreeCounts();
+    bulkAbortRef.current = null;
+    setBulkDownloadProgress(null);
   };
 
   const filteredSheikhs = useMemo(() => {
@@ -807,42 +908,51 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={bulkDownloadProgress !== null}
-              onClick={async () => {
-                if (bulkDownloadProgress) return;
-                const rec = selectedSheikh;
-                setBulkDownloadProgress({reciterId: rec.id, done: 0, total: 114});
-                await downloadReciterCompleteQuranOffline(rec.id, (done, total) => {
-                  setBulkDownloadProgress({reciterId: rec.id, done, total});
-                });
-                const updates: Record<string, boolean> = {};
-                for (const s of surahsList) {
-                  if (await isAudioCached(getSurahAudioUrl(rec.id, s.n))) {
-                    updates[`${rec.id}:${s.n}`] = true;
-                  }
-                }
-                setCachedSurahsMap((prev) => ({...prev, ...updates}));
-                setBulkDownloadProgress(null);
-              }}
-              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#C9A227] bg-[#141004] px-3 text-xs font-extrabold text-[#FCE38A] active:scale-[0.99] disabled:opacity-80"
-            >
-              {bulkDownloadProgress?.reciterId === selectedSheikh.id ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>
-                    جاري الحفظ بدون نت ({bulkDownloadProgress.done} /{' '}
-                    {bulkDownloadProgress.total} سورة)...
+            {bulkDownloadProgress?.mode === 'single' &&
+            bulkDownloadProgress.reciterId === selectedSheikh.id ? (
+              <div className="space-y-2 rounded-xl border border-[#C9A227] bg-[#141004] p-3">
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#FCE38A]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    جاري حفظ القرآن كامل بدون نت ({bulkDownloadProgress.done} /{' '}
+                    {bulkDownloadProgress.total} سورة)
                   </span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" />
-                  <span>حفظ المصحف كامل بدون نت لهذا الشيخ (114 سورة)</span>
-                </>
-              )}
-            </button>
+                  <button
+                    type="button"
+                    onClick={cancelBulkDownload}
+                    className="rounded-lg border border-rose-500/60 bg-rose-950/50 px-2.5 py-1 text-[11px] font-bold text-rose-200"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    className="h-full rounded-full bg-[#C9A227] transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.round((bulkDownloadProgress.done / Math.max(1, bulkDownloadProgress.total)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={bulkDownloadProgress !== null}
+                onClick={() => void startSingleReciterOfflineDownload(selectedSheikh.id)}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#C9A227] bg-[#141004] px-3 text-xs font-extrabold text-[#FCE38A] active:scale-[0.99] disabled:opacity-60"
+              >
+                <Download className="h-4 w-4" />
+                <span>
+                  حفظ المصحف كامل بدون نت لهذا الشيخ (
+                  {
+                    surahsList.filter(
+                      (s) => cachedSurahsMap[`${selectedSheikh.id}:${s.n}`],
+                    ).length
+                  }
+                  /114 سورة)
+                </span>
+              </button>
+            )}
 
             <div className="relative">
               <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C9A227]" />
@@ -995,7 +1105,123 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
 
       {/* Main Content: Either 50 Sheikhs Vertical List OR Selected Sheikh 114 Surah MP3 List */}
       {!selectedSheikh ? (
-        <div className="flex flex-col space-y-2">
+        <div className="flex flex-col space-y-3">
+          {/* Dedicated Top-3 Reciters Full Offline Quran Manager */}
+          <div className="rounded-3xl border-2 border-[#C9A227] bg-[#0B0903] p-4 text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#FCE38A]">
+                  القرآن كامل بدون نت — التلت شيوخ
+                </h3>
+                <p className="mt-0.5 text-[11px] text-zinc-300">
+                  المنشاوي · عبد الباسط · العفاسي — حمل 114 سورة لكل شيخ للاستماع بدون إنترنت بالكامل
+                </p>
+              </div>
+              {bulkDownloadProgress?.mode === 'top3' ? (
+                <button
+                  type="button"
+                  onClick={cancelBulkDownload}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 text-xs font-extrabold text-rose-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>إلغاء التحميل</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkDownloadProgress !== null}
+                  onClick={() => void startTopThreeOfflineDownload()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95 disabled:opacity-60"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>تحميل الثلاثة (342 سورة)</span>
+                </button>
+              )}
+            </div>
+
+            {bulkDownloadProgress && (
+              <div className="mt-3 space-y-1.5 rounded-xl border border-[#C9A227]/50 bg-black/70 p-2.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#FCE38A]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    الشيخ{' '}
+                    {RECITERS_50.find((r) => r.id === bulkDownloadProgress.reciterId)
+                      ?.shortNameAr || ''}
+                  </span>
+                  <span className="font-mono-num">
+                    {bulkDownloadProgress.done} / {bulkDownloadProgress.total} سورة
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    className="h-full rounded-full bg-[#C9A227] transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.round((bulkDownloadProgress.done / Math.max(1, bulkDownloadProgress.total)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {TOP_THREE_OFFLINE_RECITERS.map((recId) => {
+                const rec = RECITERS_50.find((r) => r.id === recId);
+                if (!rec) return null;
+                const count = topThreeCounts[recId] ?? 0;
+                const isFull = count >= 114;
+                const isThisDownloading =
+                  bulkDownloadProgress?.reciterId === recId &&
+                  bulkDownloadProgress.mode === 'single';
+                return (
+                  <div
+                    key={recId}
+                    className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 ${
+                      isFull
+                        ? 'border-emerald-500/60 bg-emerald-950/25'
+                        : 'border-[#C9A227]/45 bg-black/70'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSheikh(rec)}
+                      className="min-w-0 flex-1 text-right"
+                    >
+                      <p className="truncate text-xs font-extrabold text-[#FCE38A]">
+                        {rec.shortNameAr}
+                      </p>
+                      <p className="font-mono-num text-[11px] text-zinc-300">
+                        {isFull ? '114/114 سورة ✓' : `${count}/114 سورة محفوظة`}
+                      </p>
+                    </button>
+                    {isThisDownloading ? (
+                      <button
+                        type="button"
+                        onClick={cancelBulkDownload}
+                        className="shrink-0 rounded-xl border border-rose-500/60 bg-rose-950/50 px-2.5 py-1.5 text-[11px] font-bold text-rose-200"
+                      >
+                        إيقاف
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={bulkDownloadProgress !== null}
+                        onClick={() => void startSingleReciterOfflineDownload(recId)}
+                        className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold ${
+                          isFull
+                            ? 'border border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            : 'bg-[#C9A227] text-black disabled:opacity-50'
+                        }`}
+                      >
+                        {isFull ? 'مكتمل ✓' : 'تحميل الكل'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col space-y-2">
           {filteredSheikhs.length === 0 ? (
             <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-6 text-center text-sm font-bold text-slate-700 dark:bg-[#050505] dark:text-zinc-300">
               لا يوجد شيخ مطابق للبحث.
@@ -1005,6 +1231,8 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
               const isPreferred = reciter.id === preferredReciter;
               const isCurrentlyPlaying =
                 activeTrack?.sheikh.id === reciter.id && isPlaying;
+              const isTopThree = TOP_THREE_OFFLINE_RECITERS.includes(reciter.id);
+              const cachedCount = topThreeCounts[reciter.id] ?? 0;
               return (
                 <button
                   key={reciter.id}
@@ -1029,8 +1257,12 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
                       </p>
                       <p className="truncate text-[11px] text-slate-600 dark:text-zinc-400">
                         {reciter.styleAr} · 114 سورة
-                        {TOP_THREE_OFFLINE_RECITERS.includes(reciter.id)
-                          ? ' · محفوظ أوفلاين ✓'
+                        {isTopThree
+                          ? cachedCount >= 114
+                            ? ' · أوفلاين بالكامل (114/114) ✓'
+                            : cachedCount > 0
+                              ? ` · محفوظ ${cachedCount}/114 أوفلاين`
+                              : ' · 0/114 متاح للتحميل أوفلاين'
                           : ''}
                       </p>
                     </div>
@@ -1043,6 +1275,7 @@ export const QuranAudioView: React.FC<QuranAudioViewProps> = ({
               );
             })
           )}
+          </div>
         </div>
       ) : (
         <div className="flex flex-col space-y-2">

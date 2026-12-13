@@ -50,7 +50,6 @@ import {
   openNativeOrBrowserSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
-  requestAllRealPermissions,
   requestPermissionByKey,
   subscribePermissionChanges,
 } from '../utils/permissions';
@@ -151,8 +150,8 @@ const SUB_ITEMS: Array<{
   })),
   {
     id: 'permissions',
-    titleAr: 'أذونات التطبيق (النظام والخلفية)',
-    descAr: 'الإشعارات، الصوت بالخلفية، بدء التشغيل، عدم الإزعاج، والبطارية',
+    titleAr: 'فعّل الأذان صح (الأذونات الـ 6)',
+    descAr: 'الإشعارات، المنبه الدقيق، الظهور فوق التطبيقات، البطارية، الخلفية، والموقع',
     icon: <ShieldCheck className="h-5 w-5" />,
   },
   {
@@ -180,7 +179,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onActivateAdhanEngine,
 }) => {
   const [permSnap, setPermSnap] = useState<RealPermissionSnapshot | null>(null);
-  const [requestingPerms, setRequestingPerms] = useState(false);
   const [showPermSteps, setShowPermSteps] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
@@ -309,12 +307,13 @@ export const MoreView: React.FC<MoreViewProps> = ({
           <PermissionsView
             onBack={() => onSelectSubPage('settings')}
             onRequestGps={onRequestGps}
+            onSaveLocation={onSelectLocation}
             onActivateAdhanEngine={onActivateAdhanEngine}
           />
         )}
         {subPage === 'settings' && (
           <div className="space-y-3">
-            {/* Quick Navigate to Dedicated Permissions Page */}
+            {/* Quick Navigate to Dedicated 6-Card Permissions Page */}
             <button
               type="button"
               onClick={() => onSelectSubPage('permissions')}
@@ -326,10 +325,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-sm font-extrabold text-[#FCE38A]">
-                    صفحة «أذونات التطبيق» الكاملة
+                    شاشة «فعّل الأذان صح» (٦ أذونات)
                   </h3>
                   <p className="truncate text-xs text-zinc-300">
-                    أذونات الإشعارات، الصوت بالخلفية، بدء التشغيل، عدم الإزعاج، والبطارية
+                    كل إذن في بطاقة منفصلة: الإشعارات، المنبه الدقيق، التراكب، البطارية، الخلفية، والموقع
                   </p>
                 </div>
               </div>
@@ -421,32 +420,11 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
               <button
                 type="button"
-                disabled={requestingPerms}
-                onClick={async () => {
-                  setRequestingPerms(true);
-                  try {
-                    const next = await requestAllRealPermissions();
-                    setPermSnap(next);
-                    if (next.notifications.granted && onActivateAdhanEngine) {
-                      await onActivateAdhanEngine();
-                    }
-                    if (
-                      Object.values(next).some((v) => v.status === 'denied')
-                    ) {
-                      setShowPermSteps(true);
-                    }
-                  } finally {
-                    setRequestingPerms(false);
-                  }
-                }}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98] disabled:opacity-60"
+                onClick={() => onSelectSubPage('permissions')}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>
-                  {requestingPerms
-                    ? 'جاري فتح نوافذ أذونات النظام...'
-                    : 'اطلب كل الأذونات'}
-                </span>
+                <span>فتح شاشة «فعّل الأذان صح» (خطوة بخطوة)</span>
               </button>
 
               {permSnap &&

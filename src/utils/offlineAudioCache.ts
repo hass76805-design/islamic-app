@@ -1,4 +1,4 @@
-import {ReciterId} from '../types';
+import {CompactSurah, ReciterId} from '../types';
 import {
   ADHAN_VOICES_30,
   EID_TAKBEERAT_VOICES_3,
@@ -582,6 +582,7 @@ export async function cacheBatchUrls(
   urls: string[],
   onProgress?: (done: number, total: number) => void,
   concurrency = 4,
+  signal?: AbortSignal,
 ): Promise<number> {
   const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
   if (uniqueUrls.length === 0) {
@@ -594,7 +595,7 @@ export async function cacheBatchUrls(
   let cursor = 0;
 
   const worker = async () => {
-    while (cursor < uniqueUrls.length) {
+    while (cursor < uniqueUrls.length && !signal?.aborted) {
       const idx = cursor++;
       const url = uniqueUrls[idx];
       const bucket =
@@ -602,6 +603,7 @@ export async function cacheBatchUrls(
           ? CORE_DATA_CACHE_NAME
           : AUDIO_CACHE_NAME;
       const ok = await cacheAssetInBucket(bucket, url);
+      if (signal?.aborted) break;
       if (ok) success++;
       completed++;
       onProgress?.(completed, uniqueUrls.length);
@@ -1693,9 +1695,30 @@ export const TOP_THREE_OFFLINE_RECITERS: ReciterId[] = [
   'alafasy',
 ];
 
+export async function countCachedSurahsForReciter(
+  reciterId: ReciterId,
+): Promise<{cachedCount: number; cachedSurahs: number[]}> {
+  const cachedSurahs: number[] = [];
+  const allSurahNums = Array.from({length: 114}, (_, i) => i + 1);
+  for (let i = 0; i < allSurahNums.length; i += 12) {
+    const chunk = allSurahNums.slice(i, i + 12);
+    const results = await Promise.all(
+      chunk.map(async (sNum) => ({
+        sNum,
+        cached: await isAudioCached(getSurahAudioUrl(reciterId, sNum)),
+      })),
+    );
+    for (const item of results) {
+      if (item.cached) cachedSurahs.push(item.sNum);
+    }
+  }
+  return {cachedCount: cachedSurahs.length, cachedSurahs};
+}
+
 export async function downloadReciterCompleteQuranOffline(
   reciterId: ReciterId,
   onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<number> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 0;
@@ -1704,7 +1727,121 @@ export async function downloadReciterCompleteQuranOffline(
   const urls = Array.from({length: 114}, (_, idx) =>
     getSurahAudioUrl(reciterId, idx + 1),
   );
-  return cacheBatchUrls(urls, onProgress, 3);
+  return cacheBatchUrls(urls, onProgress, 3, signal);
+}
+
+export async function downloadTopThreeRecitersQuranAudioOffline(
+  onProgress?: (info: {
+    done: number;
+    total: number;
+    currentReciterId: ReciterId;
+  }) => void,
+  signal?: AbortSignal,
+): Promise<number> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 0;
+  }
+  await requestPersistentStorage();
+  const total = TOP_THREE_OFFLINE_RECITERS.length * 114;
+  let completedBefore = 0;
+  let totalSuccess = 0;
+
+  for (const recId of TOP_THREE_OFFLINE_RECITERS) {
+    if (signal?.aborted) break;
+    const urls = Array.from({length: 114}, (_, idx) =>
+      getSurahAudioUrl(recId, idx + 1),
+    );
+    onProgress?.({
+      done: completedBefore,
+      total,
+      currentReciterId: recId,
+    });
+    const ok = await cacheBatchUrls(
+      urls,
+      (done) => {
+        onProgress?.({
+          done: completedBefore + done,
+          total,
+          currentReciterId: recId,
+        });
+      },
+      3,
+      signal,
+    );
+    totalSuccess += ok;
+    completedBefore += 114;
+  }
+
+  return totalSuccess;
+}
+
+export async function downloadReciterMushafCompleteOffline(
+  reciterId: ReciterId,
+  options: {includeFullAyahs?: boolean} = {},
+  onProgress?: (info: {done: number; total: number; stage: string}) => void,
+  signal?: AbortSignal,
+): Promise<{
+  ok: boolean;
+  cachedCount: number;
+  totalCount: number;
+  aborted: boolean;
+}> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {ok: false, cachedCount: 0, totalCount: 0, aborted: false};
+  }
+  await requestPersistentStorage();
+  onProgress?.({
+    done: 0,
+    total: 114,
+    stage: 'جاري حفظ نصوص المصحف والتفسيرين في الذاكرة المحلية...',
+  });
+
+  const [quranRes] = await Promise.allSettled([
+    loadOfflineJson<CompactSurah[]>('/data/quran.json'),
+    loadOfflineJson('/data/tafsir.json'),
+    loadOfflineJson('/data/tafsir-saadi.json'),
+  ]);
+
+  if (signal?.aborted) {
+    return {ok: false, cachedCount: 0, totalCount: 0, aborted: true};
+  }
+
+  const urls: string[] = Array.from({length: 114}, (_, idx) =>
+    getSurahAudioUrl(reciterId, idx + 1),
+  );
+
+  if (
+    options.includeFullAyahs &&
+    quranRes.status === 'fulfilled' &&
+    Array.isArray(quranRes.value)
+  ) {
+    for (const surah of quranRes.value) {
+      if (!Array.isArray(surah.ayahs)) continue;
+      for (const ayah of surah.ayahs) {
+        urls.push(getAyahAudioUrl(reciterId, surah.n, ayah.n));
+      }
+    }
+  }
+
+  const stageLabel = options.includeFullAyahs
+    ? 'جاري تحميل التلاوة آية بآية (6,236 آية) + السور كاملة...'
+    : 'جاري تحميل السور الـ 114 كاملة بدون نت...';
+
+  const cachedCount = await cacheBatchUrls(
+    urls,
+    (done, total) => {
+      onProgress?.({done, total, stage: stageLabel});
+    },
+    4,
+    signal,
+  );
+
+  return {
+    ok: !signal?.aborted && cachedCount > 0,
+    cachedCount,
+    totalCount: urls.length,
+    aborted: Boolean(signal?.aborted),
+  };
 }
 
 let topThreePrewarmed = false;

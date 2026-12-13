@@ -69,11 +69,6 @@ import {
   subscribeOfflineDownloadState,
 } from '../utils/offlineAudioCache';
 
-import {
-  OPEN_SETTINGS_STEPS_AR,
-  openNativeOrBrowserSettings,
-} from '../utils/permissions';
-
 interface HomeViewProps {
   now: Date;
   location: UserLocation;
@@ -90,11 +85,7 @@ interface HomeViewProps {
   lastReadPage?: number;
   onOpenQuranTest: () => void;
   onOpenMoreSubPage: (sub: MoreSubPageId, storyCat?: StoryCategoryId) => void;
-  showPermBanner?: boolean;
-  notifPermGranted?: boolean;
-  notifPermStatus?: NotificationPermission | 'unsupported';
-  onActivateAllPermissions?: () => Promise<void> | void;
-  onDismissPermBanner?: () => void;
+  missingPermissions?: Array<{key: string; labelAr: string}>;
 }
 
 const PRAYER_ICON: Record<PrayerKey, React.ReactNode> = {
@@ -122,13 +113,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   lastReadPage = 1,
   onOpenQuranTest,
   onOpenMoreSubPage,
-  showPermBanner = false,
-  notifPermGranted = false,
-  notifPermStatus = 'default',
-  onActivateAllPermissions,
-  onDismissPermBanner,
+  missingPermissions = [],
 }) => {
-  const [showPermGuide, setShowPermGuide] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -557,79 +543,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* One-Tap Real Background Adhan & Permissions Card */}
-      {showPermBanner && onActivateAllPermissions && (
-        <section className="space-y-2.5 rounded-3xl border-2 border-[#C9A227] bg-[#0B0802] p-3.5 text-white">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-[#C9A227]/15 text-[#FCE38A]">
-                <ShieldCheck className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-xs font-extrabold text-[#FCE38A]">
-                  تفعيل الأذان التلقائي والعمل في الخلفية
-                </p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] leading-snug text-zinc-300">
-                  <span>
-                    {location.isGps ? `GPS: ${location.city}` : location.city}
-                  </span>
-                  <span>·</span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
-                      notifPermGranted
-                        ? 'bg-emerald-950/70 text-emerald-300'
-                        : 'bg-rose-950/80 text-rose-300'
-                    }`}
-                  >
-                    {notifPermGranted
-                      ? 'الإشعارات: مفعل ✓'
-                      : 'الإشعارات: غير مفعل - اضغط للتفعيل'}
-                  </span>
-                </p>
-              </div>
+      {/* Non-blocking Missing Permissions Alert -> Opens "فعّل الأذان صح" (6 separate cards) */}
+      {missingPermissions.length > 0 && (
+        <section className="space-y-2.5 rounded-3xl border-2 border-red-500/70 bg-[#180A0A] p-3.5 text-white">
+          <div className="flex items-start gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-red-500/60 bg-red-500/15 text-red-300">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-extrabold text-red-200">
+                أذونات ناقصة للأذان وقيام الليل ({missingPermissions.length})
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-zinc-200">
+                ناقص التفعيل:{' '}
+                {missingPermissions.map((p) => p.labelAr).join(' · ')}
+              </p>
             </div>
-            {onDismissPermBanner && (
-              <button
-                type="button"
-                onClick={onDismissPermBanner}
-                aria-label="إخفاء"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/40 text-zinc-400 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
           </div>
 
-          {notifPermStatus === 'denied' ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  const opened = await openNativeOrBrowserSettings();
-                  if (!opened) setShowPermGuide((v) => !v);
-                }}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-400 bg-rose-600 px-4 text-xs font-extrabold text-white active:scale-[0.98]"
-              >
-                <span>افتح الإعدادات واسمح بالإشعارات والموقع</span>
-              </button>
-              {showPermGuide && (
-                <div className="space-y-1 rounded-2xl border border-rose-500/40 bg-rose-950/40 p-2.5 text-[11px] leading-relaxed text-rose-100">
-                  {OPEN_SETTINGS_STEPS_AR.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void onActivateAllPermissions()}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
-            >
-              <Check className="h-4 w-4" />
-              <span>تفعيل الموقع والإشعارات والأذان بالخلفية</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onOpenMoreSubPage('permissions')}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#FCE38A] via-[#C9A227] to-[#9A7415] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>افتح «فعّل الأذان صح»</span>
+          </button>
         </section>
       )}
 

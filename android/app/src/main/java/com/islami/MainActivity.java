@@ -32,34 +32,24 @@ public class MainActivity extends BridgeActivity {
         if (context == null) return;
         String pkg = context.getPackageName();
         if (pkg == null || pkg.isEmpty()) {
-            pkg = "com.islami";
+            pkg = "com.alzahabi.adhan.app";
         }
 
-        // المحاولة الأولى: فتح قائمة تجاهل تحسين البطارية المباشرة
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-                intent.setData(Uri.parse("package:" + pkg));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                return;
-            }
-        } catch (Exception ignored) {
-        }
-
-        // المحاولة الثانية: طلب تجاهل تحسين البطارية للتطبيق مباشرة
+        // المحاولة الأولى: طلب تجاهل تحسين البطارية للتطبيق مباشرة (package-scoped)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                 intent.setData(Uri.parse("package:" + pkg));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                return;
+                if (intent.resolveActivity(context.getPackageManager()) != null) {
+                    context.startActivity(intent);
+                    return;
+                }
             }
         } catch (Exception ignored) {
         }
 
-        // المحاولة الثالثة: فتح صفحة إعدادات التطبيق العامة
+        // المحاولة الثانية: فتح صفحة إعدادات التطبيق العامة
         try {
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             intent.setData(Uri.parse("package:" + pkg));
@@ -77,7 +67,7 @@ public class MainActivity extends BridgeActivity {
         if (context == null) return;
         String pkg = context.getPackageName();
         if (pkg == null || pkg.isEmpty()) {
-            pkg = "com.islami";
+            pkg = "com.alzahabi.adhan.app";
         }
 
         // المحاولة الأولى: صفحة المنبه الدقيق الخاصة بالتطبيق (Android 12+)
@@ -86,8 +76,10 @@ public class MainActivity extends BridgeActivity {
                 Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
                 intent.setData(Uri.parse("package:" + pkg));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                return;
+                if (intent.resolveActivity(context.getPackageManager()) != null) {
+                    context.startActivity(intent);
+                    return;
+                }
             }
         } catch (Exception ignored) {
         }
