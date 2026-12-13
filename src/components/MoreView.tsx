@@ -449,8 +449,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                       التحديث التلقائي للتطبيق
                     </h3>
                     <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
-                      الإصدار الحالي: v{appVersionInfo?.versionName || '1.1'} (كود{' '}
-                      {appVersionInfo?.versionCode ?? 2}) ·{' '}
+                      الإصدار الحالي: v{appVersionInfo?.versionName || '1.2'} (كود{' '}
+                      {appVersionInfo?.versionCode ?? 3}) ·{' '}
                       {appVersionInfo?.packageName || 'com.alzahabi.adhan.app'}
                     </p>
                   </div>

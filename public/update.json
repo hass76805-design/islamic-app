@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 2,
-  "latestVersionName": "1.1",
+  "latestVersionCode": 3,
+  "latestVersionName": "1.2",
   "apkUrl": "https://github.com/OWNER/REPO/releases/download/latest-apk/alzahabi-adhan.apk",
-  "changelog": "إضافة ميزة التحديث التلقائي داخل التطبيق مع DownloadManager والاحتفاظ الكامل بالإعدادات والموقع وأذونات الأذان."
+  "changelog": "إضافة معالج الأذونات الإجباري من 6 خطوات متتالية في أول تشغيل، وتشغيل شاشة المؤذن الإلكتروني الكاملة AdhanFullScreenActivity مع زري إيقاف الأذان وتأجيل 5 دقائق فوق قفل الشاشة والعمل الدائم بالخلفية."
 }

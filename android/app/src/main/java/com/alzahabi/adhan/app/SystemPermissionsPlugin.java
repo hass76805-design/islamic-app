@@ -48,6 +48,38 @@ public class SystemPermissionsPlugin extends Plugin {
     private static final String PREFS_PERM = "alzahabi_perm_state_prefs";
     private static final String KEY_ASKED_NOTIF = "asked_notifications";
     private static final String KEY_ASKED_LOC = "asked_fine_location";
+    private static final String KEY_FIRST_RUN_WIZARD_DONE = "first_run_wizard_done_v2";
+
+    @PluginMethod
+    public void getFirstRunWizardCompleted(PluginCall call) {
+        boolean completed = false;
+        try {
+            completed = getContext()
+                .getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FIRST_RUN_WIZARD_DONE, false);
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("completed", completed);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setFirstRunWizardCompleted(PluginCall call) {
+        boolean completed = Boolean.TRUE.equals(call.getBoolean("completed", true));
+        try {
+            getContext()
+                .getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FIRST_RUN_WIZARD_DONE, completed)
+                .apply();
+            PrayerService.startSafely(getContext());
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("completed", completed);
+        call.resolve(ret);
+    }
 
     private boolean wasAskedBefore(Context ctx, String key) {
         return ctx.getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE).getBoolean(key, false);
@@ -203,6 +235,17 @@ public class SystemPermissionsPlugin extends Plugin {
             dndGranted = false;
         }
 
+        // 9. Full-Screen Intent (Android 14+ / API 34 USE_FULL_SCREEN_INTENT)
+        boolean canUseFullScreenIntent = true;
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                canUseFullScreenIntent = nm == null || nm.canUseFullScreenIntent();
+            }
+        } catch (Exception ignored) {
+            canUseFullScreenIntent = true;
+        }
+
         JSObject ret = new JSObject();
         ret.put("notifications", notifStatus);
         ret.put("location", locStatus);
@@ -221,6 +264,7 @@ public class SystemPermissionsPlugin extends Plugin {
         ret.put("isBootReceiverEnabled", bootReceiverEnabled);
         ret.put("fineLocationGranted", fineLocationGranted);
         ret.put("canDrawOverlays", overlayGranted);
+        ret.put("canUseFullScreenIntent", canUseFullScreenIntent);
         return ret;
     }
 
@@ -308,18 +352,54 @@ public class SystemPermissionsPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void openBackgroundSettings(PluginCall call) {
+    public void requestFullScreenIntentPermission(PluginCall call) {
         Context ctx = getContext();
         String pkg = ctx.getPackageName();
-        Intent appDetailsIntent = new Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:" + pkg)
-        );
-        launchSettingsIntentSafe(call, appDetailsIntent, null);
+        if (Build.VERSION.SDK_INT < 34) {
+            call.resolve(buildSnapshot());
+            return;
+        }
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && nm.canUseFullScreenIntent()) {
+                call.resolve(buildSnapshot());
+                return;
+            }
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                Uri.parse("package:" + pkg)
+            );
+            Intent fallback = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + pkg)
+            );
+            launchSettingsIntentSafe(call, intent, fallback);
+        } catch (Exception e) {
+            call.resolve(buildSnapshot());
+        }
+    }
+
+    @PluginMethod
+    public void openBackgroundSettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            PrayerService.startSafely(ctx);
+        } catch (Exception ignored) {
+        }
+        openOemBackgroundOrAppDetails(call);
     }
 
     @PluginMethod
     public void openBootAutostartSettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            PrayerService.startSafely(ctx);
+        } catch (Exception ignored) {
+        }
+        openOemBackgroundOrAppDetails(call);
+    }
+
+    private void openOemBackgroundOrAppDetails(PluginCall call) {
         Context ctx = getContext();
         String pkg = ctx.getPackageName();
         Intent[] oemIntents = new Intent[] {

@@ -1,20 +1,25 @@
 package com.alzahabi.adhan.app;
 
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 public class AdhanAlarmReceiver extends BroadcastReceiver {
 
     public static final String ACTION_TRIGGER_ADHAN = "com.alzahabi.adhan.app.TRIGGER_ADHAN";
     public static final String ACTION_MARK_PRAYED = "com.alzahabi.adhan.app.MARK_PRAYED";
+    public static final int FALLBACK_NOTIF_ID = 7009;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -27,6 +32,14 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 NativeAdhanSchedulerPlugin.markPrayerDismissed(context, dateKey, prayerKey);
                 AppAudioManager.getInstance().stopAndRelease();
                 context.stopService(new Intent(context, AdhanForegroundService.class));
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(AdhanForegroundService.FOREGROUND_ID);
+                    nm.cancel(FALLBACK_NOTIF_ID);
+                }
+                Intent closeFs = new Intent(AdhanFullScreenActivity.ACTION_CLOSE_FULLSCREEN);
+                closeFs.setPackage(context.getPackageName());
+                context.sendBroadcast(closeFs);
                 return;
             }
 
@@ -37,12 +50,28 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 return;
             }
 
+            boolean isCritical =
+                "adhan".equals(type)
+                    || "iqamah".equals(type)
+                    || "pre-adhan".equals(type)
+                    || "qiyam".equals(type)
+                    || "test-adhan".equals(type);
+
             PowerManager.WakeLock wl = null;
+            PowerManager.WakeLock screenWl = null;
             try {
                 PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
                     wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
-                    wl.acquire(20_000L);
+                    wl.acquire(25_000L);
+                    if (isCritical) {
+                        @SuppressWarnings("deprecation")
+                        int screenFlags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                            | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                            | PowerManager.ON_AFTER_RELEASE;
+                        screenWl = pm.newWakeLock(screenFlags, "AlZahabi::AdhanScreenWakeLock");
+                        screenWl.acquire(10_000L);
+                    }
                 }
             } catch (Exception ignored) {
             }
@@ -51,34 +80,38 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 // Ensure Singleton stops any prior active sound before starting the new alert
                 AppAudioManager.getInstance().stopAndRelease();
 
+                boolean fgsStarted = false;
                 try {
                     Intent serviceIntent = new Intent(context, AdhanForegroundService.class);
                     serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
                     serviceIntent.putExtras(intent);
                     ContextCompat.startForegroundService(context, serviceIntent);
+                    fgsStarted = true;
                 } catch (Exception ignored) {
+                    fgsStarted = false;
                 }
 
-                boolean isCritical =
-                    "adhan".equals(type)
-                        || "iqamah".equals(type)
-                        || "qiyam".equals(type)
-                        || "test-adhan".equals(type);
+                // Fallback guarantee: if foreground service start is restricted by OEM/Android 12+,
+                // post high-priority fullScreenIntent notification directly and play audio via Singleton!
+                if (!fgsStarted && isCritical) {
+                    postDirectFullScreenNotificationAndAudio(context, intent);
+                }
 
+                // Launch dedicated native AdhanFullScreenActivity immediately whenever overlay allowed or pre-Android 10
                 if (
                     isCritical
                         && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                             || Settings.canDrawOverlays(context))
                 ) {
                     try {
-                        Intent fullScreenIntent = new Intent(context, MainActivity.class);
+                        Intent fullScreenIntent = new Intent(context, AdhanFullScreenActivity.class);
                         fullScreenIntent.setFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK
                                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                | Intent.FLAG_ACTIVITY_NO_USER_ACTION
                         );
                         fullScreenIntent.putExtras(intent);
-                        fullScreenIntent.putExtra("triggerFullScreenAdhan", true);
                         context.startActivity(fullScreenIntent);
                     } catch (Exception ignored) {
                     }
@@ -97,7 +130,73 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                     } catch (Exception ignored) {
                     }
                 }
+                if (screenWl != null && screenWl.isHeld()) {
+                    try {
+                        screenWl.release();
+                    } catch (Exception ignored) {
+                    }
+                }
             }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void postDirectFullScreenNotificationAndAudio(Context context, Intent intent) {
+        try {
+            AdhanForegroundService.createBrandedChannels(context);
+            String title = intent.getStringExtra("title");
+            String body = intent.getStringExtra("body");
+            if (title == null || title.isEmpty()) title = "الإسلامي الذهبي";
+            if (body == null || body.isEmpty()) body = "حان موعد الصلاة الآن";
+
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            Intent fullScreenIntent = new Intent(context, AdhanFullScreenActivity.class);
+            fullScreenIntent.setFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_NO_USER_ACTION
+            );
+            fullScreenIntent.putExtras(intent);
+            PendingIntent fullScreenPi = PendingIntent.getActivity(context, 7009, fullScreenIntent, piFlags);
+
+            int iconRes = context.getResources().getIdentifier("ic_stat_icon_config_sample", "drawable", context.getPackageName());
+            if (iconRes == 0) iconRes = context.getApplicationInfo().icon;
+            if (iconRes == 0) iconRes = android.R.drawable.ic_lock_idle_alarm;
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                context,
+                AdhanForegroundService.CHANNEL_ADHAN_SERVICE
+            )
+                .setSmallIcon(iconRes)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setColor(Color.parseColor("#C9A227"))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setContentIntent(fullScreenPi)
+                .setFullScreenIntent(fullScreenPi, true);
+
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(FALLBACK_NOTIF_ID, builder.build());
+            }
+
+            String audioUrl = intent.getStringExtra("audioUrl");
+            String voiceId = intent.getStringExtra("voiceId");
+            float vol = intent.getFloatExtra("volume", 1.0f);
+            AppAudioManager.getInstance().play(
+                context,
+                audioUrl != null && !audioUrl.isEmpty() ? audioUrl : "/adhan-sounds/makkah.mp3",
+                voiceId,
+                vol,
+                AudioAttributes.USAGE_ALARM,
+                AudioAttributes.CONTENT_TYPE_MUSIC,
+                null
+            );
         } catch (Exception ignored) {
         }
     }

@@ -33,7 +33,7 @@ public class AdhanForegroundService extends Service {
     public static final String CHANNEL_REMINDERS = "alzahabi_reminders_channel";
     public static final String ACTION_PLAY = "com.alzahabi.adhan.app.PLAY";
     public static final String ACTION_STOP = "com.alzahabi.adhan.app.STOP";
-    private static final int FOREGROUND_ID = 7001;
+    public static final int FOREGROUND_ID = 7001;
 
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
@@ -45,10 +45,11 @@ public class AdhanForegroundService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        createBrandedChannels();
+        createBrandedChannels(this);
 
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopAudio();
+            broadcastCloseFullScreen();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
@@ -63,6 +64,7 @@ public class AdhanForegroundService extends Service {
         String dateKey = intent != null ? intent.getStringExtra("dateKey") : "";
         String prayerKey = intent != null ? intent.getStringExtra("prayerKey") : "";
         String tag = intent != null ? intent.getStringExtra("tag") : "";
+        float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
 
         if (title == null || title.isEmpty()) title = "الإسلامي الذهبي";
         if (body == null || body.isEmpty()) body = "الإسلامي الذهبي — حان موعد التنبيه";
@@ -70,6 +72,7 @@ public class AdhanForegroundService extends Service {
         boolean isPrayerCritical =
             "adhan".equals(type)
                 || "iqamah".equals(type)
+                || "pre-adhan".equals(type)
                 || "qiyam".equals(type)
                 || "test-adhan".equals(type);
         String channelId = isPrayerCritical ? CHANNEL_ADHAN_SERVICE : CHANNEL_REMINDERS;
@@ -77,21 +80,27 @@ public class AdhanForegroundService extends Service {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-        Intent openAppIntent = new Intent(this, MainActivity.class);
-        openAppIntent.setFlags(
+        Intent fullScreenTarget = new Intent(
+            this,
+            isPrayerCritical ? AdhanFullScreenActivity.class : MainActivity.class
+        );
+        fullScreenTarget.setFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_NO_USER_ACTION
         );
-        openAppIntent.putExtra("triggerFullScreenAdhan", isPrayerCritical);
-        openAppIntent.putExtra("prayerName", prayerName != null ? prayerName : "الصلاة");
-        openAppIntent.putExtra("voiceId", voiceId != null ? voiceId : "");
-        openAppIntent.putExtra("audioUrl", audioUrl != null ? audioUrl : "");
-        openAppIntent.putExtra("type", type != null ? type : "adhan");
-        openAppIntent.putExtra("dateKey", dateKey != null ? dateKey : "");
-        openAppIntent.putExtra("prayerKey", prayerKey != null ? prayerKey : "");
-        openAppIntent.putExtra("tag", tag != null ? tag : "");
-        PendingIntent contentPi = PendingIntent.getActivity(this, 10, openAppIntent, piFlags);
+        fullScreenTarget.putExtra("triggerFullScreenAdhan", isPrayerCritical);
+        fullScreenTarget.putExtra("prayerName", prayerName != null ? prayerName : "الصلاة");
+        fullScreenTarget.putExtra("voiceId", voiceId != null ? voiceId : "");
+        fullScreenTarget.putExtra("audioUrl", audioUrl != null ? audioUrl : "");
+        fullScreenTarget.putExtra("type", type != null ? type : "adhan");
+        fullScreenTarget.putExtra("dateKey", dateKey != null ? dateKey : "");
+        fullScreenTarget.putExtra("prayerKey", prayerKey != null ? prayerKey : "");
+        fullScreenTarget.putExtra("tag", tag != null ? tag : "");
+        fullScreenTarget.putExtra("body", body);
+        fullScreenTarget.putExtra("volume", volume);
+        PendingIntent contentPi = PendingIntent.getActivity(this, 10, fullScreenTarget, piFlags);
 
         Intent stopIntent = new Intent(this, AdhanForegroundService.class);
         stopIntent.setAction(ACTION_STOP);
@@ -110,7 +119,7 @@ public class AdhanForegroundService extends Service {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
+            .setAutoCancel(!isPrayerCritical)
             .setOngoing(isPrayerCritical)
             .setContentIntent(contentPi)
             .addAction(0, "إيقاف الصوت", stopPi);
@@ -148,7 +157,6 @@ public class AdhanForegroundService extends Service {
             startAlarmVibration();
         }
 
-        float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
         float clampedVolume = Math.max(0.0f, Math.min(1.0f, volume));
 
         if ((audioUrl != null && !audioUrl.isEmpty()) || (voiceId != null && !voiceId.isEmpty())) {
@@ -160,6 +168,15 @@ public class AdhanForegroundService extends Service {
         }
 
         return START_NOT_STICKY;
+    }
+
+    private void broadcastCloseFullScreen() {
+        try {
+            Intent closeIntent = new Intent(AdhanFullScreenActivity.ACTION_CLOSE_FULLSCREEN);
+            closeIntent.setPackage(getPackageName());
+            sendBroadcast(closeIntent);
+        } catch (Exception ignored) {
+        }
     }
 
     private void acquireAlarmWakeLock() {
@@ -250,9 +267,9 @@ public class AdhanForegroundService extends Service {
         return null;
     }
 
-    private void createBrandedChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+    public static void createBrandedChannels(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
         NotificationChannel serviceCh = new NotificationChannel(

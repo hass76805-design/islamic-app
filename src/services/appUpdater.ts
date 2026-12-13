@@ -1,8 +1,8 @@
 import {Capacitor, registerPlugin} from '@capacitor/core';
 import {detectRuntimePlatform} from '../utils/nativeBridge';
 
-export const CURRENT_WEB_VERSION_CODE = 2;
-export const CURRENT_WEB_VERSION_NAME = '1.1';
+export const CURRENT_WEB_VERSION_CODE = 3;
+export const CURRENT_WEB_VERSION_NAME = '1.2';
 export const APP_PACKAGE_ID = 'com.alzahabi.adhan.app';
 
 export interface AppVersionInfo {

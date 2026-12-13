@@ -18,6 +18,7 @@ import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AppUpdateDialog} from './components/AppUpdateDialog';
 import {AzkarView} from './components/AzkarView';
+import {FirstRunPermissionsWizard} from './components/FirstRunPermissionsWizard';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
 import {PWAInstallButton} from './components/PWAInstallButton';
@@ -127,6 +128,8 @@ import {
   areMilitaryAdhanPermissionsGranted,
   CAIRO_DEFAULT_COORDS,
   captureLocationOnceIfNeeded,
+  FIRST_RUN_WIZARD_STORAGE_KEY,
+  getFirstRunWizardCompleted,
   getMissingAdhanPermissionsList,
   hasSavedLocationOnce,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
@@ -377,6 +380,34 @@ function AppContent({
   const [adhanPermChecked, setAdhanPermChecked] = useState(false);
   const adhanWasPreviouslyGrantedRef = useRef(false);
   const [adhanPermRevoked, setAdhanPermRevoked] = useState(false);
+  const [wizardChecked, setWizardChecked] = useState(false);
+  const [wizardCompleted, setWizardCompleted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return (
+        window.localStorage.getItem(FIRST_RUN_WIZARD_STORAGE_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    void getFirstRunWizardCompleted()
+      .then((done) => {
+        if (!active) return;
+        setWizardCompleted(done);
+        setWizardChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setWizardChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const syncAllRealPermissions = useCallback(async () => {
     try {
@@ -790,9 +821,11 @@ function AppContent({
 
   // Automatic FIRST-RUN GPS detection persisted to SharedPreferences + localStorage (with safe Cairo fallback).
   // Subsequent app launches read saved location directly and NEVER re-prompt GPS automatically.
+  // When FirstRunPermissionsWizard is active, wait until wizard finishes so Step 2 handles GPS cleanly.
   const firstRunLocationInitRef = useRef(false);
   const locationPrefsReadyRef = useRef(false);
   useEffect(() => {
+    if (!wizardChecked || !wizardCompleted) return;
     if (firstRunLocationInitRef.current || typeof window === 'undefined') return;
     firstRunLocationInitRef.current = true;
 
@@ -834,7 +867,7 @@ function AppContent({
           return;
         }
 
-        // True first launch: mark flag once immediately so we never loop or re-ask GPS on future opens
+        // True first launch fallback if location wasn't set during wizard
         markLocationSavedOnce();
         let gpsResolved = false;
 
@@ -877,7 +910,7 @@ function AppContent({
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [wizardChecked, wizardCompleted]);
 
   useEffect(() => {
     if (!locationPrefsReadyRef.current) return;
@@ -2879,6 +2912,32 @@ function AppContent({
         }`}
       >
         {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
+
+        {!showSplash && wizardChecked && !wizardCompleted && (
+          <FirstRunPermissionsWizard
+            onSaveLocation={(nextLoc) => {
+              markLocationSavedOnce();
+              setLocation(nextLoc);
+              locationPrefsReadyRef.current = true;
+              void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
+            }}
+            onCompleted={(finalSnap) => {
+              setAdhanPermSnapshot(finalSnap);
+              setAdhanPermChecked(true);
+              setWizardCompleted(true);
+              void ensureNativePrayerService();
+              if (!hasSavedLocationOnce()) {
+                markLocationSavedOnce();
+                setLocation(DEFAULT_CAIRO_CITY);
+                void saveNativeLocationPrefs({
+                  ...DEFAULT_CAIRO_CITY,
+                  savedOnce: true,
+                });
+              }
+              void syncAllRealPermissions();
+            }}
+          />
+        )}
 
         {showDeniedRecoveryDialog && (
           <div

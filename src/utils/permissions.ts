@@ -104,6 +104,15 @@ interface SystemPermissionsNativePlugin {
   openNotificationSettings?(): Promise<
     Partial<Record<AppPermissionKey, string>>
   >;
+  requestFullScreenIntentPermission?(): Promise<
+    Partial<Record<AppPermissionKey, string>> & {
+      canUseFullScreenIntent?: boolean;
+    }
+  >;
+  getFirstRunWizardCompleted?(): Promise<{completed: boolean}>;
+  setFirstRunWizardCompleted?(opts: {completed: boolean}): Promise<{
+    completed: boolean;
+  }>;
   openAppSettings(): Promise<Partial<Record<AppPermissionKey, string>>>;
 }
 
@@ -1302,16 +1311,89 @@ export async function requestRealBootCompletedPermission(): Promise<RealPermissi
   return snap.bootCompleted.status;
 }
 
+export const FIRST_RUN_WIZARD_STORAGE_KEY = 'alzahabi_first_run_perms_v2';
+
+export async function getFirstRunWizardCompleted(): Promise<boolean> {
+  let webDone = false;
+  if (typeof window !== 'undefined') {
+    try {
+      webDone =
+        window.localStorage.getItem(FIRST_RUN_WIZARD_STORAGE_KEY) === '1';
+    } catch {
+      webDone = false;
+    }
+  }
+  if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+    try {
+      const res = await SystemPermissions.getFirstRunWizardCompleted?.();
+      if (typeof res?.completed === 'boolean') {
+        if (res.completed && !webDone && typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(FIRST_RUN_WIZARD_STORAGE_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+        return res.completed;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return webDone;
+}
+
+export async function setFirstRunWizardCompleted(
+  completed: boolean,
+): Promise<void> {
+  if (typeof window !== 'undefined') {
+    try {
+      if (completed) {
+        window.localStorage.setItem(FIRST_RUN_WIZARD_STORAGE_KEY, '1');
+      } else {
+        window.localStorage.removeItem(FIRST_RUN_WIZARD_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+    try {
+      await SystemPermissions.setFirstRunWizardCompleted?.({completed});
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function requestFullScreenIntentIfNeeded(): Promise<void> {
+  if (!isNativeCapacitorAndroid() || !hasSystemPermissionsPlugin()) return;
+  try {
+    await SystemPermissions.requestFullScreenIntentPermission?.();
+  } catch {
+    // ignore
+  }
+}
+
 export async function openAdhanPermissionSystemPage(
   key: AdhanSixPermissionKey,
   onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
 ): Promise<RealPermissionSnapshot> {
   switch (key) {
     case 'notifications': {
-      if (isNativeCapacitorAndroid() || isNativeCapacitorIos()) {
-        await openNativeNotificationSettings();
-      } else {
-        await requestRealNotificationPermission();
+      const current = await readRealPermissionsSnapshot();
+      if (!current.notifications.granted) {
+        if (current.notifications.status === 'denied' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
+          await openNativeNotificationSettings();
+        } else {
+          const reqStatus = await requestRealNotificationPermission();
+          if (
+            reqStatus !== 'granted' &&
+            (isNativeCapacitorAndroid() || isNativeCapacitorIos())
+          ) {
+            await openNativeNotificationSettings();
+          }
+        }
       }
       break;
     }
