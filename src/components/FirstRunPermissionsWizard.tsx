@@ -9,12 +9,14 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {findNearestCity} from '../data/cities';
 import {UserLocation} from '../types';
 import {ensureNativePrayerService} from '../utils/nativeBridge';
 import {
   AdhanSixPermissionKey,
+  areMilitaryAdhanPermissionsGranted,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
   isNativeCapacitorAndroid,
   markLocationSavedOnce,
@@ -29,7 +31,6 @@ import {
   requestFullScreenIntentIfNeeded,
   requestRealLocationPermission,
   requestRealNotificationPermission,
-  setFirstRunWizardCompleted,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
 } from '../utils/permissions';
@@ -101,22 +102,39 @@ const WIZARD_STEPS: WizardStepConfig[] = [
 ];
 
 interface FirstRunPermissionsWizardProps {
+  initialSnapshot?: RealPermissionSnapshot;
+  forceAllSteps?: boolean;
   onSaveLocation: (loc: UserLocation) => void;
   onCompleted: (finalSnapshot: RealPermissionSnapshot) => void;
+  onCancelManual?: () => void;
 }
 
 export const FirstRunPermissionsWizard: React.FC<
   FirstRunPermissionsWizardProps
-> = ({onSaveLocation, onCompleted}) => {
-  const [stepIndex, setStepIndex] = useState(0);
+> = ({
+  initialSnapshot,
+  forceAllSteps = false,
+  onSaveLocation,
+  onCompleted,
+  onCancelManual,
+}) => {
   const [snapshot, setSnapshot] = useState<RealPermissionSnapshot>(
-    INITIAL_REAL_PERMISSION_SNAPSHOT,
+    initialSnapshot || INITIAL_REAL_PERMISSION_SNAPSHOT,
   );
+  const [stepIndex, setStepIndex] = useState<number>(() => {
+    if (forceAllSteps || !initialSnapshot) return 0;
+    const firstMissingIdx = WIZARD_STEPS.findIndex(
+      (s) => !initialSnapshot[s.key]?.granted,
+    );
+    return firstMissingIdx >= 0 ? firstMissingIdx : 0;
+  });
   const [busy, setBusy] = useState(false);
   const [rejectedStepKey, setRejectedStepKey] =
     useState<AdhanSixPermissionKey | null>(null);
-  const [retryCounts, setRetryCounts] = useState<Record<string, number>>({});
-  const [step6Requested, setStep6Requested] = useState(false);
+  const [step6Confirmed, setStep6Confirmed] = useState(false);
+  const [initializedStep, setInitializedStep] = useState(
+    Boolean(initialSnapshot) || forceAllSteps,
+  );
 
   const actionLockRef = useRef(false);
   const awaitingReturnForKeyRef = useRef<AdhanSixPermissionKey | null>(null);
@@ -127,18 +145,35 @@ export const FirstRunPermissionsWizard: React.FC<
 
   const isCurrentStepGranted = useMemo(() => {
     if (currentStep.key === 'backgroundActivity') {
-      // Step 6 must always be explicitly confirmed on Android so user starts PrayerService & OEM background settings
       if (isNativeCapacitorAndroid()) {
-        return step6Requested && Boolean(snapshot.backgroundActivity.granted);
+        return step6Confirmed && Boolean(snapshot.backgroundActivity.granted);
       }
-      return step6Requested || Boolean(snapshot.backgroundActivity.granted);
+      return step6Confirmed || Boolean(snapshot.backgroundActivity.granted);
     }
     return Boolean(currentEntry?.granted);
-  }, [currentStep.key, currentEntry?.granted, snapshot.backgroundActivity.granted, step6Requested]);
+  }, [
+    currentStep.key,
+    currentEntry?.granted,
+    snapshot.backgroundActivity.granted,
+    step6Confirmed,
+  ]);
 
   const finishWizard = useCallback(
     async (finalSnap: RealPermissionSnapshot) => {
       if (completedOnceRef.current) return;
+      if (
+        isNativeCapacitorAndroid() &&
+        !areMilitaryAdhanPermissionsGranted(finalSnap)
+      ) {
+        const missingIdx = WIZARD_STEPS.findIndex(
+          (s) => !finalSnap[s.key]?.granted,
+        );
+        if (missingIdx >= 0) {
+          setStepIndex(missingIdx);
+          setRejectedStepKey(WIZARD_STEPS[missingIdx].key);
+        }
+        return;
+      }
       completedOnceRef.current = true;
       try {
         await requestFullScreenIntentIfNeeded();
@@ -150,33 +185,51 @@ export const FirstRunPermissionsWizard: React.FC<
       } catch {
         // non-blocking
       }
-      try {
-        await setFirstRunWizardCompleted(true);
-      } catch {
-        // non-blocking
-      }
       onCompleted(finalSnap);
     },
     [onCompleted],
   );
 
-  const advanceOrFinish = useCallback(
+  const findNextStepOrFinish = useCallback(
     (freshSnap: RealPermissionSnapshot, fromIndex: number) => {
       setRejectedStepKey(null);
-      if (fromIndex >= WIZARD_STEPS.length - 1) {
-        void finishWizard(freshSnap);
+      if (forceAllSteps) {
+        if (fromIndex >= WIZARD_STEPS.length - 1) {
+          void finishWizard(freshSnap);
+        } else {
+          setStepIndex(fromIndex + 1);
+        }
         return;
       }
-      setStepIndex(fromIndex + 1);
+
+      // Advance sequentially to the next ungranted step (and always show Step 6 before finishing)
+      for (let i = fromIndex + 1; i < WIZARD_STEPS.length; i++) {
+        const st = WIZARD_STEPS[i];
+        if (st.key === 'backgroundActivity' || !freshSnap[st.key]?.granted) {
+          setStepIndex(i);
+          return;
+        }
+      }
+
+      void finishWizard(freshSnap);
     },
-    [finishWizard],
+    [finishWizard, forceAllSteps],
   );
 
   const refreshSnapshot = useCallback(async (): Promise<RealPermissionSnapshot> => {
     const fresh = await readRealPermissionsSnapshot();
     setSnapshot(fresh);
+    if (!initializedStep && !forceAllSteps) {
+      const firstMissingIdx = WIZARD_STEPS.findIndex(
+        (s) => !fresh[s.key]?.granted,
+      );
+      if (firstMissingIdx >= 0) {
+        setStepIndex(firstMissingIdx);
+      }
+      setInitializedStep(true);
+    }
     return fresh;
-  }, []);
+  }, [forceAllSteps, initializedStep]);
 
   useEffect(() => {
     void refreshSnapshot();
@@ -189,19 +242,16 @@ export const FirstRunPermissionsWizard: React.FC<
         const idx = WIZARD_STEPS.findIndex((s) => s.key === awaitedKey);
         if (idx < 0) return;
 
-        const stepGranted =
-          awaitedKey === 'backgroundActivity'
-            ? Boolean(fresh.backgroundActivity.granted)
-            : Boolean(fresh[awaitedKey]?.granted);
+        const stepGranted = Boolean(fresh[awaitedKey]?.granted);
 
         if (stepGranted) {
           awaitingReturnForKeyRef.current = null;
           setRejectedStepKey(null);
           if (awaitedKey === 'backgroundActivity') {
-            setStep6Requested(true);
+            setStep6Confirmed(true);
             void finishWizard(fresh);
           } else if (idx === stepIndex) {
-            advanceOrFinish(fresh, idx);
+            findNextStepOrFinish(fresh, idx);
           }
         } else if (idx === stepIndex) {
           setRejectedStepKey(awaitedKey);
@@ -209,7 +259,7 @@ export const FirstRunPermissionsWizard: React.FC<
       })();
     });
     return () => unsub();
-  }, [advanceOrFinish, finishWizard, refreshSnapshot, stepIndex]);
+  }, [findNextStepOrFinish, finishWizard, refreshSnapshot, stepIndex]);
 
   const handleSaveGps = useCallback(
     ({latitude, longitude}: {latitude: number; longitude: number}) => {
@@ -239,7 +289,7 @@ export const FirstRunPermissionsWizard: React.FC<
       if (key === 'notifications') {
         const before = await readRealPermissionsSnapshot();
         if (!before.notifications.granted) {
-          if (before.notifications.status === 'denied' && isRetry) {
+          if (before.notifications.status === 'denied' && isRetry && isNativeCapacitorAndroid()) {
             await openNativeNotificationSettings();
           } else {
             const st = await requestRealNotificationPermission();
@@ -270,35 +320,22 @@ export const FirstRunPermissionsWizard: React.FC<
         if (isNativeCapacitorAndroid()) {
           await openNativeBackgroundSettings();
         }
-        setStep6Requested(true);
+        setStep6Confirmed(true);
       }
 
       const fresh = await readRealPermissionsSnapshot();
       setSnapshot(fresh);
 
-      const grantedAfter =
-        key === 'backgroundActivity'
-          ? Boolean(fresh.backgroundActivity.granted)
-          : Boolean(fresh[key]?.granted);
-
+      const grantedAfter = Boolean(fresh[key]?.granted);
       if (grantedAfter) {
         awaitingReturnForKeyRef.current = null;
         setRejectedStepKey(null);
-        advanceOrFinish(fresh, stepIndex);
+        findNextStepOrFinish(fresh, stepIndex);
       } else {
         setRejectedStepKey(key);
-        setRetryCounts((prev) => ({
-          ...prev,
-          [key]: (prev[key] || 0) + 1,
-        }));
       }
     } catch {
-      // Never crash if OS Settings intent is missing/blocked
       setRejectedStepKey(key);
-      setRetryCounts((prev) => ({
-        ...prev,
-        [key]: (prev[key] || 0) + 1,
-      }));
     } finally {
       actionLockRef.current = false;
       setBusy(false);
@@ -306,8 +343,10 @@ export const FirstRunPermissionsWizard: React.FC<
   };
 
   const StepIcon = currentStep.icon;
-  const currentRetries = retryCounts[currentStep.key] || 0;
   const isRejected = rejectedStepKey === currentStep.key && !isCurrentStepGranted;
+  const allSixCurrentlyGranted = isNativeCapacitorAndroid()
+    ? areMilitaryAdhanPermissionsGranted(snapshot)
+    : true;
 
   return (
     <div
@@ -324,27 +363,38 @@ export const FirstRunPermissionsWizard: React.FC<
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/60 bg-[#141006] px-3 py-1 text-[11px] font-extrabold text-[#FCE38A]">
               الخطوة {currentStep.order} من {WIZARD_STEPS.length}
             </span>
-            <span className="text-[11px] font-bold text-zinc-400">
-              إعداد الأذان لأول مرة
-            </span>
+
+            {forceAllSteps && allSixCurrentlyGranted && onCancelManual ? (
+              <button
+                type="button"
+                onClick={onCancelManual}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-700 bg-black text-zinc-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <span className="text-[11px] font-bold text-zinc-400">
+                تفعيل الأذونات الستة إجباري
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-6 gap-1.5" aria-hidden="true">
             {WIZARD_STEPS.map((st, idx) => {
               const stepDone =
-                idx < stepIndex ||
-                (st.key === 'backgroundActivity'
-                  ? step6Requested && snapshot.backgroundActivity.granted
-                  : snapshot[st.key]?.granted && idx <= stepIndex);
+                st.key === 'backgroundActivity'
+                  ? step6Confirmed && Boolean(snapshot.backgroundActivity.granted)
+                  : Boolean(snapshot[st.key]?.granted);
               const isCurrent = idx === stepIndex;
               return (
                 <div
                   key={st.key}
                   className={`h-2 rounded-full transition-all ${
-                    stepDone
-                      ? 'bg-emerald-400'
-                      : isCurrent
-                        ? 'bg-[#C9A227]'
+                    isCurrent
+                      ? 'bg-[#C9A227]'
+                      : stepDone
+                        ? 'bg-emerald-400'
                         : 'bg-zinc-800'
                   }`}
                 />
@@ -354,11 +404,11 @@ export const FirstRunPermissionsWizard: React.FC<
 
           <div className="space-y-1 pt-1 text-center">
             <h1 className="text-lg font-extrabold text-[#FCE38A]">
-              تفعيل المؤذن الإلكتروني
+              تفعيل المؤذن الإلكتروني (6 أذونات)
             </h1>
             <p className="text-xs leading-relaxed text-zinc-400">
-              لتشغيل الأذان بالشاشة الكاملة وفي الخلفية بدقة، فعّل الأذونات
-              الستة بالترتيب:
+              يتم فحص جميع الأذونات الحقيقية من النظام. لا يمكن استخدام التطبيق
+              إذا كان أحد الأذونات التالية معطلاً:
             </p>
           </div>
         </div>
@@ -412,11 +462,12 @@ export const FirstRunPermissionsWizard: React.FC<
             <div className="flex items-start gap-2 rounded-2xl border border-red-500/60 bg-red-950/50 p-3 text-xs leading-relaxed text-red-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
               <div>
-                <p className="font-extrabold">لم يتم تفعيل «{currentStep.titleAr}»</p>
+                <p className="font-extrabold">
+                  لم يتم تفعيل «{currentStep.titleAr}»
+                </p>
                 <p className="mt-0.5 text-[11px] text-red-200/90">
-                  {currentStep.key === 'location'
-                    ? 'اضغط «اطلب تاني» للسماح بالـ GPS، أو تابع بموقع القاهرة الافتراضي دون توقف.'
-                    : 'اضغط «اطلب تاني» واسمح بالإذن من نافذة النظام ليشتغل الأذان كاملًا.'}
+                  اضغط «اطلب تاني» واسمح بالإذن من النظام — لن يكمل التطبيق بدون
+                  تفعيل كافة الأذونات.
                 </p>
               </div>
             </div>
@@ -425,19 +476,32 @@ export const FirstRunPermissionsWizard: React.FC<
           {/* Action Buttons */}
           <div className="space-y-2.5 pt-1">
             {isCurrentStepGranted ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => advanceOrFinish(snapshot, stepIndex)}
-                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-black shadow-lg active:scale-[0.98]"
-              >
-                <CheckCircle2 className="h-5 w-5" />
-                <span>
-                  {stepIndex >= WIZARD_STEPS.length - 1
-                    ? 'إنهاء والدخول للتطبيق'
-                    : 'مفعل ✓ — المتابعة للخطوة التالية'}
-                </span>
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => findNextStepOrFinish(snapshot, stepIndex)}
+                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-black shadow-lg active:scale-[0.98]"
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  <span>
+                    {stepIndex >= WIZARD_STEPS.length - 1
+                      ? 'إنهاء والدخول للتطبيق'
+                      : 'مفعل ✓ — المتابعة للخطوة التالية'}
+                  </span>
+                </button>
+                {forceAllSteps && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void runCurrentStepRequest(false)}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[#C9A227]/60 bg-black px-3 text-xs font-bold text-[#FCE38A] active:scale-[0.98]"
+                  >
+                    <StepIcon className="h-4 w-4" />
+                    <span>إعادة فتح إعدادات {currentStep.titleAr}</span>
+                  </button>
+                )}
+              </div>
             ) : isRejected ? (
               <button
                 type="button"
@@ -459,33 +523,16 @@ export const FirstRunPermissionsWizard: React.FC<
                 <span>{busy ? 'جاري الفتح...' : currentStep.buttonLabelAr}</span>
               </button>
             )}
-
-            {/* Safe non-crashing GPS fallback or ROM-deadlock recovery ONLY after a retry */}
-            {!isCurrentStepGranted &&
-              ((currentStep.key === 'location' && isRejected) ||
-                (isRejected && currentRetries >= 2)) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    awaitingReturnForKeyRef.current = null;
-                    advanceOrFinish(snapshot, stepIndex);
-                  }}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-2xl border border-zinc-700 bg-black/70 px-3 text-xs font-bold text-zinc-300 active:scale-[0.98]"
-                >
-                  {currentStep.key === 'location'
-                    ? 'استخدام القاهرة افتراضيًا والمتابعة'
-                    : 'متابعة للخطوة التالية وتفعيله لاحقًا'}
-                </button>
-              )}
           </div>
         </div>
 
-        {/* Mini checklist showing all 6 permissions state at a glance */}
+        {/* Live Checklist showing all 6 OS checks */}
         <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-zinc-800 bg-[#080704] p-2.5">
           {WIZARD_STEPS.map((st, idx) => {
             const done =
               st.key === 'backgroundActivity'
-                ? step6Requested && snapshot.backgroundActivity.granted
+                ? (step6Confirmed || !forceAllSteps) &&
+                  Boolean(snapshot.backgroundActivity.granted)
                 : Boolean(snapshot[st.key]?.granted);
             const active = idx === stepIndex;
             return (
@@ -496,11 +543,13 @@ export const FirstRunPermissionsWizard: React.FC<
                     ? 'border border-[#C9A227]/70 bg-[#1B1406] text-[#FCE38A]'
                     : done
                       ? 'bg-emerald-950/35 text-emerald-300'
-                      : 'bg-black/40 text-zinc-400'
+                      : 'bg-black/40 text-red-300'
                 }`}
               >
                 <span className="truncate">{st.titleAr}</span>
-                <span className="shrink-0">{done ? '✅' : active ? '⏳' : '•'}</span>
+                <span className="shrink-0">
+                  {active ? '⏳' : done ? '✅' : '❌'}
+                </span>
               </div>
             );
           })}

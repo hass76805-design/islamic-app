@@ -125,14 +125,15 @@ import {
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
   AdhanSixPermissionKey,
+  areAllRequiredPermissionsRealGranted,
   areMilitaryAdhanPermissionsGranted,
   CAIRO_DEFAULT_COORDS,
   captureLocationOnceIfNeeded,
-  FIRST_RUN_WIZARD_STORAGE_KEY,
-  getFirstRunWizardCompleted,
+  clearLegacyPermissionStorageFlags,
   getMissingAdhanPermissionsList,
   hasSavedLocationOnce,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
+  isNativeCapacitorAndroid,
   markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
   getOrCreateGlobalAudioContext,
@@ -163,6 +164,7 @@ import {
 } from './utils/nativeBridge';
 
 let splashPlayedThisLaunch = false;
+let updatePromptHandledThisLaunch = false;
 const FIRED_ALERTS_STORAGE_KEY = 'alzahabi_fired_alerts_v1';
 const SALAWAT_ANCHOR_STORAGE_KEY = 'alzahabi_salawat_anchor_v1';
 
@@ -381,41 +383,20 @@ function AppContent({
   const adhanWasPreviouslyGrantedRef = useRef(false);
   const [adhanPermRevoked, setAdhanPermRevoked] = useState(false);
   const [wizardChecked, setWizardChecked] = useState(false);
-  const [wizardCompleted, setWizardCompleted] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      return (
-        window.localStorage.getItem(FIRST_RUN_WIZARD_STORAGE_KEY) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    let active = true;
-    void getFirstRunWizardCompleted()
-      .then((done) => {
-        if (!active) return;
-        setWizardCompleted(done);
-        setWizardChecked(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setWizardChecked(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [wizardCompleted, setWizardCompleted] = useState<boolean>(
+    () => !isNativeCapacitorAndroid(),
+  );
+  const [manualWizardOpen, setManualWizardOpen] = useState(false);
 
   const syncAllRealPermissions = useCallback(async () => {
     try {
-      const snap = await readRealPermissionsSnapshot();
+      const {allGranted, snapshot: snap} =
+        await areAllRequiredPermissionsRealGranted();
       setAdhanPermSnapshot(snap);
       setAdhanPermChecked(true);
-      const grantedNow = areMilitaryAdhanPermissionsGranted(snap);
-      if (grantedNow) {
+      setWizardCompleted(allGranted);
+      setWizardChecked(true);
+      if (allGranted) {
         adhanWasPreviouslyGrantedRef.current = true;
         setAdhanPermRevoked(false);
       } else if (adhanWasPreviouslyGrantedRef.current) {
@@ -432,6 +413,7 @@ function AppContent({
               : 'default',
       );
     } catch {
+      setWizardChecked(true);
       if (typeof window !== 'undefined' && 'Notification' in window) {
         setNotifPermState(Notification.permission);
       }
@@ -439,6 +421,7 @@ function AppContent({
   }, []);
 
   useEffect(() => {
+    clearLegacyPermissionStorageFlags();
     void syncAllRealPermissions();
     const unsub = subscribePermissionChanges(() => {
       void syncAllRealPermissions();
@@ -721,13 +704,27 @@ function AppContent({
     });
 
     const timer = window.setTimeout(() => {
-      if (autoUpdateCheckedRef.current) return;
+      if (
+        autoUpdateCheckedRef.current ||
+        updatePromptHandledThisLaunch ||
+        showSplash ||
+        !wizardChecked ||
+        !wizardCompleted ||
+        manualWizardOpen
+      ) {
+        return;
+      }
       autoUpdateCheckedRef.current = true;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       void checkForAppUpdate()
         .then((res) => {
-          if (!active) return;
-          if (res.updateAvailable) {
+          if (!active || updatePromptHandledThisLaunch) return;
+          // Compare integer versionCode ONLY — never re-prompt when versionCode matches
+          if (
+            res.updateAvailable &&
+            res.latestVersionCode > res.currentVersionCode
+          ) {
+            updatePromptHandledThisLaunch = true;
             setAvailableUpdate(res);
             setUpdateModalOpen(true);
           }
@@ -735,14 +732,14 @@ function AppContent({
         .catch(() => {
           // silent on background auto-check if offline or unreachable
         });
-    }, 1800);
+    }, 1500);
 
     return () => {
       active = false;
       unsub();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [showSplash, wizardChecked, wizardCompleted, manualWizardOpen]);
 
   const handleManualCheckForUpdate = useCallback(async () => {
     setUpdateCheckLoading(true);
@@ -750,7 +747,10 @@ function AppContent({
     setUpdateError(null);
     try {
       const res = await checkForAppUpdate();
-      if (res.updateAvailable) {
+      if (
+        res.updateAvailable &&
+        res.latestVersionCode > res.currentVersionCode
+      ) {
         setAvailableUpdate(res);
         setUpdateModalOpen(true);
         setManualUpdateNotice(
@@ -774,6 +774,7 @@ function AppContent({
 
   const handleStartUpdateDownload = useCallback(async () => {
     if (!availableUpdate?.apkUrl) return;
+    updatePromptHandledThisLaunch = true;
     setUpdateError(null);
     try {
       const prog = await startApkUpdateDownload({
@@ -2913,31 +2914,38 @@ function AppContent({
       >
         {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
 
-        {!showSplash && wizardChecked && !wizardCompleted && (
-          <FirstRunPermissionsWizard
-            onSaveLocation={(nextLoc) => {
-              markLocationSavedOnce();
-              setLocation(nextLoc);
-              locationPrefsReadyRef.current = true;
-              void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
-            }}
-            onCompleted={(finalSnap) => {
-              setAdhanPermSnapshot(finalSnap);
-              setAdhanPermChecked(true);
-              setWizardCompleted(true);
-              void ensureNativePrayerService();
-              if (!hasSavedLocationOnce()) {
+        {!showSplash &&
+          (manualWizardOpen || (wizardChecked && !wizardCompleted)) && (
+            <FirstRunPermissionsWizard
+              initialSnapshot={adhanPermSnapshot}
+              forceAllSteps={manualWizardOpen}
+              onSaveLocation={(nextLoc) => {
                 markLocationSavedOnce();
-                setLocation(DEFAULT_CAIRO_CITY);
-                void saveNativeLocationPrefs({
-                  ...DEFAULT_CAIRO_CITY,
-                  savedOnce: true,
-                });
-              }
-              void syncAllRealPermissions();
-            }}
-          />
-        )}
+                setLocation(nextLoc);
+                locationPrefsReadyRef.current = true;
+                void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
+              }}
+              onCompleted={(finalSnap) => {
+                setAdhanPermSnapshot(finalSnap);
+                setAdhanPermChecked(true);
+                const allOk = !isNativeCapacitorAndroid() ||
+                  areMilitaryAdhanPermissionsGranted(finalSnap);
+                setWizardCompleted(allOk);
+                setManualWizardOpen(false);
+                void ensureNativePrayerService();
+                if (!hasSavedLocationOnce()) {
+                  markLocationSavedOnce();
+                  setLocation(DEFAULT_CAIRO_CITY);
+                  void saveNativeLocationPrefs({
+                    ...DEFAULT_CAIRO_CITY,
+                    savedOnce: true,
+                  });
+                }
+                void syncAllRealPermissions();
+              }}
+              onCancelManual={() => setManualWizardOpen(false)}
+            />
+          )}
 
         {showDeniedRecoveryDialog && (
           <div
@@ -3362,6 +3370,7 @@ function AppContent({
                 if (availableUpdate) setUpdateModalOpen(true);
               }}
               onSaveUpdateFeedUrl={handleSaveUpdateFeedUrl}
+              onReRequestPermissions={() => setManualWizardOpen(true)}
             />
           )}
         </main>
@@ -3511,7 +3520,10 @@ function AppContent({
             progress={updateDownloadProgress}
             errorMessage={updateError}
             onUpdateNow={() => void handleStartUpdateDownload()}
-            onLater={() => setUpdateModalOpen(false)}
+            onLater={() => {
+              updatePromptHandledThisLaunch = true;
+              setUpdateModalOpen(false);
+            }}
             onInstallNow={() => void handleInstallDownloadedUpdate()}
             onOpenInstallPermission={() => void handleOpenUnknownAppsPermission()}
           />

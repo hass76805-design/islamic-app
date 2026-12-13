@@ -21,8 +21,8 @@ android {
         applicationId "com.alzahabi.adhan.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode 4
+        versionName "1.3"
         def ciUpdateUrl = System.getenv("UPDATE_JSON_URL") ?: ""
         def ciFallbackUrl = System.getenv("UPDATE_FALLBACK_URL") ?: ""
         def ciRepoSlug = System.getenv("GITHUB_REPOSITORY") ?: ""

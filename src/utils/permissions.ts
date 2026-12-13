@@ -113,6 +113,9 @@ interface SystemPermissionsNativePlugin {
   setFirstRunWizardCompleted?(opts: {completed: boolean}): Promise<{
     completed: boolean;
   }>;
+  clearLegacyFlagsAndCheck?(): Promise<
+    Partial<Record<AppPermissionKey | 'fineLocation' | 'coarseLocation', string>>
+  >;
   openAppSettings(): Promise<Partial<Record<AppPermissionKey, string>>>;
 }
 
@@ -494,16 +497,19 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   );
   const legacyLoc = normalizeBridgeStatus(legacyStatus.location);
   if (nativeAndroid) {
-    if (specialFineLoc === 'granted' || specialNativeStatus.fineLocationGranted === true) {
-      locStatus = 'granted';
-      fineLocGranted = true;
+    if (specialLoc) {
+      locStatus = specialLoc;
+      fineLocGranted =
+        specialNativeStatus.fineLocationGranted === true ||
+        specialFineLoc === 'granted';
     } else if (Capacitor.isPluginAvailable('Geolocation')) {
       try {
         const capLoc = await Geolocation.checkPermissions();
         const mappedFine = mapCapacitorPermission(capLoc.location);
-        if (mappedFine === 'granted') {
+        const mappedCoarse = mapCapacitorPermission(capLoc.coarseLocation);
+        if (mappedFine === 'granted' || mappedCoarse === 'granted') {
           locStatus = 'granted';
-          fineLocGranted = true;
+          fineLocGranted = mappedFine === 'granted';
         } else if (mappedFine === 'denied') {
           locStatus = 'denied';
         } else {
@@ -566,7 +572,9 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     specialNativeStatus.exactAlarm as string | boolean | undefined,
   );
   const legacyExact = normalizeBridgeStatus(legacyStatus.exactAlarm);
-  if (nativeAndroid && Capacitor.isPluginAvailable('LocalNotifications')) {
+  if (nativeAndroid && specialExact) {
+    exactAlarmStatus = specialExact;
+  } else if (nativeAndroid && Capacitor.isPluginAvailable('LocalNotifications')) {
     try {
       const exact = await LocalNotifications.checkExactNotificationSetting();
       exactAlarmStatus = mapCapacitorPermission(exact.exact_alarm);
@@ -940,10 +948,17 @@ export async function openNativeNotificationSettings(): Promise<void> {
 
 export function getMilitaryRequiredKeys(): AdhanSixPermissionKey[] {
   if (isNativeCapacitorAndroid()) {
-    return ['notifications', 'exactAlarm', 'overlay', 'battery'];
+    return [
+      'notifications',
+      'location',
+      'exactAlarm',
+      'battery',
+      'overlay',
+      'backgroundActivity',
+    ];
   }
   if (isNativeCapacitorIos()) {
-    return ['notifications', 'backgroundActivity'];
+    return ['notifications', 'location', 'backgroundActivity'];
   }
   return ['notifications'];
 }
@@ -1313,53 +1328,49 @@ export async function requestRealBootCompletedPermission(): Promise<RealPermissi
 
 export const FIRST_RUN_WIZARD_STORAGE_KEY = 'alzahabi_first_run_perms_v2';
 
-export async function getFirstRunWizardCompleted(): Promise<boolean> {
-  let webDone = false;
-  if (typeof window !== 'undefined') {
-    try {
-      webDone =
-        window.localStorage.getItem(FIRST_RUN_WIZARD_STORAGE_KEY) === '1';
-    } catch {
-      webDone = false;
-    }
+export function clearLegacyPermissionStorageFlags(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(FIRST_RUN_WIZARD_STORAGE_KEY);
+    window.localStorage.removeItem('permissions_done');
+  } catch {
+    // ignore
   }
+}
+
+export async function areAllRequiredPermissionsRealGranted(): Promise<{
+  allGranted: boolean;
+  snapshot: RealPermissionSnapshot;
+}> {
+  clearLegacyPermissionStorageFlags();
   if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
     try {
-      const res = await SystemPermissions.getFirstRunWizardCompleted?.();
-      if (typeof res?.completed === 'boolean') {
-        if (res.completed && !webDone && typeof window !== 'undefined') {
-          try {
-            window.localStorage.setItem(FIRST_RUN_WIZARD_STORAGE_KEY, '1');
-          } catch {
-            // ignore
-          }
-        }
-        return res.completed;
-      }
+      await SystemPermissions.clearLegacyFlagsAndCheck?.();
     } catch {
       // ignore
     }
   }
-  return webDone;
+  const snapshot = await readRealPermissionsSnapshot();
+  if (!isNativeCapacitorAndroid()) {
+    // Non-Android web/desktop preview doesn't have Android special OS permissions
+    return {allGranted: true, snapshot};
+  }
+  const allGranted = areMilitaryAdhanPermissionsGranted(snapshot);
+  return {allGranted, snapshot};
+}
+
+export async function getFirstRunWizardCompleted(): Promise<boolean> {
+  const {allGranted} = await areAllRequiredPermissionsRealGranted();
+  return allGranted;
 }
 
 export async function setFirstRunWizardCompleted(
-  completed: boolean,
+  _completed: boolean,
 ): Promise<void> {
-  if (typeof window !== 'undefined') {
-    try {
-      if (completed) {
-        window.localStorage.setItem(FIRST_RUN_WIZARD_STORAGE_KEY, '1');
-      } else {
-        window.localStorage.removeItem(FIRST_RUN_WIZARD_STORAGE_KEY);
-      }
-    } catch {
-      // ignore
-    }
-  }
+  clearLegacyPermissionStorageFlags();
   if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
     try {
-      await SystemPermissions.setFirstRunWizardCompleted?.({completed});
+      await SystemPermissions.setFirstRunWizardCompleted?.({completed: true});
     } catch {
       // ignore
     }

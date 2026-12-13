@@ -48,36 +48,71 @@ public class SystemPermissionsPlugin extends Plugin {
     private static final String PREFS_PERM = "alzahabi_perm_state_prefs";
     private static final String KEY_ASKED_NOTIF = "asked_notifications";
     private static final String KEY_ASKED_LOC = "asked_fine_location";
-    private static final String KEY_FIRST_RUN_WIZARD_DONE = "first_run_wizard_done_v2";
+    private static final String LEGACY_KEY_WIZARD_DONE = "first_run_wizard_done_v2";
+    private static final String LEGACY_KEY_PERMISSIONS_DONE = "permissions_done";
+
+    @Override
+    public void load() {
+        super.load();
+        clearLegacyPermissionDoneFlags();
+    }
+
+    private void clearLegacyPermissionDoneFlags() {
+        try {
+            Context ctx = getContext();
+            ctx.getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
+                .edit()
+                .remove(LEGACY_KEY_WIZARD_DONE)
+                .remove(LEGACY_KEY_PERMISSIONS_DONE)
+                .apply();
+            ctx.getSharedPreferences("alzahabi_app_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .remove(LEGACY_KEY_PERMISSIONS_DONE)
+                .remove("isFirstRun")
+                .apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    @PluginMethod
+    public void clearLegacyFlagsAndCheck(PluginCall call) {
+        clearLegacyPermissionDoneFlags();
+        call.resolve(buildSnapshot());
+    }
 
     @PluginMethod
     public void getFirstRunWizardCompleted(PluginCall call) {
-        boolean completed = false;
-        try {
-            completed = getContext()
-                .getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
-                .getBoolean(KEY_FIRST_RUN_WIZARD_DONE, false);
-        } catch (Exception ignored) {
-        }
+        clearLegacyPermissionDoneFlags();
+        JSObject snap = buildSnapshot();
+        boolean allSixGranted =
+            "granted".equals(snap.getString("notifications", ""))
+                && "granted".equals(snap.getString("location", ""))
+                && "granted".equals(snap.getString("exactAlarm", ""))
+                && "granted".equals(snap.getString("battery", ""))
+                && "granted".equals(snap.getString("overlay", ""))
+                && "granted".equals(snap.getString("backgroundActivity", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", completed);
+        ret.put("completed", allSixGranted);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void setFirstRunWizardCompleted(PluginCall call) {
-        boolean completed = Boolean.TRUE.equals(call.getBoolean("completed", true));
+        clearLegacyPermissionDoneFlags();
         try {
-            getContext()
-                .getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_FIRST_RUN_WIZARD_DONE, completed)
-                .apply();
             PrayerService.startSafely(getContext());
         } catch (Exception ignored) {
         }
+        JSObject snap = buildSnapshot();
+        boolean allSixGranted =
+            "granted".equals(snap.getString("notifications", ""))
+                && "granted".equals(snap.getString("location", ""))
+                && "granted".equals(snap.getString("exactAlarm", ""))
+                && "granted".equals(snap.getString("battery", ""))
+                && "granted".equals(snap.getString("overlay", ""))
+                && "granted".equals(snap.getString("backgroundActivity", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", completed);
+        ret.put("completed", allSixGranted);
         call.resolve(ret);
     }
 
@@ -134,7 +169,7 @@ public class SystemPermissionsPlugin extends Plugin {
             notifStatus = "prompt";
         }
 
-        // 2. Fine Location (ACCESS_FINE_LOCATION strictly required for accurate prayer times)
+        // 2. Location (ACCESS_FINE_LOCATION or ACCESS_COARSE_LOCATION)
         boolean fineLocationGranted = false;
         boolean coarseLocationGranted = false;
         String locStatus = "prompt";
@@ -145,7 +180,8 @@ public class SystemPermissionsPlugin extends Plugin {
             coarseLocationGranted =
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
                     == PackageManager.PERMISSION_GRANTED;
-            locStatus = fineLocationGranted
+            boolean anyLocationGranted = fineLocationGranted || coarseLocationGranted;
+            locStatus = anyLocationGranted
                 ? "granted"
                 : resolveRuntimePermStatus(ctx, Manifest.permission.ACCESS_FINE_LOCATION, KEY_ASKED_LOC, false);
         } catch (Exception ignored) {
@@ -439,7 +475,10 @@ public class SystemPermissionsPlugin extends Plugin {
         boolean fineGranted =
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
-        if (fineGranted) {
+        boolean coarseGranted =
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (fineGranted || coarseGranted) {
             call.resolve(buildSnapshot());
             return;
         }

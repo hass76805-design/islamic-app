@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 3,
-  "latestVersionName": "1.2",
+  "latestVersionCode": 4,
+  "latestVersionName": "1.3",
   "apkUrl": "https://github.com/OWNER/REPO/releases/download/latest-apk/alzahabi-adhan.apk",
-  "changelog": "إضافة معالج الأذونات الإجباري من 6 خطوات متتالية في أول تشغيل، وتشغيل شاشة المؤذن الإلكتروني الكاملة AdhanFullScreenActivity مع زري إيقاف الأذان وتأجيل 5 دقائق فوق قفل الشاشة والعمل الدائم بالخلفية."
+  "changelog": "إصلاح مقارنة التحديث برقم versionCode فقط لعدم تكرار إشعار التحديث بعد التثبيت، وإلزام فحص الأذونات الستة الحقيقية مع زر إعادة طلب الأذونات من الإعدادات."
 }

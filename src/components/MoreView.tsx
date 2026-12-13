@@ -107,6 +107,7 @@ interface MoreViewProps {
   onCheckForUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveUpdateFeedUrl?: (url: string) => Promise<void> | void;
+  onReRequestPermissions?: () => void;
 }
 
 function renderSectionIcon(iconKey: AppSectionIconKey): React.ReactNode {
@@ -197,6 +198,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onCheckForUpdate,
   onOpenUpdateDialog,
   onSaveUpdateFeedUrl,
+  onReRequestPermissions,
 }) => {
   const [permSnap, setPermSnap] = useState<RealPermissionSnapshot | null>(null);
   const [showPermSteps, setShowPermSteps] = useState(false);
@@ -402,14 +404,25 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => void openNativeBootAutostartSettings()}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>فعّل التشغيل التلقائي</span>
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => onReRequestPermissions?.()}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#C9A227] bg-black px-4 text-xs font-extrabold text-[#FCE38A] active:scale-[0.98]"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>إعادة طلب الأذونات</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void openNativeBootAutostartSettings()}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-[0.98]"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>فعّل التشغيل التلقائي</span>
+                </button>
+              </div>
 
               {permSnap &&
                 Object.values(permSnap).some((v) => v.status === 'denied') && (
@@ -449,8 +462,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                       التحديث التلقائي للتطبيق
                     </h3>
                     <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
-                      الإصدار الحالي: v{appVersionInfo?.versionName || '1.2'} (كود{' '}
-                      {appVersionInfo?.versionCode ?? 3}) ·{' '}
+                      الإصدار الحالي: v{appVersionInfo?.versionName || '1.3'} (كود{' '}
+                      {appVersionInfo?.versionCode ?? 4}) ·{' '}
                       {appVersionInfo?.packageName || 'com.alzahabi.adhan.app'}
                     </p>
                   </div>

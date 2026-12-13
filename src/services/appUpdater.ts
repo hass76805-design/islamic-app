@@ -1,8 +1,8 @@
 import {Capacitor, registerPlugin} from '@capacitor/core';
 import {detectRuntimePlatform} from '../utils/nativeBridge';
 
-export const CURRENT_WEB_VERSION_CODE = 3;
-export const CURRENT_WEB_VERSION_NAME = '1.2';
+export const CURRENT_WEB_VERSION_CODE = 4;
+export const CURRENT_WEB_VERSION_NAME = '1.3';
 export const APP_PACKAGE_ID = 'com.alzahabi.adhan.app';
 
 export interface AppVersionInfo {
@@ -150,9 +150,19 @@ export async function checkForAppUpdate(opts?: {
   updateUrl?: string;
 }): Promise<UpdateCheckResult> {
   if (isAndroidNativeUpdaterReady()) {
-    return await AppUpdaterNative.checkForUpdate({
+    const nativeRes = await AppUpdaterNative.checkForUpdate({
       updateUrl: opts?.updateUrl || '',
     });
+    const currentCode = Number(nativeRes.currentVersionCode || 0);
+    const latestCode = Number(nativeRes.latestVersionCode || 0);
+    const apkUrl = String(nativeRes.apkUrl || '').trim();
+    return {
+      ...nativeRes,
+      currentVersionCode: currentCode,
+      latestVersionCode: latestCode,
+      apkUrl,
+      updateAvailable: latestCode > currentCode && Boolean(apkUrl),
+    };
   }
 
   // Web/Preview fallback reading update.json cleanly

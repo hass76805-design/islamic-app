@@ -56,7 +56,26 @@ public class AppUpdaterPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        clearStaleDownloadStateIfUpdated();
         registerDownloadCompleteReceiver();
+    }
+
+    private void clearStaleDownloadStateIfUpdated() {
+        try {
+            Context appCtx = getContext().getApplicationContext();
+            long currentCode = getCurrentVersionCode(appCtx);
+            SharedPreferences prefs = appCtx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
+            long downloadedCode = prefs.getLong(KEY_DOWNLOAD_VERSION_CODE, 0L);
+            if (downloadedCode > 0L && downloadedCode <= currentCode) {
+                prefs.edit()
+                    .remove(KEY_DOWNLOAD_ID)
+                    .remove(KEY_DOWNLOAD_URL)
+                    .remove(KEY_DOWNLOAD_PATH)
+                    .remove(KEY_DOWNLOAD_VERSION_CODE)
+                    .apply();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -198,8 +217,9 @@ public class AppUpdaterPlugin extends Plugin {
                     conn.setConnectTimeout(12_000);
                     conn.setReadTimeout(15_000);
                     conn.setUseCaches(false);
-                    conn.setRequestProperty("Cache-Control", "no-cache");
-                    conn.setRequestProperty("User-Agent", "AlZahabiAdhanUpdater/" + currentName);
+                    conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+                    conn.setRequestProperty("Pragma", "no-cache");
+                    conn.setRequestProperty("User-Agent", "AlZahabiAdhanUpdater/" + currentCode);
 
                     int code = conn.getResponseCode();
                     if (code >= 200 && code < 300) {
@@ -233,8 +253,8 @@ public class AppUpdaterPlugin extends Plugin {
                 return;
             }
 
-            long latestCode = parsed.optLong("latestVersionCode", currentCode);
-            String latestName = parsed.optString("latestVersionName", String.valueOf(latestCode));
+            long latestCode = parsed.optLong("latestVersionCode", -1L);
+            String latestName = parsed.optString("latestVersionName", String.valueOf(Math.max(latestCode, currentCode)));
             String apkUrl = parsed.optString("apkUrl", "").trim();
             if (apkUrl.contains("OWNER/REPO")
                 && BuildConfig.GITHUB_REPO_SLUG != null
@@ -242,7 +262,8 @@ public class AppUpdaterPlugin extends Plugin {
                 apkUrl = apkUrl.replace("OWNER/REPO", BuildConfig.GITHUB_REPO_SLUG);
             }
             String changelog = parsed.optString("changelog", "");
-            boolean updateAvailable = latestCode > currentCode && !apkUrl.isEmpty();
+            // Strictly compare integer versionCode ONLY (never versionName)
+            boolean updateAvailable = latestCode > 0L && latestCode > currentCode && !apkUrl.isEmpty();
 
             JSObject ret = new JSObject();
             ret.put("configured", true);
@@ -342,6 +363,7 @@ public class AppUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void getDownloadStatus(PluginCall call) {
+        clearStaleDownloadStateIfUpdated();
         Context appCtx = getContext().getApplicationContext();
         SharedPreferences prefs = appCtx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
         long downloadId = prefs.getLong(KEY_DOWNLOAD_ID, -1L);
