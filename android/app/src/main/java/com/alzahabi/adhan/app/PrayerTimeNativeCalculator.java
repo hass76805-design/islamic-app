@@ -42,7 +42,7 @@ public final class PrayerTimeNativeCalculator {
             String madhab = cfg.optString("madhab", "Shafi");
             boolean dstEnabled = cfg.optBoolean("dstEnabled", false);
             boolean preAdhanEnabled = cfg.optBoolean("preAdhanEnabled", true);
-            int preAdhanMin = cfg.optInt("preAdhanMinutes", 10);
+            int preAdhanMin = Math.max(0, cfg.optInt("preAdhanMinutes", 10));
             boolean iqamahEnabled = cfg.optBoolean("iqamahEnabled", true);
             int iqamahMin = Math.max(1, cfg.optInt("iqamahMinutes", 20));
             boolean qiyamEnabled = cfg.optBoolean("qiyamEnabled", true);
@@ -103,11 +103,12 @@ public final class PrayerTimeNativeCalculator {
                         a.put("type", "adhan");
                         a.put("dateKey", dayKey);
                         a.put("prayerKey", pKey);
+                        a.put("dayOffset", dayOffset);
                         a.put("volume", adhanVol);
                         out.put(a);
                     }
 
-                    if (preAdhanEnabled && preAdhanMin > 0) {
+                    if (preAdhanEnabled && preAdhanMin >= 1) {
                         long preTs = ts - (preAdhanMin * 60_000L);
                         if (preTs > nowMs + 1500L) {
                             JSONObject pre = new JSONObject();
@@ -121,11 +122,12 @@ public final class PrayerTimeNativeCalculator {
                             pre.put("type", "pre-adhan");
                             pre.put("dateKey", dayKey);
                             pre.put("prayerKey", pKey);
+                            pre.put("dayOffset", dayOffset);
                             out.put(pre);
                         }
                     }
 
-                    if (iqamahEnabled) {
+                    if (iqamahEnabled && iqamahMin >= 1) {
                         long iqTs = ts + (iqamahMin * 60_000L);
                         if (iqTs > nowMs + 1500L) {
                             JSONObject iq = new JSONObject();
@@ -139,6 +141,7 @@ public final class PrayerTimeNativeCalculator {
                             iq.put("type", "iqamah");
                             iq.put("dateKey", dayKey);
                             iq.put("prayerKey", pKey);
+                            iq.put("dayOffset", dayOffset);
                             iq.put("volume", iqamahVol);
                             out.put(iq);
                         }
@@ -178,6 +181,7 @@ public final class PrayerTimeNativeCalculator {
                         qiyam.put("timestamp", qiyamTs);
                         qiyam.put("audioUrl", "/audio/qiyam-alafasy-muzzammil.mp3");
                         qiyam.put("type", "qiyam");
+                        qiyam.put("dayOffset", dayOffset);
                         qiyam.put("volume", adhanVol);
                         out.put(qiyam);
                     }

@@ -4,10 +4,10 @@ import {Clock, MapPin, Pause, Play, Square, Volume2, VolumeX, X} from 'lucide-re
 import mosqueCourtyardImg from '../assets/images/mosque_courtyard_arch_1795340357980.jpg';
 import {getPreAdhanAudioUrl} from '../data/reciters';
 import {AdhanVoice, PrayerKey} from '../types';
-import {registerExclusiveAudio} from '../utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {stopActiveNativeAdhan} from '../utils/nativeBridge';
+import {checkIsNativeAudioPlaying, stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
 
@@ -20,6 +20,7 @@ interface PreAdhanAlertScreenProps {
   now: Date;
   preAdhanMinutes?: number;
   volumePercent?: number;
+  nativeManagedAudio?: boolean;
   onClose: () => void;
 }
 
@@ -35,6 +36,7 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
   now,
   preAdhanMinutes = 10,
   volumePercent = 90,
+  nativeManagedAudio = false,
   onClose,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -51,6 +53,7 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const handleStopAndClose = () => {
+    AppAudioManager.getInstance().stopAndRelease();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -128,12 +131,20 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
-    void resolveOfflinePlayableUrl(audioSourceUrl).then((resolved) => {
+    void (async () => {
+      if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+        if (!cancelled) {
+          setIsPlaying(true);
+        }
+        return;
+      }
+      void stopActiveNativeAdhan();
+      const resolved = await resolveOfflinePlayableUrl(audioSourceUrl);
       if (cancelled) return;
       audio.src = resolved;
       audio.load();
       audio.play().catch(() => setIsPlaying(false));
-    });
+    })();
 
     return () => {
       cancelled = true;
@@ -145,16 +156,18 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
       audio.removeEventListener('error', onError);
       audio.pause();
     };
-  }, [audioSourceUrl, voice.fallbackUrl, volumePercent]);
+  }, [audioSourceUrl, voice.fallbackUrl, volumePercent, nativeManagedAudio]);
 
   const togglePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!audio.paused && !audio.ended) {
+    if ((!audio.paused && !audio.ended) || isPlaying) {
       audio.pause();
+      void stopActiveNativeAdhan();
       setIsPlaying(false);
       return;
     }
+    void stopActiveNativeAdhan();
     if (audio.ended || progress >= 0.99) {
       audio.currentTime = 0;
       setProgress(0);

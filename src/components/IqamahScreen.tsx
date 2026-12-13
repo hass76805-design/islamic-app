@@ -3,10 +3,10 @@ import {createPortal} from 'react-dom';
 import {Check, Clock, MapPin, Pause, Play, Square, Volume2, VolumeX, X} from 'lucide-react';
 import mosqueMihrabImg from '../assets/images/mosque_gold_mihrab_1795340358298.jpg';
 import {AdhanVoice} from '../types';
-import {registerExclusiveAudio} from '../utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {stopActiveNativeAdhan} from '../utils/nativeBridge';
+import {checkIsNativeAudioPlaying, stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
 
@@ -19,6 +19,7 @@ interface IqamahScreenProps {
   iqamahVolume?: number;
   iqamahMinutes?: number;
   isPreview?: boolean;
+  nativeManagedAudio?: boolean;
   onConfirmPrayed?: () => void;
   isPrayerConfirmed?: boolean;
   onClose: () => void;
@@ -46,6 +47,7 @@ export const IqamahScreen: React.FC<IqamahScreenProps> = ({
   iqamahVolume = 100,
   iqamahMinutes = 20,
   isPreview = false,
+  nativeManagedAudio = false,
   onConfirmPrayed,
   isPrayerConfirmed = false,
   onClose,
@@ -61,6 +63,7 @@ export const IqamahScreen: React.FC<IqamahScreenProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const handleStopAndClose = () => {
+    AppAudioManager.getInstance().stopAndRelease();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -126,12 +129,20 @@ export const IqamahScreen: React.FC<IqamahScreenProps> = ({
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
-    void resolveOfflinePlayableUrl(iqamahVoice.url).then((resolved) => {
+    void (async () => {
+      if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+        if (!cancelled) {
+          setIsPlaying(true);
+        }
+        return;
+      }
+      void stopActiveNativeAdhan();
+      const resolved = await resolveOfflinePlayableUrl(iqamahVoice.url);
       if (cancelled) return;
       audio.src = resolved;
       audio.load();
       audio.play().catch(() => setIsPlaying(false));
-    });
+    })();
 
     return () => {
       cancelled = true;
@@ -143,7 +154,7 @@ export const IqamahScreen: React.FC<IqamahScreenProps> = ({
       audio.removeEventListener('error', onError);
       audio.pause();
     };
-  }, [iqamahVoice.url, iqamahVoice.fallbackUrl, iqamahVolume]);
+  }, [iqamahVoice.url, iqamahVoice.fallbackUrl, iqamahVolume, nativeManagedAudio]);
 
   const activeLineIdx = useMemo(() => {
     return Math.min(IQAMAH_LINES.length - 1, Math.floor(progress * IQAMAH_LINES.length));
@@ -152,11 +163,13 @@ export const IqamahScreen: React.FC<IqamahScreenProps> = ({
   const togglePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!audio.paused && !audio.ended) {
+    if ((!audio.paused && !audio.ended) || isPlaying) {
       audio.pause();
+      void stopActiveNativeAdhan();
       setIsPlaying(false);
       return;
     }
+    void stopActiveNativeAdhan();
     if (audio.ended || progress >= 0.99) {
       audio.currentTime = 0;
       setProgress(0);

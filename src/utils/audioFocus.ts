@@ -1,58 +1,140 @@
-// Coordinates audio playback across components so two clips never overlap or distort.
+// Strict Singleton AudioManager across the entire web/WebView runtime.
+// Guarantees ONLY ONE audio plays at a time and calls stop + release before playing the next one.
 
-let currentActiveAudio: HTMLAudioElement | null = null;
-const activeStopCallbacks = new Set<() => void>();
+export class AppAudioManager {
+  private static instance: AppAudioManager | null = null;
+  private currentAudio: HTMLAudioElement | null = null;
+  private stopCallbacks = new Set<() => void>();
+  private _isPlaying = false;
+  private endListener: (() => void) | null = null;
+  private errorListener: (() => void) | null = null;
 
-export function registerExclusiveAudio(
-  audio: HTMLAudioElement,
-  onForcedStop?: () => void,
-): () => void {
-  if (currentActiveAudio && currentActiveAudio !== audio) {
-    try {
-      currentActiveAudio.pause();
-    } catch {
-      // ignore
+  private constructor() {}
+
+  public static getInstance(): AppAudioManager {
+    if (!AppAudioManager.instance) {
+      AppAudioManager.instance = new AppAudioManager();
     }
-    for (const cb of activeStopCallbacks) {
+    return AppAudioManager.instance;
+  }
+
+  public get isPlaying(): boolean {
+    if (!this.currentAudio) {
+      this._isPlaying = false;
+      return false;
+    }
+    return this._isPlaying && !this.currentAudio.paused && !this.currentAudio.ended;
+  }
+
+  public stopAndRelease(): void {
+    if (this.currentAudio) {
+      const el = this.currentAudio;
+      if (this.endListener) {
+        el.removeEventListener('ended', this.endListener);
+        this.endListener = null;
+      }
+      if (this.errorListener) {
+        el.removeEventListener('error', this.errorListener);
+        this.errorListener = null;
+      }
+      try {
+        el.pause();
+        el.currentTime = 0;
+        el.onended = null;
+        el.onerror = null;
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        // ignore cleanup failure
+      }
+      this.currentAudio = null;
+    }
+
+    for (const cb of this.stopCallbacks) {
       try {
         cb();
       } catch {
         // ignore
       }
     }
-    activeStopCallbacks.clear();
+    this.stopCallbacks.clear();
+    this._isPlaying = false;
   }
 
-  currentActiveAudio = audio;
-  if (onForcedStop) {
-    activeStopCallbacks.add(onForcedStop);
-  }
+  public registerExclusive(
+    audio: HTMLAudioElement,
+    onForcedStop?: () => void,
+  ): () => void {
+    if (this.currentAudio && this.currentAudio !== audio) {
+      this.stopAndRelease();
+    }
 
-  return () => {
+    this.currentAudio = audio;
+    this._isPlaying = !audio.paused && !audio.ended;
+
     if (onForcedStop) {
-      activeStopCallbacks.delete(onForcedStop);
+      this.stopCallbacks.add(onForcedStop);
     }
-    if (currentActiveAudio === audio) {
-      currentActiveAudio = null;
+
+    const handleEndedOrError = () => {
+      if (this.currentAudio === audio) {
+        try {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        } catch {
+          // ignore
+        }
+        this._isPlaying = false;
+      }
+    };
+
+    const handlePlay = () => {
+      if (this.currentAudio === audio) {
+        this._isPlaying = true;
+      }
+    };
+
+    if (this.endListener) {
+      audio.removeEventListener('ended', this.endListener);
     }
-  };
+    if (this.errorListener) {
+      audio.removeEventListener('error', this.errorListener);
+    }
+    this.endListener = handleEndedOrError;
+    this.errorListener = handleEndedOrError;
+    audio.addEventListener('ended', handleEndedOrError);
+    audio.addEventListener('error', handleEndedOrError);
+    audio.addEventListener('play', handlePlay, {once: true});
+
+    return () => {
+      if (onForcedStop) {
+        this.stopCallbacks.delete(onForcedStop);
+      }
+      if (this.currentAudio === audio) {
+        audio.removeEventListener('ended', handleEndedOrError);
+        audio.removeEventListener('error', handleEndedOrError);
+        try {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        } catch {
+          // ignore
+        }
+        this.currentAudio = null;
+        this._isPlaying = false;
+      }
+    };
+  }
+}
+
+export function registerExclusiveAudio(
+  audio: HTMLAudioElement,
+  onForcedStop?: () => void,
+): () => void {
+  return AppAudioManager.getInstance().registerExclusive(audio, onForcedStop);
 }
 
 export function stopAllExclusiveAudio(): void {
-  if (currentActiveAudio) {
-    try {
-      currentActiveAudio.pause();
-    } catch {
-      // ignore
-    }
-    currentActiveAudio = null;
-  }
-  for (const cb of activeStopCallbacks) {
-    try {
-      cb();
-    } catch {
-      // ignore
-    }
-  }
-  activeStopCallbacks.clear();
+  AppAudioManager.getInstance().stopAndRelease();
 }

@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.AlarmManagerCompat;
 import com.getcapacitor.Bridge;
@@ -18,6 +19,10 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -27,6 +32,13 @@ import org.json.JSONObject;
 public class NativeAdhanSchedulerPlugin extends Plugin {
 
     public static final String PREFS_NAME = "alzahabi_native_alerts_prefs";
+    public static final String LOCATION_PREFS_NAME = "alzahabi_location_prefs";
+    public static final String KEY_LOC_SAVED_ONCE = "location_saved_once";
+    public static final String KEY_LOC_LAT = "location_lat";
+    public static final String KEY_LOC_LON = "location_lon";
+    public static final String KEY_LOC_CITY = "location_city";
+    public static final String KEY_LOC_COUNTRY = "location_country";
+    public static final String KEY_LOC_IS_GPS = "location_is_gps";
     public static final String KEY_ALERTS_JSON = "alerts_json";
     public static final String KEY_PRAYER_CONFIG_JSON = "prayer_config_json";
     public static final String KEY_DISMISSED_JSON = "dismissed_prayers_json";
@@ -111,10 +123,11 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
         double volumeVal = call.getDouble("volume", 1.0);
         String tag = "test-adhan-30s";
-        int reqCode = stableRequestCode(tag);
+        int reqCode = 99000 + ("iqamah".equals(alertType) ? 300 : "pre-adhan".equals(alertType) ? 200 : 100);
 
         Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
         intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        intent.setData(Uri.parse("alzahabi://alarm/" + reqCode));
         intent.putExtra("tag", tag);
         intent.putExtra("title", "🕌 تجربة التنبيه بملء الشاشة");
         intent.putExtra("body", "اختبار فوري — " + prayerName);
@@ -227,11 +240,67 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             if (ctx != null) {
                 SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 prefs.edit().putString(KEY_PRAYER_CONFIG_JSON, configJson).apply();
+                PrayerService.startSafely(ctx);
             }
         } catch (Exception ignored) {
         }
         JSObject ret = new JSObject();
         ret.put("saved", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getSavedLocationPrefs(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            SharedPreferences locPrefs = ctx.getSharedPreferences(LOCATION_PREFS_NAME, Context.MODE_PRIVATE);
+            boolean savedOnce = locPrefs.getBoolean(KEY_LOC_SAVED_ONCE, false);
+            ret.put("savedOnce", savedOnce);
+            if (savedOnce) {
+                ret.put("latitude", Double.longBitsToDouble(locPrefs.getLong(KEY_LOC_LAT, Double.doubleToRawLongBits(30.0444))));
+                ret.put("longitude", Double.longBitsToDouble(locPrefs.getLong(KEY_LOC_LON, Double.doubleToRawLongBits(31.2357))));
+                ret.put("city", locPrefs.getString(KEY_LOC_CITY, "القاهرة"));
+                ret.put("country", locPrefs.getString(KEY_LOC_COUNTRY, "مصر"));
+                ret.put("isGps", locPrefs.getBoolean(KEY_LOC_IS_GPS, false));
+            }
+        } catch (Exception ignored) {
+            ret.put("savedOnce", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void saveLocationPrefs(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            double lat = call.getDouble("latitude", 30.0444);
+            double lon = call.getDouble("longitude", 31.2357);
+            String city = call.getString("city", "القاهرة");
+            String country = call.getString("country", "مصر");
+            boolean isGps = Boolean.TRUE.equals(call.getBoolean("isGps", false));
+            boolean savedOnce = Boolean.TRUE.equals(call.getBoolean("savedOnce", true));
+
+            SharedPreferences locPrefs = ctx.getSharedPreferences(LOCATION_PREFS_NAME, Context.MODE_PRIVATE);
+            locPrefs.edit()
+                .putBoolean(KEY_LOC_SAVED_ONCE, savedOnce)
+                .putLong(KEY_LOC_LAT, Double.doubleToRawLongBits(lat))
+                .putLong(KEY_LOC_LON, Double.doubleToRawLongBits(lon))
+                .putString(KEY_LOC_CITY, city != null ? city : "القاهرة")
+                .putString(KEY_LOC_COUNTRY, country != null ? country : "مصر")
+                .putBoolean(KEY_LOC_IS_GPS, isGps)
+                .apply();
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("saved", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void isNativeAudioPlaying(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("isPlaying", AppAudioManager.getInstance().isPlaying());
         call.resolve(ret);
     }
 
@@ -279,6 +348,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         markPrayerDismissed(ctx, dateKey, prayerKey);
         scheduleAlertsFromStorage(ctx);
 
+        AppAudioManager.getInstance().stopAndRelease();
         ctx.stopService(new Intent(ctx, AdhanForegroundService.class));
         call.resolve();
     }
@@ -286,6 +356,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     @PluginMethod
     public void stopActiveAdhan(PluginCall call) {
         Context ctx = getContext();
+        AppAudioManager.getInstance().stopAndRelease();
         ctx.stopService(new Intent(ctx, AdhanForegroundService.class));
         call.resolve();
     }
@@ -418,9 +489,46 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
     }
 
+    public static int prayerIndex(String prayerKey) {
+        if ("fajr".equals(prayerKey)) return 0;
+        if ("dhuhr".equals(prayerKey)) return 1;
+        if ("asr".equals(prayerKey)) return 2;
+        if ("maghrib".equals(prayerKey)) return 3;
+        if ("isha".equals(prayerKey)) return 4;
+        return -1;
+    }
+
+    /**
+     * Strictly distinct requestCodes per alert category (zero collisions & never overlapped):
+     * - Adhan (first upcoming occurrence):    100 + p  (100..104)
+     * - Pre-Adhan (first upcoming occurrence):200 + p  (200..204)
+     * - Iqamah (first upcoming occurrence):   300 + p  (300..304)
+     * - Qiyam (first upcoming occurrence):    400
+     * - Future days (slotOffset >= 1):        slotOffset * 1000 + (100/200/300/400) + p
+     * - Auxiliary reminders:                  50000 + positive hash
+     */
+    public static int computeDistinctRequestCode(String type, String prayerKey, int slotOffset, String tag) {
+        int pIdx = prayerIndex(prayerKey);
+        int clampedSlot = Math.max(0, Math.min(30, slotOffset));
+        if ("adhan".equals(type) && pIdx >= 0) {
+            return clampedSlot * 1000 + 100 + pIdx;
+        }
+        if ("pre-adhan".equals(type) && pIdx >= 0) {
+            return clampedSlot * 1000 + 200 + pIdx;
+        }
+        if ("iqamah".equals(type) && pIdx >= 0) {
+            return clampedSlot * 1000 + 300 + pIdx;
+        }
+        if ("qiyam".equals(type)) {
+            return clampedSlot * 1000 + 400;
+        }
+        if (tag == null) return 50001;
+        return 50000 + (tag.hashCode() & 0x0fffffff);
+    }
+
     public static int stableRequestCode(String tag) {
-        if (tag == null) return 1001;
-        return (tag.hashCode() & 0x7fffffff);
+        if (tag == null) return 50001;
+        return 50000 + (tag.hashCode() & 0x0fffffff);
     }
 
     public static void scheduleAlarmIntent(
@@ -489,7 +597,53 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         return scheduleAlertsFromStorage(ctx);
     }
 
+    private static void cancelSingleAlarmByReqCode(Context ctx, AlarmManager am, int reqCode) {
+        if (ctx == null || am == null || reqCode <= 0) return;
+        int flags = PendingIntent.FLAG_NO_CREATE |
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+
+        Intent intentWithData = new Intent(ctx, AdhanAlarmReceiver.class);
+        intentWithData.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        intentWithData.setData(Uri.parse("alzahabi://alarm/" + reqCode));
+        PendingIntent piData = PendingIntent.getBroadcast(ctx, reqCode, intentWithData, flags);
+        if (piData != null) {
+            am.cancel(piData);
+            piData.cancel();
+        }
+
+        // Clean up any legacy PendingIntent without Uri data too
+        Intent legacyIntent = new Intent(ctx, AdhanAlarmReceiver.class);
+        legacyIntent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+        PendingIntent piLegacy = PendingIntent.getBroadcast(ctx, reqCode, legacyIntent, flags);
+        if (piLegacy != null) {
+            am.cancel(piLegacy);
+            piLegacy.cancel();
+        }
+    }
+
+    /**
+     * Cancels ONLY the alarms belonging to a specific alert category (e.g. "pre-adhan" 200+p,
+     * "iqamah" 300+p, "adhan" 100+p, "qiyam" 400) without touching sibling alert categories.
+     */
+    public static void cancelCategoryAlarms(Context ctx, String type) {
+        if (ctx == null || type == null) return;
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        int base = "adhan".equals(type) ? 100
+            : "pre-adhan".equals(type) ? 200
+            : "iqamah".equals(type) ? 300
+            : "qiyam".equals(type) ? 400 : -1;
+        if (base < 0) return;
+        int count = "qiyam".equals(type) ? 1 : 5;
+        for (int daySlot = 0; daySlot < 31; daySlot++) {
+            for (int p = 0; p < count; p++) {
+                cancelSingleAlarmByReqCode(ctx, am, daySlot * 1000 + base + p);
+            }
+        }
+    }
+
     public static void cancelExistingAlarms(Context ctx) {
+        if (ctx == null) return;
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -497,33 +651,76 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             JSONArray prevIds = new JSONArray(prefs.getString(KEY_SCHEDULED_IDS, "[]"));
             for (int i = 0; i < prevIds.length(); i++) {
                 int reqCode = prevIds.optInt(i, -1);
-                if (reqCode <= 0) continue;
-                Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
-                intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
-                int flags = PendingIntent.FLAG_NO_CREATE |
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-                PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
-                if (pi != null) {
-                    am.cancel(pi);
-                    pi.cancel();
+                if (reqCode > 0) {
+                    cancelSingleAlarmByReqCode(ctx, am, reqCode);
                 }
             }
         } catch (Exception ignored) {
         }
+        cancelCategoryAlarms(ctx, "adhan");
+        cancelCategoryAlarms(ctx, "pre-adhan");
+        cancelCategoryAlarms(ctx, "iqamah");
+        cancelCategoryAlarms(ctx, "qiyam");
         prefs.edit().putString(KEY_SCHEDULED_IDS, "[]").apply();
     }
 
     public static int scheduleAlertsFromStorage(Context ctx) {
-        cancelExistingAlarms(ctx);
+        if (ctx == null) return 0;
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return 0;
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawAlerts = prefs.getString(KEY_ALERTS_JSON, "[]");
         String rawDismissed = prefs.getString(KEY_DISMISSED_JSON, "{}");
+        String rawConfig = prefs.getString(KEY_PRAYER_CONFIG_JSON, "{}");
+
+        boolean preAdhanDisabledByCfg = false;
+        boolean iqamahDisabledByCfg = false;
+        boolean qiyamDisabledByCfg = false;
+        boolean adhanDisabledByCfg = false;
+        try {
+            JSONObject cfg = new JSONObject(rawConfig);
+            if (!cfg.optBoolean("adhanEnabled", true)) {
+                adhanDisabledByCfg = true;
+            }
+            if (!cfg.optBoolean("preAdhanEnabled", true) || cfg.optInt("preAdhanMinutes", 10) <= 0) {
+                preAdhanDisabledByCfg = true;
+            }
+            if (!cfg.optBoolean("iqamahEnabled", true)) {
+                iqamahDisabledByCfg = true;
+            }
+            if (!cfg.optBoolean("qiyamEnabled", true)) {
+                qiyamDisabledByCfg = true;
+            }
+        } catch (Exception ignored) {
+        }
+
+        // Selectively cancel ONLY categories explicitly turned off — NEVER global cancelAll!
+        if (adhanDisabledByCfg) {
+            cancelCategoryAlarms(ctx, "adhan");
+            cancelCategoryAlarms(ctx, "pre-adhan");
+            cancelCategoryAlarms(ctx, "iqamah");
+            cancelCategoryAlarms(ctx, "qiyam");
+        } else {
+            if (preAdhanDisabledByCfg) cancelCategoryAlarms(ctx, "pre-adhan");
+            if (iqamahDisabledByCfg) cancelCategoryAlarms(ctx, "iqamah");
+            if (qiyamDisabledByCfg) cancelCategoryAlarms(ctx, "qiyam");
+        }
+
+        Set<Integer> prevIdSet = new HashSet<>();
+        try {
+            JSONArray prevIds = new JSONArray(prefs.getString(KEY_SCHEDULED_IDS, "[]"));
+            for (int i = 0; i < prevIds.length(); i++) {
+                int id = prevIds.optInt(i, -1);
+                if (id > 0) prevIdSet.add(id);
+            }
+        } catch (Exception ignored) {
+        }
 
         int scheduledCount = 0;
         JSONArray scheduledIds = new JSONArray();
+        Set<Integer> activeIdSet = new HashSet<>();
+        Map<String, Integer> typePrayerOccurrenceCounter = new HashMap<>();
         long now = System.currentTimeMillis();
 
         try {
@@ -566,11 +763,18 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     }
                 }
 
+                String occKey = type + ":" + prayerKey;
+                int occIdx = typePrayerOccurrenceCounter.containsKey(occKey)
+                    ? typePrayerOccurrenceCounter.get(occKey)
+                    : 0;
+                typePrayerOccurrenceCounter.put(occKey, occIdx + 1);
+
                 String tag = item.optString("tag", "alert-" + ts);
-                int reqCode = stableRequestCode(tag);
+                int reqCode = computeDistinctRequestCode(type, prayerKey, occIdx, tag);
 
                 Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
                 intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
+                intent.setData(Uri.parse("alzahabi://alarm/" + reqCode));
                 intent.putExtra("tag", tag);
                 intent.putExtra("title", item.optString("title", "الإسلامي الذهبي"));
                 intent.putExtra("body", item.optString("body", "الإسلامي الذهبي"));
@@ -587,10 +791,18 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
 
                 scheduleAlarmIntent(am, ctx, ts, reqCode, pi, type);
+                activeIdSet.add(reqCode);
                 scheduledIds.put(reqCode);
                 scheduledCount++;
             }
         } catch (Exception ignored) {
+        }
+
+        // Cancel ONLY stale IDs that were removed from active schedule (e.g. a single disabled alert)
+        for (Integer oldId : prevIdSet) {
+            if (oldId != null && !activeIdSet.contains(oldId)) {
+                cancelSingleAlarmByReqCode(ctx, am, oldId);
+            }
         }
 
         prefs.edit().putString(KEY_SCHEDULED_IDS, scheduledIds.toString()).apply();

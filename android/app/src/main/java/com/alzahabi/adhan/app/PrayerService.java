@@ -83,9 +83,18 @@ public class PrayerService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
-        // If user swipes app from Recent Apps, reschedule alarms and schedule quick service restart
+        scheduleSelfRestartAlarm(getApplicationContext());
+    }
+
+    @Override
+    public void onDestroy() {
+        scheduleSelfRestartAlarm(getApplicationContext());
+        super.onDestroy();
+    }
+
+    private static void scheduleSelfRestartAlarm(Context appCtx) {
+        if (appCtx == null) return;
         try {
-            Context appCtx = getApplicationContext();
             NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(appCtx);
 
             AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);

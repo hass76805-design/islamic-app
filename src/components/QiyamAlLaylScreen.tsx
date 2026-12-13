@@ -3,10 +3,10 @@ import {createPortal} from 'react-dom';
 import {Clock, MapPin, Moon, Pause, Play, Square, Volume2, VolumeX, X} from 'lucide-react';
 import makkahKaabaImg from '../assets/images/makkah_kaaba_night_1795340358494.jpg';
 import {AdhanVoice} from '../types';
-import {registerExclusiveAudio} from '../utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {stopActiveNativeAdhan} from '../utils/nativeBridge';
+import {checkIsNativeAudioPlaying, stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
 
@@ -17,6 +17,7 @@ interface QiyamAlLaylScreenProps {
   now: Date;
   qiyamTimeLabelAr?: string;
   volumePercent?: number;
+  nativeManagedAudio?: boolean;
   onClose: () => void;
 }
 
@@ -27,6 +28,7 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
   now,
   qiyamTimeLabelAr = '١٠:٠٠ مساءً',
   volumePercent = 90,
+  nativeManagedAudio = false,
   onClose,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -40,6 +42,7 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const handleStopAndClose = () => {
+    AppAudioManager.getInstance().stopAndRelease();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -106,12 +109,20 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
-    void resolveOfflinePlayableUrl(voice.url).then((resolved) => {
+    void (async () => {
+      if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+        if (!cancelled) {
+          setIsPlaying(true);
+        }
+        return;
+      }
+      void stopActiveNativeAdhan();
+      const resolved = await resolveOfflinePlayableUrl(voice.url);
       if (cancelled) return;
       audio.src = resolved;
       audio.load();
       audio.play().catch(() => setIsPlaying(false));
-    });
+    })();
 
     return () => {
       cancelled = true;
@@ -123,16 +134,18 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
       audio.removeEventListener('error', onError);
       audio.pause();
     };
-  }, [voice.url, voice.isOfflineBundled, volumePercent]);
+  }, [voice.url, voice.isOfflineBundled, volumePercent, nativeManagedAudio]);
 
   const togglePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!audio.paused && !audio.ended) {
+    if ((!audio.paused && !audio.ended) || isPlaying) {
       audio.pause();
+      void stopActiveNativeAdhan();
       setIsPlaying(false);
       return;
     }
+    void stopActiveNativeAdhan();
     if (audio.ended || progress >= 0.99) {
       audio.currentTime = 0;
       setProgress(0);

@@ -19,10 +19,10 @@ import mosqueMihrabImg from '../assets/images/mosque_gold_mihrab_1795340358298.j
 import nabawiDomeImg from '../assets/images/nabawi_green_dome_1795340358652.jpg';
 import {ADHAN_TONE_DESCRIPTIONS} from '../data/reciters';
 import {AdhanVoice} from '../types';
-import {registerExclusiveAudio} from '../utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {stopActiveNativeAdhan} from '../utils/nativeBridge';
+import {checkIsNativeAudioPlaying, stopActiveNativeAdhan} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
 
@@ -33,6 +33,7 @@ interface AdhanFullScreenProps {
   countryAr: string;
   now: Date;
   isPreview?: boolean;
+  nativeManagedAudio?: boolean;
   adhanVolume?: number;
   onConfirmPrayed?: () => void;
   isPrayerConfirmed?: boolean;
@@ -75,6 +76,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   countryAr,
   now,
   isPreview = false,
+  nativeManagedAudio = false,
   adhanVolume = 100,
   onConfirmPrayed,
   isPrayerConfirmed = false,
@@ -104,6 +106,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   const usedFallbackRef = useRef(false);
 
   const handleStopAndClose = () => {
+    AppAudioManager.getInstance().stopAndRelease();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -271,12 +274,20 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
-    void resolveOfflinePlayableUrl(voice.url).then((playable) => {
+    void (async () => {
+      if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+        if (!cancelled) {
+          setIsPlaying(true);
+        }
+        return;
+      }
+      void stopActiveNativeAdhan();
+      const playable = await resolveOfflinePlayableUrl(voice.url);
       if (cancelled) return;
       audio.src = playable;
       audio.load();
       audio.play().catch(() => setIsPlaying(false));
-    });
+    })();
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
@@ -296,7 +307,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
       audio.removeEventListener('error', onError);
       audio.pause();
     };
-  }, [voice.url, voice.isOfflineBundled, adhanVolume]);
+  }, [voice.url, voice.isOfflineBundled, adhanVolume, nativeManagedAudio]);
 
   const toggleTimeFormat = () => {
     setTimeFormat((prev) => {
@@ -334,11 +345,13 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   const togglePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!audio.paused && !audio.ended) {
+    if ((!audio.paused && !audio.ended) || isPlaying) {
       audio.pause();
+      void stopActiveNativeAdhan();
       setIsPlaying(false);
       return;
     }
+    void stopActiveNativeAdhan();
     setAudioErr(null);
     if (audio.ended || progress >= 0.99) {
       audio.currentTime = 0;

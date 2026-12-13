@@ -15,9 +15,11 @@ import {
   HardDrive,
   Heart,
   HelpCircle,
+  MapPin,
   Mic,
   Moon,
   MoonStar,
+  Navigation,
   Radio,
   ScrollText,
   Settings,
@@ -403,6 +405,36 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Saved Location & Explicit Manual Update Button */}
+            <div className="rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
+                    <MapPin className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      الموقع الجغرافي لمواقيت الصلاة
+                    </h3>
+                    <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                      {gpsLoading
+                        ? 'جاري تحديد الموقع عبر GPS...'
+                        : `${location.city}، ${location.country} (${location.isGps ? 'GPS تلقائي' : 'محفوظ'})`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={gpsLoading}
+                  onClick={() => onRequestGps()}
+                  className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-2xl bg-[#C9A227] px-3.5 text-xs font-extrabold text-black active:scale-95 disabled:opacity-60"
+                >
+                  <Navigation className="h-4 w-4" />
+                  <span>تحديث الموقع</span>
+                </button>
+              </div>
             </div>
 
             {/* Pure Local Storage & Auto-Resume Persistence Card (No Account / No Cloud) */}

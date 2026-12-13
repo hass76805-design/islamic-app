@@ -54,11 +54,12 @@ import {
   TrackablePrayer,
   UserLocation,
 } from '../types';
-import {registerExclusiveAudio} from '../utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {
   scheduleTestAdhanIn30Seconds,
+  stopActiveNativeAdhan,
   triggerBrandedNativeNotification,
 } from '../utils/nativeBridge';
 import {
@@ -458,7 +459,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   const adhanVolume = settings.adhanVolume ?? 100;
   const iqamahVolume = settings.iqamahVolume ?? 100;
   const iqamahEnabled = settings.iqamahEnabled ?? true;
-  const iqamahMinutes = Math.min(30, Math.max(5, settings.iqamahMinutes || 20));
+  const iqamahMinutes = Math.min(60, Math.max(1, settings.iqamahMinutes || 20));
   const preAdhanEnabled = settings.preAdhanEnabled ?? true;
   const preAdhanMinutes = settings.preAdhanMinutes ?? 10;
   const qiyamEnabled = settings.qiyamEnabled ?? true;
@@ -729,7 +730,14 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   }, [citySearch]);
 
   const stopPreviewAudio = () => {
-    previewAudioRef.current?.pause();
+    AppAudioManager.getInstance().stopAndRelease();
+    if (previewAudioRef.current) {
+      try {
+        previewAudioRef.current.pause();
+      } catch {
+        // ignore
+      }
+    }
     setPlayingId(null);
   };
 
@@ -743,12 +751,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     }
     try {
       setSessionAudioUnlocked(true);
-      if (!previewAudioRef.current) {
-        previewAudioRef.current = new Audio();
-      }
-      const el = previewAudioRef.current;
+      void stopActiveNativeAdhan();
+      AppAudioManager.getInstance().stopAndRelease();
+      const el = new Audio();
+      el.preload = 'auto';
+      previewAudioRef.current = el;
       registerExclusiveAudio(el, () => setPlayingId(null));
-      el.pause();
       el.volume = Math.max(0.05, Math.min(1, volPercent / 100));
       const playableUrl = await resolveOfflinePlayableUrl(voice.url);
       el.src = playableUrl;
@@ -1640,7 +1648,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               {preAdhanEnabled && (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    {[10, 15, 30].map((m) => (
+                    {[1, 5, 10, 15, 30].map((m) => (
                       <button
                         key={m}
                         type="button"
@@ -1703,7 +1711,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             {iqamahEnabled && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#C9A227]/25 pt-2.5">
                 <div className="flex items-center gap-1">
-                  {[10, 15, 20, 25, 30].map((m) => (
+                  {[1, 5, 10, 15, 20, 25, 30].map((m) => (
                     <button
                       key={m}
                       type="button"
@@ -1875,7 +1883,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#F6D365]"
               >
                 <Navigation className="h-3.5 w-3.5" />
-                <span>تحديث GPS الآن</span>
+                <span>تحديث الموقع</span>
               </button>
               <button
                 type="button"

@@ -64,7 +64,7 @@ import {
   TrackablePrayer,
   UserLocation,
 } from './types';
-import {registerExclusiveAudio} from './utils/audioFocus';
+import {AppAudioManager, registerExclusiveAudio} from './utils/audioFocus';
 import {
   popHistoryEntrySilently,
   pushNavigationState,
@@ -112,6 +112,7 @@ import {
   CAIRO_DEFAULT_COORDS,
   captureLocationOnceIfNeeded,
   getMissingAdhanPermissionsList,
+  hasSavedLocationOnce,
   INITIAL_REAL_PERMISSION_SNAPSHOT,
   markLocationSavedOnce,
   OPEN_SETTINGS_STEPS_AR,
@@ -126,10 +127,13 @@ import {
   subscribePermissionChanges,
 } from './utils/permissions';
 import {
+  checkIsNativeAudioPlaying,
   consumePendingNativeFullScreenAdhan,
   dismissNativePrayerReminder,
   ensureNativePrayerService,
   getDesktopBridge,
+  getSavedNativeLocationPrefs,
+  saveNativeLocationPrefs,
   setNativeSalawatConfig,
   stopActiveNativeAdhan,
   subscribeNativeFullScreenAdhan,
@@ -484,6 +488,7 @@ function AppContent({
     prayerKey?: TrackablePrayer;
     voice: AdhanVoice;
     mode?: 'pre-adhan' | 'adhan' | 'iqamah' | 'qiyam' | 'dua';
+    nativeManagedAudio?: boolean;
   } | null>(null);
   const adhanAudioRef = useRef<HTMLAudioElement | null>(null);
   const triggeredAlertsRef = useRef<Set<string>>(readPersistedFiredAlerts());
@@ -624,23 +629,108 @@ function AppContent({
     return () => setRootBackHandler(null);
   }, [navigateBackFromStack]);
 
-  // Ensure non-GPS default cleanly points to Cairo if user hasn't picked a city or GPS is off
-  const cairoInitRef = useRef(false);
+  // Automatic FIRST-RUN GPS detection persisted to SharedPreferences + localStorage (with safe Cairo fallback).
+  // Subsequent app launches read saved location directly and NEVER re-prompt GPS automatically.
+  const firstRunLocationInitRef = useRef(false);
+  const locationPrefsReadyRef = useRef(false);
   useEffect(() => {
-    if (cairoInitRef.current || typeof window === 'undefined') return;
-    cairoInitRef.current = true;
-    try {
-      void ensureNativePrayerService();
-      if (window.localStorage.getItem('alzahabi_cairo_default_v3') !== '1') {
-        window.localStorage.setItem('alzahabi_cairo_default_v3', '1');
-        if (!location.isGps && (location.city === 'مكة المكرمة' || location.city === 'بني سويف')) {
-          setLocation(DEFAULT_CAIRO_CITY);
+    if (firstRunLocationInitRef.current || typeof window === 'undefined') return;
+    firstRunLocationInitRef.current = true;
+
+    void (async () => {
+      try {
+        void ensureNativePrayerService();
+        const nativeSaved = await getSavedNativeLocationPrefs();
+        const webSavedOnce = hasSavedLocationOnce();
+
+        if (
+          nativeSaved?.savedOnce &&
+          typeof nativeSaved.latitude === 'number' &&
+          typeof nativeSaved.longitude === 'number' &&
+          Number.isFinite(nativeSaved.latitude) &&
+          Number.isFinite(nativeSaved.longitude)
+        ) {
+          markLocationSavedOnce();
+          setLocation({
+            latitude: nativeSaved.latitude,
+            longitude: nativeSaved.longitude,
+            city: nativeSaved.city || DEFAULT_CAIRO_CITY.city,
+            country: nativeSaved.country || DEFAULT_CAIRO_CITY.country,
+            isGps: Boolean(nativeSaved.isGps),
+          });
+          locationPrefsReadyRef.current = true;
+          return;
         }
+
+        if (webSavedOnce) {
+          locationPrefsReadyRef.current = true;
+          await saveNativeLocationPrefs({
+            latitude: location.latitude || DEFAULT_CAIRO_CITY.latitude,
+            longitude: location.longitude || DEFAULT_CAIRO_CITY.longitude,
+            city: location.city || DEFAULT_CAIRO_CITY.city,
+            country: location.country || DEFAULT_CAIRO_CITY.country,
+            isGps: Boolean(location.isGps),
+            savedOnce: true,
+          });
+          return;
+        }
+
+        // True first launch: mark flag once immediately so we never loop or re-ask GPS on future opens
+        markLocationSavedOnce();
+        let gpsResolved = false;
+
+        const saveResolvedLoc = (nextLoc: UserLocation) => {
+          setLocation(nextLoc);
+          void saveNativeLocationPrefs({
+            latitude: nextLoc.latitude,
+            longitude: nextLoc.longitude,
+            city: nextLoc.city,
+            country: nextLoc.country,
+            isGps: nextLoc.isGps,
+            savedOnce: true,
+          });
+        };
+
+        try {
+          const status = await requestRealLocationPermission(({latitude, longitude}) => {
+            gpsResolved = true;
+            const nearest = findNearestCity(latitude, longitude);
+            saveResolvedLoc({
+              latitude,
+              longitude,
+              city: nearest.city,
+              country: nearest.country,
+              isGps: true,
+            });
+          });
+          if (!gpsResolved && status !== 'granted') {
+            saveResolvedLoc(DEFAULT_CAIRO_CITY);
+          } else if (!gpsResolved) {
+            saveResolvedLoc(DEFAULT_CAIRO_CITY);
+          }
+        } catch {
+          saveResolvedLoc(DEFAULT_CAIRO_CITY);
+        } finally {
+          locationPrefsReadyRef.current = true;
+        }
+      } catch {
+        locationPrefsReadyRef.current = true;
       }
-    } catch {
-      // ignore storage failure
-    }
-  }, [location.isGps, location.city, setLocation]);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!locationPrefsReadyRef.current) return;
+    void saveNativeLocationPrefs({
+      latitude: location.latitude,
+      longitude: location.longitude,
+      city: location.city,
+      country: location.country,
+      isGps: location.isGps,
+      savedOnce: true,
+    });
+  }, [location.latitude, location.longitude, location.city, location.country, location.isGps]);
 
   // Unlock Web Audio cleanly on first user interaction (no silent looping WAV to avoid speaker hiss)
   const unlockAudioEngine = useCallback(() => {
@@ -860,16 +950,23 @@ function AppContent({
   );
 
   const playManagedAudio = useCallback((url: string, volumePercent = 100) => {
-    if (!adhanAudioRef.current) {
-      adhanAudioRef.current = new Audio();
-      adhanAudioRef.current.preload = 'auto';
-    }
-    const el = adhanAudioRef.current;
-    el.pause();
+    void stopActiveNativeAdhan();
+    AppAudioManager.getInstance().stopAndRelease();
+    const el = new Audio();
+    el.preload = 'auto';
     el.volume = Math.max(0, Math.min(1, volumePercent / 100));
     el.muted = false;
-    el.onended = null;
-    registerExclusiveAudio(el);
+    el.onended = () => {
+      if (adhanAudioRef.current === el) {
+        adhanAudioRef.current = null;
+      }
+    };
+    adhanAudioRef.current = el;
+    registerExclusiveAudio(el, () => {
+      if (adhanAudioRef.current === el) {
+        adhanAudioRef.current = null;
+      }
+    });
     void resolveOfflinePlayableUrl(url).then((playableUrl) => {
       el.src = playableUrl;
       el.load();
@@ -878,14 +975,22 @@ function AppContent({
   }, []);
 
   const playPostPrayerAzkar = useCallback(() => {
-    if (!adhanAudioRef.current) {
-      adhanAudioRef.current = new Audio();
-    }
-    const audio = adhanAudioRef.current;
-    registerExclusiveAudio(audio);
+    void stopActiveNativeAdhan();
+    AppAudioManager.getInstance().stopAndRelease();
+    const audio = new Audio();
+    audio.preload = 'auto';
+    adhanAudioRef.current = audio;
+    registerExclusiveAudio(audio, () => {
+      if (adhanAudioRef.current === audio) {
+        adhanAudioRef.current = null;
+      }
+    });
     let idx = 0;
     const playStep = () => {
-      if (idx >= POST_PRAYER_AZKAR_AUDIO_URLS.length) return;
+      if (idx >= POST_PRAYER_AZKAR_AUDIO_URLS.length) {
+        AppAudioManager.getInstance().stopAndRelease();
+        return;
+      }
       const stepUrl = POST_PRAYER_AZKAR_AUDIO_URLS[idx];
       void resolveOfflinePlayableUrl(stepUrl).then((playableUrl) => {
         audio.src = playableUrl;
@@ -1270,6 +1375,7 @@ function AppContent({
               : isIqamahMode
                 ? 'iqamah'
                 : 'adhan',
+        nativeManagedAudio: true,
       });
     };
 
@@ -2127,10 +2233,16 @@ function AppContent({
           !triggeredAlertsRef.current.has(salawatKey)
         ) {
           markAlertHandled(salawatKey);
-          // تشغيل صوت «صلي على النبي ﷺ» بصوت الشيخ الحقيقي المختار بدون إظهار أي إشعار
-          playManagedAudio(
-            resolveSalawatTrackById(settings.preferredSalawatTrack).url,
-          );
+          // تشغيل صوت «صلي على النبي ﷺ» بدون إشعار وبشرط عدم تداخله مع الأذان/الإقامة/أي صوت نشط
+          if (!AppAudioManager.getInstance().isPlaying) {
+            void checkIsNativeAudioPlaying().then((nativeBusy) => {
+              if (!nativeBusy && !AppAudioManager.getInstance().isPlaying) {
+                playManagedAudio(
+                  resolveSalawatTrackById(settings.preferredSalawatTrack).url,
+                );
+              }
+            });
+          }
         }
       }
     }
@@ -2323,9 +2435,12 @@ function AppContent({
       postAdhanDuaEnabled: true,
       iqamahEnabled: true,
       prayerConfirmReminderEnabled: true,
-      preAdhanMinutes: [10, 15, 30].includes(s.preAdhanMinutes)
-        ? s.preAdhanMinutes
-        : 10,
+      preAdhanMinutes:
+        typeof s.preAdhanMinutes === 'number' &&
+        s.preAdhanMinutes >= 0 &&
+        s.preAdhanMinutes <= 60
+          ? s.preAdhanMinutes
+          : 10,
     }));
   }, [unlockAudioEngine, setLocation, setSettings]);
 
@@ -2336,13 +2451,15 @@ function AppContent({
         const snap = await openAdhanPermissionSystemPage(key, ({latitude, longitude}) => {
           markLocationSavedOnce();
           const nearest = findNearestCity(latitude, longitude);
-          setLocation({
+          const nextLoc: UserLocation = {
             latitude,
             longitude,
             city: nearest.city,
             country: nearest.country,
             isGps: true,
-          });
+          };
+          setLocation(nextLoc);
+          void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
         });
         setAdhanPermSnapshot(snap);
         setAdhanPermChecked(true);
@@ -2363,13 +2480,15 @@ function AppContent({
       updatedCoords = true;
       markLocationSavedOnce();
       const nearest = findNearestCity(latitude, longitude);
-      setLocation({
+      const nextLoc: UserLocation = {
         latitude,
         longitude,
         city: nearest.city,
         country: nearest.country,
         isGps: true,
-      });
+      };
+      setLocation(nextLoc);
+      void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
       setSettings((s) => ({
         ...s,
         calculationMethod: s.calculationMethod || 'UmmAlQura',
@@ -3075,6 +3194,7 @@ function AppContent({
             now={now}
             schedule={dailyPrayerData.schedule}
             mode={liveAdhanModal.mode || 'adhan'}
+            nativeManagedAudio={Boolean(liveAdhanModal.nativeManagedAudio)}
             postAdhanDuaEnabled={settings.postAdhanDuaEnabled ?? true}
             iqamahVoice={resolveIqamahVoiceById(
               liveAdhanModal.prayerKey
@@ -3180,11 +3300,11 @@ export default function App() {
           ? rawSettings.preferredPreAdhanSound
           : DEFAULT_SETTINGS.preferredPreAdhanSound,
       preAdhanMinutes:
-        rawSettings?.preAdhanMinutes === 0
-          ? 0
-          : [10, 15, 30].includes(rawSettings?.preAdhanMinutes ?? 10)
-            ? (rawSettings?.preAdhanMinutes ?? 10)
-            : 10,
+        typeof rawSettings?.preAdhanMinutes === 'number' &&
+        rawSettings.preAdhanMinutes >= 0 &&
+        rawSettings.preAdhanMinutes <= 60
+          ? rawSettings.preAdhanMinutes
+          : 10,
       preferredIqamah: resolveIqamahVoiceById(rawSettings?.preferredIqamah).id,
       preferredTawasih:
         rawSettings?.preferredTawasih === 'tawasih-housaini'

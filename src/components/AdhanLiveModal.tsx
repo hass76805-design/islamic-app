@@ -50,6 +50,7 @@ interface AdhanLiveModalProps {
   schedule?: PrayerScheduleItem[];
   mode?: 'pre-adhan' | 'adhan' | 'iqamah' | 'qiyam' | 'dua' | 'tawasih' | 'eid';
   isPreview?: boolean;
+  nativeManagedAudio?: boolean;
   postAdhanDuaEnabled?: boolean;
   iqamahVoice?: AdhanVoice;
   iqamahMinutes?: number;
@@ -139,6 +140,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
   now,
   mode = 'adhan',
   isPreview = false,
+  nativeManagedAudio = false,
   postAdhanDuaEnabled = true,
   iqamahVoice,
   iqamahMinutes = 20,
@@ -167,6 +169,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
         now={now}
         preAdhanMinutes={preAdhanMinutes}
         volumePercent={adhanVolume}
+        nativeManagedAudio={nativeManagedAudio}
         onClose={onClose}
       />
     );
@@ -181,6 +184,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
         countryAr={countryAr}
         now={now}
         isPreview={isPreview}
+        nativeManagedAudio={nativeManagedAudio}
         adhanVolume={adhanVolume}
         onConfirmPrayed={onConfirmPrayed}
         isPrayerConfirmed={isPrayerConfirmed}
@@ -201,6 +205,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
         iqamahVolume={iqamahVolume}
         iqamahMinutes={iqamahMinutes}
         isPreview={isPreview}
+        nativeManagedAudio={nativeManagedAudio}
         onConfirmPrayed={onConfirmPrayed}
         isPrayerConfirmed={isPrayerConfirmed}
         onClose={onClose}
@@ -217,6 +222,7 @@ export const AdhanLiveModal: React.FC<AdhanLiveModalProps> = ({
         now={now}
         qiyamTimeLabelAr={qiyamTimeLabelAr}
         volumePercent={adhanVolume}
+        nativeManagedAudio={nativeManagedAudio}
         onClose={onClose}
       />
     );
@@ -286,7 +292,7 @@ const AdhanLibraryMediaModal: React.FC<
   const [isPlayingDua, setIsPlayingDua] = useState(mode === 'dua');
   const [hudHidden, setHudHidden] = useState(false);
 
-  const effectiveIqamahMinutes = Math.min(30, Math.max(5, iqamahMinutes || 20));
+  const effectiveIqamahMinutes = Math.min(60, Math.max(1, iqamahMinutes || 20));
   const activeIqamahVoice = iqamahVoice || IQAMAH_VOICES_3[0];
   const activeDuaUrl = postAdhanDuaVoice?.url || POST_ADHAN_DUA.audioUrl;
   const activeDuaFallbackUrl =

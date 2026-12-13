@@ -14,7 +14,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.media.AudioAttributes;
-import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
@@ -36,7 +35,6 @@ public class AdhanForegroundService extends Service {
     public static final String ACTION_STOP = "com.alzahabi.adhan.app.STOP";
     private static final int FOREGROUND_ID = 7001;
 
-    private MediaPlayer mediaPlayer;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
 
@@ -311,92 +309,23 @@ public class AdhanForegroundService extends Service {
         stopAudio();
         acquireAlarmWakeLock();
         try {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
+            AppAudioManager.getInstance().play(
+                this,
+                audioUrl,
+                voiceId,
+                volume,
+                AudioAttributes.USAGE_ALARM,
+                AudioAttributes.CONTENT_TYPE_MUSIC,
+                () -> {
+                    stopAlarmVibration();
+                    releaseAlarmWakeLock();
+                    try {
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        stopSelf();
+                    } catch (Exception ignored) {
+                    }
+                }
             );
-
-            boolean sourceSet = false;
-            java.io.File downloadedFile = NativeAdhanSchedulerPlugin.getLocalDownloadedVoiceFile(this, voiceId);
-            if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 4096) {
-                try {
-                    mediaPlayer.setDataSource(downloadedFile.getAbsolutePath());
-                    sourceSet = true;
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (!sourceSet && audioUrl != null && audioUrl.startsWith("/") && new java.io.File(audioUrl).exists()) {
-                try {
-                    mediaPlayer.setDataSource(audioUrl);
-                    sourceSet = true;
-                } catch (Exception ignored) {
-                }
-            }
-
-            String effectiveLocal = (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http"))
-                ? audioUrl
-                : "/adhan-sounds/makkah.mp3";
-            String cleanPath = effectiveLocal.startsWith("/") ? effectiveLocal.substring(1) : effectiveLocal;
-            if (!sourceSet) {
-                try {
-                    AssetFileDescriptor afd = getAssets().openFd("public/" + cleanPath);
-                    mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                    afd.close();
-                    sourceSet = true;
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (!sourceSet && !"adhan-sounds/makkah.mp3".equals(cleanPath)) {
-                try {
-                    AssetFileDescriptor afd = getAssets().openFd("public/adhan-sounds/makkah.mp3");
-                    mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                    afd.close();
-                    sourceSet = true;
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (!sourceSet) {
-                int rawAdhanId = getResources().getIdentifier("adhan", "raw", getPackageName());
-                if (rawAdhanId != 0) {
-                    Uri rawUri = Uri.parse("android.resource://" + getPackageName() + "/" + rawAdhanId);
-                    mediaPlayer.setDataSource(this, rawUri);
-                } else {
-                    Uri fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                    if (fallbackUri == null) {
-                        fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                    }
-                    if (fallbackUri != null) {
-                        mediaPlayer.setDataSource(this, fallbackUri);
-                    } else {
-                        stopAudio();
-                        return;
-                    }
-                }
-            }
-
-            mediaPlayer.setVolume(volume, volume);
-            mediaPlayer.setOnPreparedListener(mp -> {
-                mp.setVolume(volume, volume);
-                mp.start();
-            });
-            mediaPlayer.setOnCompletionListener(mp -> {
-                stopAudio();
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
-            });
-            mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                stopAudio();
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
-                return true;
-            });
-            mediaPlayer.prepareAsync();
         } catch (Exception e) {
             stopAudio();
         }
@@ -413,16 +342,7 @@ public class AdhanForegroundService extends Service {
     private void stopAudio() {
         stopAlarmVibration();
         releaseAlarmWakeLock();
-        if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
-                mediaPlayer.release();
-            } catch (Exception ignored) {
-            }
-            mediaPlayer = null;
-        }
+        AppAudioManager.getInstance().stopAndRelease();
     }
 
     @Override

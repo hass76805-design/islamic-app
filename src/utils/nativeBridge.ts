@@ -61,6 +61,23 @@ interface NativeAdhanSchedulerPlugin {
     voiceId?: string;
   }): Promise<{scheduled: boolean; nextAt?: number}>;
   savePrayerConfig?(opts: {configJson: string}): Promise<{saved: boolean}>;
+  getSavedLocationPrefs?(): Promise<{
+    savedOnce: boolean;
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    country?: string;
+    isGps?: boolean;
+  }>;
+  saveLocationPrefs?(opts: {
+    latitude: number;
+    longitude: number;
+    city: string;
+    country: string;
+    isGps: boolean;
+    savedOnce?: boolean;
+  }): Promise<{saved: boolean}>;
+  isNativeAudioPlaying?(): Promise<{isPlaying: boolean}>;
   ensurePrayerService?(): Promise<{started: boolean}>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
@@ -480,6 +497,62 @@ export async function ensureNativePrayerService(): Promise<void> {
       // ignore
     }
   }
+}
+
+export async function getSavedNativeLocationPrefs(): Promise<{
+  savedOnce: boolean;
+  latitude?: number;
+  longitude?: number;
+  city?: string;
+  country?: string;
+  isGps?: boolean;
+} | null> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      return (await NativeAdhanScheduler.getSavedLocationPrefs?.()) || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function saveNativeLocationPrefs(opts: {
+  latitude: number;
+  longitude: number;
+  city: string;
+  country: string;
+  isGps: boolean;
+  savedOnce?: boolean;
+}): Promise<void> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      await NativeAdhanScheduler.saveLocationPrefs?.(opts);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function checkIsNativeAudioPlaying(): Promise<boolean> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      const res = await NativeAdhanScheduler.isNativeAudioPlaying?.();
+      return Boolean(res?.isPlaying);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export async function dismissNativePrayerReminder(
