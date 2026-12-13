@@ -2,7 +2,7 @@ apply plugin: 'com.android.application'
 
 android {
     namespace = "com.alzahabi.adhan.app"
-    compileSdk = rootProject.ext.compileSdkVersion
+    compileSdk = 36
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -12,8 +12,8 @@ android {
     }
     defaultConfig {
         applicationId "com.alzahabi.adhan.app"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
+        minSdkVersion 24
+        targetSdkVersion 36
         versionCode 4
         versionName "1.3"
         def ciUpdateUrl = System.getenv("UPDATE_JSON_URL") ?: ""
