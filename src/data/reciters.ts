@@ -786,11 +786,42 @@ const LEGACY_ADHAN_ID_ALIASES: Record<string, string> = {
   'adhan-egypt': 'muezzin-egyptian',
 };
 
+// Custom phone audio voices storage helpers
+export function getStoredCustomVoices(): AdhanVoice[] {
+  try {
+    const raw = localStorage.getItem('alzahabi_custom_voices');
+    if (!raw) return [];
+    return JSON.parse(raw) as AdhanVoice[];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomVoice(voice: AdhanVoice): AdhanVoice[] {
+  const existing = getStoredCustomVoices();
+  const updated = [voice, ...existing.filter((v) => v.id !== voice.id)];
+  try {
+    localStorage.setItem('alzahabi_custom_voices', JSON.stringify(updated));
+  } catch {}
+  return updated;
+}
+
+export function deleteCustomVoiceStorage(id: string): AdhanVoice[] {
+  const existing = getStoredCustomVoices();
+  const updated = existing.filter((v) => v.id !== id);
+  try {
+    localStorage.setItem('alzahabi_custom_voices', JSON.stringify(updated));
+  } catch {}
+  return updated;
+}
+
 // Strictly truthful resolution: NEVER swap a Sheikh's ID/name onto another Sheikh's MP3 file
 export function resolveAdhanVoiceById(id?: string | null): AdhanVoice {
   if (!id || id === 'unselected') {
     return OFFLINE_ADHAN_VOICES_10[0];
   }
+  const custom = getStoredCustomVoices().find((v) => v.id === id);
+  if (custom) return custom;
   const normalized = LEGACY_ADHAN_ID_ALIASES[id] || id;
   const found =
     ADHAN_VOICES_30.find((v) => v.id === normalized) ||
@@ -867,6 +898,8 @@ export const IQAMAH_VOICES_3: AdhanVoice[] = LOCAL_IQAMAH_VOICES.slice(0, 3);
 
 export function resolveIqamahVoiceById(id?: string | null): AdhanVoice {
   if (!id) return LOCAL_IQAMAH_VOICES[0];
+  const custom = getStoredCustomVoices().find((v) => v.id === id);
+  if (custom) return custom;
   return (
     LOCAL_IQAMAH_VOICES.find((v) => v.id === id) ||
     LOCAL_IQAMAH_VOICES[0]
@@ -1009,6 +1042,8 @@ const LEGACY_PRE_ADHAN_ALIASES: Record<string, string> = {
 
 export function resolvePreAdhanVoiceById(id?: string | null): AdhanVoice {
   if (!id) return PRE_ADHAN_VOICES_10[0];
+  const custom = getStoredCustomVoices().find((v) => v.id === id);
+  if (custom) return custom;
   const normalized = LEGACY_PRE_ADHAN_ALIASES[id] || id;
   return (
     PRE_ADHAN_VOICES_10.find((p) => p.id === normalized) || PRE_ADHAN_VOICES_10[0]
@@ -1086,6 +1121,8 @@ export const QIYAM_VOICES_5: AdhanVoice[] = [
 
 export function resolveQiyamVoiceById(id?: string | null): AdhanVoice {
   if (!id) return QIYAM_VOICES_5[0];
+  const custom = getStoredCustomVoices().find((v) => v.id === id);
+  if (custom) return custom;
   return QIYAM_VOICES_5.find((q) => q.id === id) || QIYAM_VOICES_5[0];
 }
 

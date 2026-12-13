@@ -35,6 +35,9 @@ import {
   resolvePostAdhanDuaVoiceById,
   resolvePreAdhanVoiceById,
   resolveQiyamVoiceById,
+  getStoredCustomVoices,
+  saveCustomVoice,
+  deleteCustomVoiceStorage,
 } from '../data/reciters';
 import {
   cancelAdhanVoiceDownload,
@@ -374,7 +377,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   const [citySearch, setCitySearch] = useState('');
   const [voiceSearch, setVoiceSearch] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const [, setDlTick] = useState(0);
+  const [dlTick, setDlTick] = useState(0);
   const [activating, setActivating] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [showSettingsGuide, setShowSettingsGuide] = useState(false);
@@ -397,6 +400,50 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   const [test30Countdown, setTest30Countdown] = useState<number | null>(null);
 
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const customFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const customVoicesList = useMemo(() => {
+    return getStoredCustomVoices();
+  }, [dlTick]);
+
+  const handleUploadCustomAudio = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      const dataUrl = uploadEvent.target?.result as string;
+      if (!dataUrl) return;
+      const defaultName = file.name.replace(/\.[^/.]+$/, '');
+      const userTitle =
+        prompt('أدخل اسم الصوت المخصص (مثل: أذان خاص أو إقامة محلية):', defaultName) ||
+        defaultName;
+      const newVoice: AdhanVoice = {
+        id: `custom-${Date.now()}`,
+        nameAr: userTitle,
+        muezzinAr: 'صوت مخصص من الهاتف',
+        locationAr: 'الملف المحلي — الهاتف',
+        descAr: 'صوت تم تحميله مباشرة من ذاكرة جهازك',
+        url: dataUrl,
+        fallbackUrl: dataUrl,
+        isOfflineBundled: true,
+        estimatedMb: Number((file.size / (1024 * 1024)).toFixed(1)),
+        category: 'adhan',
+      };
+      saveCustomVoice(newVoice);
+      setStatusToast(`تمت إضافة الصوت "${userTitle}" بنجاح! ✓`);
+      setDlTick((n) => n + 1);
+    };
+    reader.readAsDataURL(file);
+    if (e.target) e.target.value = '';
+  };
+
+  const handleDeleteCustomVoice = (id: string, name: string) => {
+    if (window.confirm(`هل أنت متأكد من حذف الصوت المخصص "${name}"؟`)) {
+      deleteCustomVoiceStorage(id);
+      setStatusToast(`تم حذف الصوت "${name}" ✓`);
+      setDlTick((n) => n + 1);
+    }
+  };
 
   useHardwareBack(voiceModalOpen, () => setVoiceModalOpen(false));
   useHardwareBack(iqamahVoiceModalOpen, () => setIqamahVoiceModalOpen(false));
@@ -2203,6 +2250,91 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-3">
+              {/* Custom Phone Audio Upload Section */}
+              <div className="rounded-2xl border border-dashed border-[#C9A227]/60 bg-[#123829] p-3 text-center">
+                <input
+                  type="file"
+                  ref={customFileInputRef}
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={handleUploadCustomAudio}
+                />
+                <button
+                  type="button"
+                  onClick={() => customFileInputRef.current?.click()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#F6D365] px-4 py-2.5 text-xs font-extrabold text-[#0B231A] shadow-md transition active:scale-95"
+                >
+                  <span>📁 رفع صوت جديد من الهاتف (MP3 / WAV)</span>
+                </button>
+                <p className="mt-1.5 text-[10px] text-[#D6CEB8]/80">
+                  أضف أي ملف صوتي من ذاكرة هاتفك لاستخدامه كأذان
+                </p>
+              </div>
+
+              {customVoicesList.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h4 className="text-xs font-extrabold text-[#F6D365]">
+                      أصواتك المخصصة من الهاتف ({customVoicesList.length})
+                    </h4>
+                  </div>
+                  {customVoicesList.map((voice) => {
+                    const isSelected = activeTargetVoiceId === voice.id;
+                    const isPlayingThis = playingId === voice.id;
+                    return (
+                      <div
+                        key={voice.id}
+                        className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 ${
+                          isSelected
+                            ? 'border-[#F6D365] bg-[#164030]'
+                            : 'border-[#C9A227]/35 bg-[#102E23]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applySelectedAdhanVoice(voice)}
+                          className="min-w-0 flex-1 text-right"
+                        >
+                          <p className="truncate text-sm font-extrabold text-white">
+                            {voice.nameAr}
+                          </p>
+                          <p className="truncate text-[11px] font-semibold text-amber-300">
+                            صوت مخصص من الهاتف · {voice.estimatedMb ?? 0.5} ميجا
+                          </p>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void toggleVoicePreview(voice, adhanVolume)
+                            }
+                            aria-label="استماع"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/50 bg-[#0B2219] text-[#F6D365]"
+                          >
+                            {isPlayingThis ? (
+                              <Pause className="h-4 w-4" />
+                            ) : (
+                              <Play className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleDeleteCustomVoice(voice.id, voice.nameAr)
+                            }
+                            aria-label="حذف"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/55 bg-rose-950/40 text-rose-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {filteredOfflineVoices.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-1">
@@ -2452,7 +2584,96 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 space-y-2 overflow-y-auto p-3">
+            <div className="flex-1 space-y-3 overflow-y-auto p-3">
+              {/* Custom Phone Audio Upload Section */}
+              <div className="rounded-2xl border border-dashed border-[#C9A227]/60 bg-[#123829] p-3 text-center">
+                <input
+                  type="file"
+                  ref={customFileInputRef}
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={handleUploadCustomAudio}
+                />
+                <button
+                  type="button"
+                  onClick={() => customFileInputRef.current?.click()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#F6D365] px-4 py-2.5 text-xs font-extrabold text-[#0B231A] shadow-md transition active:scale-95"
+                >
+                  <span>📁 رفع صوت تنبيه من الهاتف</span>
+                </button>
+              </div>
+
+              {customVoicesList.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h4 className="text-xs font-extrabold text-[#F6D365]">
+                      أصواتك المخصصة ({customVoicesList.length})
+                    </h4>
+                  </div>
+                  {customVoicesList.map((voice) => {
+                    const isSelected = selectedPreAdhanVoice.id === voice.id;
+                    const isPlayingThis = playingId === voice.id;
+                    return (
+                      <div
+                        key={voice.id}
+                        className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 ${
+                          isSelected
+                            ? 'border-[#F6D365] bg-[#164030]'
+                            : 'border-[#C9A227]/35 bg-[#102E23]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              preferredPreAdhanSound: voice.id,
+                            }));
+                            stopPreviewAudio();
+                            setPreAdhanVoiceModalOpen(false);
+                          }}
+                          className="min-w-0 flex-1 text-right"
+                        >
+                          <p className="truncate text-sm font-extrabold text-white">
+                            {voice.nameAr}
+                          </p>
+                          <p className="truncate text-[11px] font-semibold text-amber-300">
+                            صوت مخصص من الهاتف
+                          </p>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void toggleVoicePreview(voice, adhanVolume)
+                            }
+                            aria-label="استماع"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C9A227]/50 bg-[#0B2219] text-[#F6D365]"
+                          >
+                            {isPlayingThis ? (
+                              <Pause className="h-4 w-4" />
+                            ) : (
+                              <Play className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleDeleteCustomVoice(voice.id, voice.nameAr)
+                            }
+                            aria-label="حذف"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/55 bg-rose-950/40 text-rose-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {PRE_ADHAN_VOICES_5.map((voice) => {
                 const isSelected = selectedPreAdhanVoice.id === voice.id;
                 const isPlayingThis = playingId === voice.id;
