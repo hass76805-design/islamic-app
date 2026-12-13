@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         try {
             registerPlugin(SystemPermissionsPlugin.class);
             registerPlugin(NativeAdhanSchedulerPlugin.class);
+            registerPlugin(AppUpdaterPlugin.class);
             registerPlugin(com.islami.MainActivity.IslamiSettingsPlugin.class);
         } catch (Exception ignored) {
         }

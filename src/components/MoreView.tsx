@@ -21,6 +21,7 @@ import {
   MoonStar,
   Navigation,
   Radio,
+  RefreshCw,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -77,6 +78,7 @@ import {WhoIsAllahView} from './WhoIsAllahView';
 import {PermissionsView} from './PermissionsView';
 import {ElectronicRugView} from './ElectronicRugView';
 import {QuranAudioView} from './QuranAudioView';
+import {AppVersionInfo, UpdateDownloadProgress} from '../services/appUpdater';
 
 interface MoreViewProps {
   subPage: MoreSubPageId;
@@ -97,6 +99,14 @@ interface MoreViewProps {
     status: PrayerTrackStatus,
   ) => void;
   onActivateAdhanEngine?: () => Promise<void> | void;
+  appVersionInfo?: AppVersionInfo;
+  updateCheckLoading?: boolean;
+  manualUpdateNotice?: string | null;
+  updateDownloadProgress?: UpdateDownloadProgress | null;
+  hasAvailableUpdate?: boolean;
+  onCheckForUpdate?: () => void;
+  onOpenUpdateDialog?: () => void;
+  onSaveUpdateFeedUrl?: (url: string) => Promise<void> | void;
 }
 
 function renderSectionIcon(iconKey: AppSectionIconKey): React.ReactNode {
@@ -179,10 +189,28 @@ export const MoreView: React.FC<MoreViewProps> = ({
   prayerLog,
   onSetPrayerStatus,
   onActivateAdhanEngine,
+  appVersionInfo,
+  updateCheckLoading,
+  manualUpdateNotice,
+  updateDownloadProgress,
+  hasAvailableUpdate,
+  onCheckForUpdate,
+  onOpenUpdateDialog,
+  onSaveUpdateFeedUrl,
 }) => {
   const [permSnap, setPermSnap] = useState<RealPermissionSnapshot | null>(null);
   const [showPermSteps, setShowPermSteps] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [showCustomUpdateUrl, setShowCustomUpdateUrl] = useState(false);
+  const [customUpdateUrlInput, setCustomUpdateUrlInput] = useState(
+    appVersionInfo?.defaultUpdateUrl || '',
+  );
+
+  useEffect(() => {
+    if (appVersionInfo?.defaultUpdateUrl) {
+      setCustomUpdateUrlInput(appVersionInfo.defaultUpdateUrl);
+    }
+  }, [appVersionInfo?.defaultUpdateUrl]);
 
   useEffect(() => {
     let active = true;
@@ -403,6 +431,120 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   {OPEN_SETTINGS_STEPS_AR.map((line) => (
                     <p key={line}>{line}</p>
                   ))}
+                </div>
+              )}
+            </div>
+
+            {/* App Auto-Updater Card */}
+            <div className="space-y-2.5 rounded-3xl border-2 border-[#C9A227] bg-white p-4 dark:bg-[#050505]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-[#C9A227]">
+                    <RefreshCw
+                      className={`h-5 w-5 ${updateCheckLoading ? 'animate-spin' : ''}`}
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      التحديث التلقائي للتطبيق
+                    </h3>
+                    <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                      الإصدار الحالي: v{appVersionInfo?.versionName || '1.1'} (كود{' '}
+                      {appVersionInfo?.versionCode ?? 2}) ·{' '}
+                      {appVersionInfo?.packageName || 'com.alzahabi.adhan.app'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {updateDownloadProgress &&
+                (updateDownloadProgress.status === 'running' ||
+                  updateDownloadProgress.status === 'pending' ||
+                  updateDownloadProgress.status === 'paused') && (
+                  <div className="space-y-1 rounded-2xl border border-[#C9A227]/50 bg-[#0A0904] p-2.5 text-[11px] font-bold text-[#FCE38A]">
+                    <div className="flex items-center justify-between">
+                      <span>
+                        {updateDownloadProgress.status === 'paused'
+                          ? 'في انتظار الإنترنت للاستكمال...'
+                          : 'جاري تحميل التحديث في الخلفية...'}
+                      </span>
+                      <span className="tabular-nums">
+                        {updateDownloadProgress.progress}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className="h-full rounded-full bg-[#C9A227] transition-all"
+                        style={{width: `${updateDownloadProgress.progress}%`}}
+                      />
+                    </div>
+                  </div>
+                )}
+
+              {manualUpdateNotice && (
+                <p className="rounded-2xl border border-[#C9A227]/40 bg-[#0A0904] px-3 py-2 text-[11px] font-bold text-[#FCE38A]">
+                  {manualUpdateNotice}
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(updateCheckLoading)}
+                  onClick={() => onCheckForUpdate?.()}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-4 text-xs font-extrabold text-black active:scale-95 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${updateCheckLoading ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {updateCheckLoading
+                      ? 'جاري التحقق...'
+                      : 'التحقق من وجود تحديث'}
+                  </span>
+                </button>
+
+                {hasAvailableUpdate && onOpenUpdateDialog && (
+                  <button
+                    type="button"
+                    onClick={onOpenUpdateDialog}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-[#C9A227] bg-black px-3.5 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>عرض التحديث</span>
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowCustomUpdateUrl((v) => !v)}
+                className="text-[11px] font-bold text-[#9A7415] underline dark:text-[#C9A227]"
+              >
+                {showCustomUpdateUrl
+                  ? 'إخفاء رابط update.json'
+                  : 'تعديل رابط update.json (اختياري)'}
+              </button>
+
+              {showCustomUpdateUrl && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={customUpdateUrlInput}
+                    onChange={(e) => setCustomUpdateUrlInput(e.target.value)}
+                    placeholder="https://raw.githubusercontent.com/.../main/update.json"
+                    className="min-h-[40px] flex-1 rounded-xl border border-[#C9A227]/50 bg-slate-50 px-3 text-[11px] text-slate-900 outline-none dark:bg-[#0B0B0B] dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void onSaveUpdateFeedUrl?.(customUpdateUrlInput)
+                    }
+                    className="min-h-[40px] shrink-0 rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-black active:scale-95"
+                  >
+                    حفظ
+                  </button>
                 </div>
               )}
             </div>

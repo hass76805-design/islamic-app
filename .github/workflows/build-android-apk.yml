@@ -30,6 +30,28 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Restore consistent APK signing keystore
+        id: cache-keystore
+        uses: actions/cache@v4
+        with:
+          path: android/app/alzahabi-debug.keystore
+          key: alzahabi-fixed-signing-keystore-v1
+
+      - name: Ensure consistent APK signing keystore exists
+        if: steps.cache-keystore.outputs.cache-hit != 'true'
+        run: |
+          if [ ! -f android/app/alzahabi-debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore android/app/alzahabi-debug.keystore \
+              -storepass alzahabi123 \
+              -keypass alzahabi123 \
+              -alias alzahabi \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=AlZahabi Adhan, OU=Mobile, O=AlZahabi, L=Cairo, S=Cairo, C=EG"
+          fi
+
       - name: تثبيت Android SDK يدويا
         run: |
           ANDROID_SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -53,6 +75,30 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Auto-Update Metadata & update.json
+        run: |
+          VERSION_CODE=$(grep -E '^\s*versionCode\s+' android/app/build.gradle | head -n1 | awk '{print $2}')
+          VERSION_NAME=$(grep -E '^\s*versionName\s+' android/app/build.gradle | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          RAW_UPDATE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/update.json"
+          RELEASE_UPDATE_URL="${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/update.json"
+          DIRECT_APK_URL="${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/alzahabi-adhan.apk"
+          echo "UPDATE_JSON_URL=$RAW_UPDATE_URL" >> "$GITHUB_ENV"
+          echo "UPDATE_FALLBACK_URL=$RELEASE_UPDATE_URL" >> "$GITHUB_ENV"
+          echo "VITE_UPDATE_JSON_URL=$RAW_UPDATE_URL" >> "$GITHUB_ENV"
+          echo "VITE_UPDATE_FALLBACK_URL=$RELEASE_UPDATE_URL" >> "$GITHUB_ENV"
+          node -e '
+            const fs = require("fs");
+            const existing = fs.existsSync("update.json") ? JSON.parse(fs.readFileSync("update.json", "utf8")) : {};
+            const out = {
+              latestVersionCode: Number(process.env.VER_CODE || existing.latestVersionCode || 2),
+              latestVersionName: String(process.env.VER_NAME || existing.latestVersionName || "1.1"),
+              apkUrl: process.env.APK_URL,
+              changelog: existing.changelog || "تحديث تلقائي جديد مع الحفاظ الكامل على الإعدادات والبيانات."
+            };
+            fs.writeFileSync("update.json", JSON.stringify(out, null, 2) + "\n");
+            fs.writeFileSync("public/update.json", JSON.stringify(out, null, 2) + "\n");
+          ' VER_CODE="$VERSION_CODE" VER_NAME="$VERSION_NAME" APK_URL="$DIRECT_APK_URL"
 
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps
@@ -84,19 +130,19 @@ jobs:
           name: alzahabi-adhan-apk
           path: alzahabi-adhan.apk
 
-      - name: Publish Direct Download APK Release
+      - name: Publish Direct Download APK & update.json Release
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" alzahabi-adhan.apk --clobber
+            gh release upload "$TAG" alzahabi-adhan.apk update.json --clobber
             gh release edit "$TAG" \
               --title "AlZahabi Adhan - Latest APK" \
               --notes "Automated APK build from commit ${{ github.sha }}. Download alzahabi-adhan.apk below."
           else
-            gh release create "$TAG" alzahabi-adhan.apk \
+            gh release create "$TAG" alzahabi-adhan.apk update.json \
               --title "AlZahabi Adhan - Latest APK" \
               --notes "Automated APK build from commit ${{ github.sha }}. Download alzahabi-adhan.apk below."
           fi
@@ -107,5 +153,6 @@ jobs:
             echo "## Android APK Built Successfully"
             echo ""
             echo "- **Direct APK Download (Releases):** [alzahabi-adhan.apk](${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/alzahabi-adhan.apk)"
+            echo "- **Auto-Update Feed (update.json):** [update.json](${{ github.server_url }}/${{ github.repository }}/releases/download/latest-apk/update.json)"
             echo "- **Workflow Artifact:** \`alzahabi-adhan-apk\` at the bottom of this run page"
           } >> "$GITHUB_STEP_SUMMARY"

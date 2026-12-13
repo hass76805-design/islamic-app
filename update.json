@@ -1,0 +1,6 @@
+{
+  "latestVersionCode": 2,
+  "latestVersionName": "1.1",
+  "apkUrl": "https://github.com/OWNER/REPO/releases/download/latest-apk/alzahabi-adhan.apk",
+  "changelog": "إضافة ميزة التحديث التلقائي داخل التطبيق مع DownloadManager والاحتفاظ الكامل بالإعدادات والموقع وأذونات الأذان."
+}

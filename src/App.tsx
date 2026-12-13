@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
+import {AppUpdateDialog} from './components/AppUpdateDialog';
 import {AzkarView} from './components/AzkarView';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
@@ -105,6 +106,21 @@ import {
   precomputeMonthlyPrayerCache,
 } from './utils/prayerTimes';
 import {processPendingDownloadsIfReady} from './services/downloadManager';
+import {
+  AppVersionInfo,
+  checkForAppUpdate,
+  CURRENT_WEB_VERSION_CODE,
+  CURRENT_WEB_VERSION_NAME,
+  getApkDownloadStatus,
+  getAppVersionInfo,
+  installDownloadedApk,
+  openInstallUnknownAppsSettings,
+  setCustomUpdateFeedUrl,
+  startApkUpdateDownload,
+  subscribeUpdateDownloadProgress,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+} from './services/appUpdater';
 import {playRamadanCannonSound} from './utils/ramadanCannon';
 import {
   AdhanSixPermissionKey,
@@ -628,6 +644,149 @@ function AppContent({
     setRootBackHandler(() => navigateBackFromStack(true));
     return () => setRootBackHandler(null);
   }, [navigateBackFromStack]);
+
+  const [appVersionInfo, setAppVersionInfo] = useState<AppVersionInfo>({
+    versionCode: CURRENT_WEB_VERSION_CODE,
+    versionName: CURRENT_WEB_VERSION_NAME,
+    packageName: 'com.alzahabi.adhan.app',
+    canInstallPackages: true,
+    defaultUpdateUrl: '',
+  });
+  const [availableUpdate, setAvailableUpdate] =
+    useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateDownloadProgress, setUpdateDownloadProgress] =
+    useState<UpdateDownloadProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateCheckLoading, setUpdateCheckLoading] = useState(false);
+  const [manualUpdateNotice, setManualUpdateNotice] = useState<string | null>(
+    null,
+  );
+  const autoUpdateCheckedRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const info = await getAppVersionInfo();
+        if (active) setAppVersionInfo(info);
+        const dlStatus = await getApkDownloadStatus();
+        if (active && dlStatus && dlStatus.status !== 'idle') {
+          setUpdateDownloadProgress(dlStatus);
+        }
+      } catch {
+        // ignore startup info failure
+      }
+    })();
+
+    const unsub = subscribeUpdateDownloadProgress((prog) => {
+      if (!active) return;
+      setUpdateDownloadProgress(prog);
+      if (prog.status === 'failed') {
+        setUpdateError('توقف التحميل أو تعذر إكماله، حاول مرة أخرى');
+      } else if (prog.status === 'running' || prog.status === 'successful') {
+        setUpdateError(null);
+      }
+    });
+
+    const timer = window.setTimeout(() => {
+      if (autoUpdateCheckedRef.current) return;
+      autoUpdateCheckedRef.current = true;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      void checkForAppUpdate()
+        .then((res) => {
+          if (!active) return;
+          if (res.updateAvailable) {
+            setAvailableUpdate(res);
+            setUpdateModalOpen(true);
+          }
+        })
+        .catch(() => {
+          // silent on background auto-check if offline or unreachable
+        });
+    }, 1800);
+
+    return () => {
+      active = false;
+      unsub();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const handleManualCheckForUpdate = useCallback(async () => {
+    setUpdateCheckLoading(true);
+    setManualUpdateNotice(null);
+    setUpdateError(null);
+    try {
+      const res = await checkForAppUpdate();
+      if (res.updateAvailable) {
+        setAvailableUpdate(res);
+        setUpdateModalOpen(true);
+        setManualUpdateNotice(
+          `يوجد تحديث جديد متاح: v${res.latestVersionName} (كود ${res.latestVersionCode})`,
+        );
+      } else if (!res.configured) {
+        setManualUpdateNotice(
+          'أدخل رابط update.json على GitHub أو حدّث التطبيق عبر GitHub Release ليتم الفحص.',
+        );
+      } else {
+        setManualUpdateNotice(
+          `أنت تستخدم أحدث إصدار حاليًا (v${res.currentVersionName} · كود ${res.currentVersionCode}) ✓`,
+        );
+      }
+    } catch {
+      setManualUpdateNotice('تعذر الاتصال بخادم التحديثات، تحقق من الإنترنت ثم حاول مجددًا.');
+    } finally {
+      setUpdateCheckLoading(false);
+    }
+  }, []);
+
+  const handleStartUpdateDownload = useCallback(async () => {
+    if (!availableUpdate?.apkUrl) return;
+    setUpdateError(null);
+    try {
+      const prog = await startApkUpdateDownload({
+        apkUrl: availableUpdate.apkUrl,
+        versionName: availableUpdate.latestVersionName,
+        versionCode: availableUpdate.latestVersionCode,
+      });
+      setUpdateDownloadProgress(prog);
+    } catch {
+      setUpdateError('تعذر بدء تحميل التحديث، تحقق من اتصال الإنترنت');
+    }
+  }, [availableUpdate]);
+
+  const handleInstallDownloadedUpdate = useCallback(async () => {
+    setUpdateError(null);
+    try {
+      const res = await installDownloadedApk();
+      if (res.needsInstallPermission) {
+        setUpdateDownloadProgress((prev) =>
+          prev
+            ? {...prev, needsInstallPermission: true, status: 'needs_permission'}
+            : {
+                downloadId: -1,
+                status: 'needs_permission',
+                progress: 100,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                needsInstallPermission: true,
+              },
+        );
+      }
+    } catch {
+      setUpdateError('تعذر فتح شاشة التثبيت، افتح إعدادات التثبيت ثم حاول مجددًا');
+    }
+  }, []);
+
+  const handleOpenUnknownAppsPermission = useCallback(async () => {
+    await openInstallUnknownAppsSettings();
+  }, []);
+
+  const handleSaveUpdateFeedUrl = useCallback(async (url: string) => {
+    const resolved = await setCustomUpdateFeedUrl(url);
+    setAppVersionInfo((prev) => ({...prev, defaultUpdateUrl: resolved}));
+  }, []);
 
   // Automatic FIRST-RUN GPS detection persisted to SharedPreferences + localStorage (with safe Cairo fallback).
   // Subsequent app launches read saved location directly and NEVER re-prompt GPS automatically.
@@ -3134,6 +3293,16 @@ function AppContent({
               prayerLog={prayerLog}
               onSetPrayerStatus={handleSetPrayerStatus}
               onActivateAdhanEngine={handleActivateAllPermissions}
+              appVersionInfo={appVersionInfo}
+              updateCheckLoading={updateCheckLoading}
+              manualUpdateNotice={manualUpdateNotice}
+              updateDownloadProgress={updateDownloadProgress}
+              hasAvailableUpdate={Boolean(availableUpdate?.updateAvailable)}
+              onCheckForUpdate={() => void handleManualCheckForUpdate()}
+              onOpenUpdateDialog={() => {
+                if (availableUpdate) setUpdateModalOpen(true);
+              }}
+              onSaveUpdateFeedUrl={handleSaveUpdateFeedUrl}
             />
           )}
         </main>
@@ -3274,6 +3443,18 @@ function AppContent({
             preferredReciter={settings.preferredReciter}
             onSaveResult={handleSaveTestResult}
             onClose={() => setDirectTestOpen(false)}
+          />
+        )}
+
+        {updateModalOpen && availableUpdate && (
+          <AppUpdateDialog
+            update={availableUpdate}
+            progress={updateDownloadProgress}
+            errorMessage={updateError}
+            onUpdateNow={() => void handleStartUpdateDownload()}
+            onLater={() => setUpdateModalOpen(false)}
+            onInstallNow={() => void handleInstallDownloadedUpdate()}
+            onOpenInstallPermission={() => void handleOpenUnknownAppsPermission()}
           />
         )}
       </div>
