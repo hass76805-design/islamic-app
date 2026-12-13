@@ -79,14 +79,18 @@ jobs:
             fs.writeFileSync("public/update.json", JSON.stringify(out, null, 2) + "\n");
           ' VER_CODE="$VERSION_CODE" VER_NAME="$VERSION_NAME" APK_URL="$DIRECT_APK_URL"
 
-      - name: Install npm dependencies
-        run: npm install --legacy-peer-deps
+      - name: 1- npm ci
+        run: |
+          npm ci || npm install --legacy-peer-deps
+          mkdir -p node_modules/@capacitor/android/capacitor/libs android/app/libs
 
       - name: Build web app
         run: npm run build
 
-      - name: Sync Capacitor Android project
-        run: npx cap sync android
+      - name: 2- npx cap sync android
+        run: |
+          npx cap sync android
+          mkdir -p node_modules/@capacitor/android/capacitor/libs android/app/libs
 
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
