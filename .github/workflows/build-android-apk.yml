@@ -1,64 +1,26 @@
 name: Build Android APK
-
 on:
   workflow_dispatch:
   push:
-
-concurrency:
-  group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: write
-
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Setup Java 21 (Temurin)
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Install npm dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Build web app
-        run: npm run build
-
-      - name: Sync Capacitor Android project
-        run: npx cap sync android
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x android/gradlew
-
-      - name: Build Android APK
-        working-directory: android
-        env:
-          GRADLE_OPTS: -Xmx2048m -Dorg.gradle.daemon=false
-        run: ./gradlew assembleDebug
-
-      - name: Prepare APK artifact
-        run: |
-          ls -lh android/app/build/outputs/apk/debug/
-          cp android/app/build/outputs/apk/debug/app-debug.apk ./alzahabi-adhan.apk
-          ls -lh alzahabi-adhan.apk
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - run: npx cap sync android
+      - run: chmod +x android/gradlew
+      - run: cd android && ./gradlew assembleDebug --stacktrace
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk ./alzahabi-adhan.apk
+      - uses: actions/upload-artifact@v4
         with:
           name: alzahabi-adhan-apk
           path: alzahabi-adhan.apk
