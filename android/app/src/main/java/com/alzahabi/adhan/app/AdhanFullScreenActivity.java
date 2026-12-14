@@ -18,7 +18,7 @@ import android.os.PowerManager;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
-import android:widget.TextView;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.AlarmManagerCompat;
@@ -330,4 +330,4 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         }
         super.onDestroy();
     }
-}
+    }
