@@ -14,6 +14,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import {AdhanPermissionGate} from './components/AdhanPermissionGate';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AppUpdateDialog} from './components/AppUpdateDialog';
@@ -387,6 +388,7 @@ function AppContent({
     () => !isNativeCapacitorAndroid(),
   );
   const [manualWizardOpen, setManualWizardOpen] = useState(false);
+  const [adhanGateOpen, setAdhanGateOpen] = useState(false);
 
   const syncAllRealPermissions = useCallback(async () => {
     try {
