@@ -239,6 +239,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const clock24 = formatClock24(now);
   const clock12 = formatClock12(now);
 
+  const hasValidLocation =
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude) &&
+    !(Math.abs(location.latitude) < 0.001 && Math.abs(location.longitude) < 0.001);
+
   const dailyData = useMemo(
     () =>
       computeDailyPrayerData(
@@ -266,13 +271,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const nextIdx = items.findIndex((item) => item.time.getTime() > nowMs);
     const computedSchedule = items.map((item, idx) => ({
       ...item,
-      isNext: nextIdx >= 0 ? idx === nextIdx : idx === 0,
-      isPassed: item.time.getTime() <= nowMs,
+      isNext: hasValidLocation && (nextIdx >= 0 ? idx === nextIdx : idx === 0),
+      isPassed: hasValidLocation && item.time.getTime() <= nowMs,
     }));
 
     const targetItem = nextIdx >= 0 ? items[nextIdx] : null;
     const prevIdx = nextIdx > 0 ? nextIdx - 1 : items.length - 1;
-    const nextNameAr = targetItem ? targetItem.nameAr : 'الفجر';
+    const nextNameAr = hasValidLocation ? (targetItem ? targetItem.nameAr : 'الفجر') : 'تحديد الموقع';
     const nextTime = targetItem
       ? targetItem.time
       : new Date(items[0].time.getTime() + 24 * 60 * 60 * 1000);
@@ -284,7 +289,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
     const span = Math.max(1, nextTime.getTime() - prevTime.getTime());
     const elapsed = Math.max(0, nowMs - prevTime.getTime());
-    const progressPercent = Math.min(100, Math.max(0, (elapsed / span) * 100));
+    const progressPercent = hasValidLocation
+      ? Math.min(100, Math.max(0, (elapsed / span) * 100))
+      : 0;
     const remainingMs = Math.max(0, nextTime.getTime() - nowMs);
 
     return {
@@ -294,11 +301,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         nextNameAr,
         nextTime,
         remainingMs,
-        remainingFormatted: formatCountdown(remainingMs),
+        remainingFormatted: hasValidLocation ? formatCountdown(remainingMs) : '--:--:--',
         progressPercent,
       },
     };
-  }, [dailyData, nowMs]);
+  }, [dailyData, nowMs, hasValidLocation]);
 
   const filteredCities = useMemo(() => {
     const q = citySearch.trim();
@@ -690,9 +697,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   dir="ltr"
                   className="font-mono-num text-xs font-extrabold text-[#9A7415] dark:text-[#F3D56B]"
                 >
-                  {timeFormat === '12'
-                    ? formatTime12(item.time)
-                    : item.formatted24}
+                  {hasValidLocation
+                    ? timeFormat === '12'
+                      ? formatTime12(item.time)
+                      : item.formatted24
+                    : '--:--'}
                 </span>
               </button>
             ))}

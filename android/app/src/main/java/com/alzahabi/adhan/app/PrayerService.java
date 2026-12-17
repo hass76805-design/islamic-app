@@ -32,11 +32,15 @@ public class PrayerService extends Service {
         if (context == null) return;
         try {
             Context appCtx = context.getApplicationContext();
-            Intent serviceIntent = new Intent(appCtx, PrayerService.class);
-            serviceIntent.setAction(ACTION_ENSURE_RUNNING);
-            ContextCompat.startForegroundService(appCtx, serviceIntent);
+            NotificationManager nm = (NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(FOREGROUND_NOTIFICATION_ID);
+            }
+            appCtx.stopService(new Intent(appCtx, PrayerService.class));
+            NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(appCtx);
+            AdhanRescheduleWorker.ensurePeriodicWatchdog(appCtx);
         } catch (Exception ignored) {
-            // Never crash on Android 12+/14+ background FGS restrictions
+            // Never crash on background restrictions
         }
     }
 
@@ -49,8 +53,10 @@ public class PrayerService extends Service {
     public void onCreate() {
         super.onCreate();
         try {
-            createPersistentChannel();
-            promoteToForeground();
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(FOREGROUND_NOTIFICATION_ID);
+            }
         } catch (Exception ignored) {
         }
     }
@@ -58,8 +64,11 @@ public class PrayerService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         try {
-            createPersistentChannel();
-            promoteToForeground();
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(FOREGROUND_NOTIFICATION_ID);
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE);
         } catch (Exception ignored) {
         }
 
@@ -77,18 +86,17 @@ public class PrayerService extends Service {
         } catch (Exception ignored) {
         }
 
-        return START_STICKY;
+        stopSelf();
+        return START_NOT_STICKY;
     }
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
-        scheduleSelfRestartAlarm(getApplicationContext());
     }
 
     @Override
     public void onDestroy() {
-        scheduleSelfRestartAlarm(getApplicationContext());
         super.onDestroy();
     }
 

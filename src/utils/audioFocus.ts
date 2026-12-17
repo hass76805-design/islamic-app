@@ -1,6 +1,16 @@
 // Strict Singleton AudioManager across the entire web/WebView runtime.
 // Guarantees ONLY ONE audio plays at a time and calls stop + release before playing the next one.
 
+export let isAdhanPlaying = false;
+
+export function getIsAdhanPlaying(): boolean {
+  return isAdhanPlaying;
+}
+
+export function setIsAdhanPlaying(value: boolean): void {
+  isAdhanPlaying = Boolean(value);
+}
+
 export class AppAudioManager {
   private static instance: AppAudioManager | null = null;
   private currentAudio: HTMLAudioElement | null = null;
@@ -59,6 +69,7 @@ export class AppAudioManager {
     }
     this.stopCallbacks.clear();
     this._isPlaying = false;
+    isAdhanPlaying = false;
   }
 
   public registerExclusive(
@@ -86,6 +97,7 @@ export class AppAudioManager {
           // ignore
         }
         this._isPlaying = false;
+        isAdhanPlaying = false;
       }
     };
 
@@ -123,6 +135,7 @@ export class AppAudioManager {
         }
         this.currentAudio = null;
         this._isPlaying = false;
+        isAdhanPlaying = false;
       }
     };
   }

@@ -1,6 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
-  AlarmClock,
   ArrowLeft,
   BellRing,
   Check,
@@ -61,9 +60,7 @@ import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {
-  scheduleTestAdhanIn30Seconds,
   stopActiveNativeAdhan,
-  triggerBrandedNativeNotification,
 } from '../utils/nativeBridge';
 import {
   cacheAudioUrl,
@@ -97,6 +94,7 @@ import {
   formatTime24,
   precomputeMonthlyPrayerCache,
 } from '../utils/prayerTimes';
+import {AdhanFullScreen} from './AdhanFullScreen';
 import {AdhanLiveModal} from './AdhanLiveModal';
 import {CompactPermissionsBox} from './CompactPermissionsBox';
 
@@ -127,6 +125,14 @@ const PRAYER_NAMES_AR: Record<TrackablePrayer, string> = {
   asr: 'العصر',
   maghrib: 'المغرب',
   isha: 'العشاء',
+};
+
+const DEFAULT_IQAMAH_BY_PRAYER: Record<TrackablePrayer, number> = {
+  fajr: 20,
+  dhuhr: 15,
+  asr: 15,
+  maghrib: 10,
+  isha: 15,
 };
 
 const SEVEN_DAILY_SLOTS: Array<{
@@ -397,7 +403,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     voice: AdhanVoice;
     mode?: 'pre-adhan' | 'adhan' | 'iqamah' | 'qiyam' | 'dua';
   } | null>(null);
-  const [test30Countdown, setTest30Countdown] = useState<number | null>(null);
+  const [showAdhanFullScreen, setShowAdhanFullScreen] = useState(false);
 
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const customFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -534,6 +540,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     [settings.preferredPostAdhanDua],
   );
 
+  const hasValidLocation =
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude) &&
+    !(Math.abs(location.latitude) < 0.001 && Math.abs(location.longitude) < 0.001);
+
   const offsets: PrayerOffsets = settings.prayerOffsets || DEFAULT_PRAYER_OFFSETS;
 
   const dailyData = useMemo(
@@ -652,7 +663,9 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
         };
       }
       if (slot.key === 'sunrise') {
-        const found = dailyData.schedule.find((s) => s.key === 'sunrise');
+        const found = hasValidLocation
+          ? dailyData.schedule.find((s) => s.key === 'sunrise')
+          : undefined;
         const mode = settings.perPrayerAlertMode?.sunrise || 'silent';
         return {
           ...slot,
@@ -668,7 +681,9 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
         };
       }
       const trackKey = slot.key as TrackablePrayer;
-      const found = dailyData.schedule.find((s) => s.key === trackKey);
+      const found = hasValidLocation
+        ? dailyData.schedule.find((s) => s.key === trackKey)
+        : undefined;
       const isEnabled =
         (settings.enabledPrayers?.[trackKey] ?? true) &&
         (settings.perPrayerAlertMode?.[trackKey] || 'audio') !== 'off';
@@ -689,6 +704,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       };
     });
   }, [
+    hasValidLocation,
     dailyData.schedule,
     settings.enabledPrayers,
     settings.perPrayerAlertMode,
@@ -706,7 +722,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       dailyData.schedule.find((s) => s.isNext && s.key !== 'sunrise') ||
       dailyData.schedule.find((s) => s.isNext) ||
       dailyData.schedule[0];
-    const nextTimeStr = nextItem
+    const nextTimeStr = hasValidLocation && nextItem
       ? timeFormat === '24'
         ? formatTime24(nextItem.time)
         : formatTime12(nextItem.time).replace(/\s*[صم]$/, '')
@@ -715,9 +731,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       key: (nextItem?.key === 'sunrise' ? 'fajr' : nextItem?.key || 'fajr') as TrackablePrayer,
       nameAr: nextItem?.nameAr || 'الفجر',
       timeStr: nextTimeStr,
-      countdown: formatCountdown(dailyData.nextPrayer.remainingMs),
+      countdown: hasValidLocation
+        ? formatCountdown(dailyData.nextPrayer.remainingMs)
+        : '--:--:--',
     };
-  }, [dailyData, timeFormat]);
+  }, [hasValidLocation, dailyData, timeFormat]);
 
   const nextPrayerAdhanVoice = useMemo(
     () =>
@@ -726,24 +744,6 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       ),
     [settings.perPrayerAdhan, settings.preferredAdhan, nextPrayerInfo.key],
   );
-
-  useEffect(() => {
-    if (test30Countdown === null) return;
-    if (test30Countdown <= 0) {
-      setTest30Countdown(null);
-      setVideoPreview({
-        prayerNameAr: `اختبار الأذان — ${nextPrayerInfo.nameAr}`,
-        prayerKey: nextPrayerInfo.key,
-        voice: nextPrayerAdhanVoice,
-        mode: 'adhan',
-      });
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setTest30Countdown((prev) => (prev !== null ? prev - 1 : null));
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [test30Countdown, nextPrayerInfo.nameAr, nextPrayerInfo.key, nextPrayerAdhanVoice]);
 
   const filteredOfflineVoices = useMemo(() => {
     const q = voiceSearch.trim().toLowerCase();
@@ -925,16 +925,18 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       setPermSnapshot(snap);
       setPermChecked(true);
 
-      precomputeMonthlyPrayerCache(
-        location.latitude,
-        location.longitude,
-        settings.calculationMethod || 'UmmAlQura',
-        settings.madhab,
-        offsets,
-        location.city,
-        30,
-        Boolean(settings.dstEnabled),
-      );
+      if (hasValidLocation) {
+        precomputeMonthlyPrayerCache(
+          location.latitude,
+          location.longitude,
+          settings.calculationMethod || 'UmmAlQura',
+          settings.madhab,
+          offsets,
+          location.city,
+          30,
+          Boolean(settings.dstEnabled),
+        );
+      }
 
       const missing = getMissingAdhanPermissionsList(snap);
       if (missing.length > 0) {
@@ -971,57 +973,9 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     }
   };
 
-  const handleTestLiveAdhanAndNotification = async () => {
+  const handleTryAdhan = () => {
     setSessionAudioUnlocked(true);
-    const title = `🕌 حان الآن وقت ${nextPrayerInfo.nameAr}`;
-    const body = `المؤذن: ${nextPrayerAdhanVoice.muezzinAr} • ${location.city}`;
-    const sentNative = await triggerBrandedNativeNotification(
-      title,
-      body,
-      `test-adhan-${Date.now()}`,
-      nextPrayerAdhanVoice.url,
-    );
-    if (
-      !sentNative &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted'
-    ) {
-      try {
-        new Notification(title, {
-          body,
-          icon: '/pwa-192x192.png',
-        });
-      } catch {
-        // ignore
-      }
-    }
-    setVideoPreview({
-      prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-      prayerKey: nextPrayerInfo.key,
-      voice: nextPrayerAdhanVoice,
-      mode: 'adhan',
-    });
-    setStatusToast('تم إرسال إشعار تجريبي وتشغيل صوت الأذان ✓');
-  };
-
-  const handleScheduleTestAdhan30s = async () => {
-    setSessionAudioUnlocked(true);
-    void cacheAudioUrl(nextPrayerAdhanVoice.url);
-    if (nextPrayerAdhanVoice.fallbackUrl) {
-      void cacheAudioUrl(nextPrayerAdhanVoice.fallbackUrl);
-    }
-    await scheduleTestAdhanIn30Seconds({
-      prayerName: nextPrayerInfo.nameAr,
-      voiceId: nextPrayerAdhanVoice.id,
-      audioUrl: nextPrayerAdhanVoice.url,
-      volume: (settings.adhanVolume ?? 100) / 100,
-      delaySeconds: 30,
-    });
-    setTest30Countdown(30);
-    setStatusToast(
-      'تم جدولة منبه الأذان بعد 30 ثانية — أقفل التطبيق أو الشاشة وسيرن صوت الأذان الكامل ✓',
-    );
+    setShowAdhanFullScreen(true);
   };
 
   const handleToggleIqamah20 = () => {
@@ -1031,12 +985,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       return {
         ...prev,
         iqamahEnabled: next,
-        iqamahMinutes: prev.iqamahMinutes || 20,
+        iqamahMinutes: prev.iqamahMinutes || 15,
       };
     });
     setStatusToast(
       !iqamahEnabled
-        ? `تم تفعيل الإقامة بعد ${iqamahMinutes} دقيقة ✓`
+        ? 'تم تفعيل الإقامة التلقائية حسب توقيت كل فرض ✓'
         : 'تم إيقاف تنبيه الإقامة',
     );
   };
@@ -1075,16 +1029,18 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
 
   const handleSaveSettings = () => {
     setSessionAudioUnlocked(true);
-    precomputeMonthlyPrayerCache(
-      location.latitude,
-      location.longitude,
-      settings.calculationMethod,
-      settings.madhab,
-      offsets,
-      location.city,
-      30,
-      Boolean(settings.dstEnabled),
-    );
+    if (hasValidLocation) {
+      precomputeMonthlyPrayerCache(
+        location.latitude,
+        location.longitude,
+        settings.calculationMethod,
+        settings.madhab,
+        offsets,
+        location.city,
+        30,
+        Boolean(settings.dstEnabled),
+      );
+    }
     void cacheAudioUrl(selectedAdhanVoice.url);
     void cacheAudioUrl(selectedIqamahVoice.url);
     setStatusToast('تم حفظ إعدادات الأذان وتحديث المواعيد ✓');
@@ -1206,19 +1162,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
 
             <button
               type="button"
-              onClick={() =>
-                setVideoPreview({
-                  prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-                  prayerKey: nextPrayerInfo.key,
-                  voice: nextPrayerAdhanVoice,
-                  mode: 'adhan',
-                })
-              }
-              aria-label="تجربة شاشة الأذان"
+              onClick={handleTryAdhan}
+              aria-label="تجربة الأذان"
               className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#C9A227]/40 bg-[#123226]/80 px-2.5 text-[11px] font-bold text-[#E6DFC8] transition active:scale-95"
             >
               <Play className="h-3.5 w-3.5 text-[#F6D365]" />
-              <span>معاينة</span>
+              <span>تجربة الأذان</span>
             </button>
           </div>
 
@@ -1292,8 +1241,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               <MapPin className="h-4 w-4 shrink-0 text-[#F6D365]" />
               <div className="min-w-0">
                 <p className="truncate font-extrabold text-[#FCE38A]">
-                  {location.city}، {location.country}
-                  {locationSavedOnce ? ' (موقع محفوظ ✓)' : ''}
+                  {hasValidLocation && location.city
+                    ? `${location.city}${location.country ? `، ${location.country}` : ''}`
+                    : 'جاري تحديد الموقع تلقائياً من GPS...'}
+                  {hasValidLocation && locationSavedOnce ? ' (موقع محفوظ ✓)' : ''}
                 </p>
                 <p className="flex items-center gap-1 truncate text-[10px] font-semibold text-[#D6CEB8]/90">
                   <WifiOff className="h-3 w-3 shrink-0 text-[#F6D365]" />
@@ -1452,18 +1403,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setVideoPreview({
-                    prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-                    prayerKey: nextPrayerInfo.key,
-                    voice: nextPrayerAdhanVoice,
-                    mode: 'adhan',
-                  })
-                }
+                onClick={handleTryAdhan}
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
                 <Volume2 className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>الأذان الآن</span>
+                <span>تجربة الأذان</span>
               </button>
               <button
                 type="button"
@@ -1551,19 +1495,6 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               {qiyamEnabled && <Check className="h-4 w-4 shrink-0" />}
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void handleScheduleTestAdhan30s()}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#F6D365]/75 bg-[#123528] px-4 py-2.5 text-sm font-extrabold text-[#FCE38A] shadow-md transition active:scale-[0.98]"
-          >
-            <AlarmClock className="h-4 w-4 shrink-0 text-[#F6D365]" />
-            <span>
-              {test30Countdown !== null
-                ? `سيرن منبه الأذان خلال ${test30Countdown} ثانية (يمكنك إغلاق التطبيق)`
-                : 'جرب الاذان بعد 30 ثانية'}
-            </span>
-          </button>
         </div>
       ) : (
         /* ==================== ADHAN SETTINGS SCREEN ==================== */
@@ -1756,32 +1687,56 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
 
             {iqamahEnabled && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#C9A227]/25 pt-2.5">
-                <div className="flex items-center gap-1">
-                  {[1, 5, 10, 15, 20, 25, 30].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings((prev) => ({
-                          ...prev,
-                          iqamahMinutes: m,
-                        }))
-                      }
-                      className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                        iqamahMinutes === m
-                          ? 'border-[#F6D365] bg-[#F6D365] text-[#0B231A]'
-                          : 'border-[#C9A227]/40 bg-[#0C241B] text-[#E6DFC8]'
-                      }`}
-                    >
-                      {m} د
-                    </button>
-                  ))}
+              <div className="mt-3 space-y-2.5 border-t border-[#C9A227]/25 pt-2.5">
+                <p className="text-xs font-extrabold text-[#F6D365]">
+                  تخصيص وقت الإقامة لكل فرض (بالدقائق)
+                </p>
+                <div className="space-y-1.5">
+                  {FARD_PRAYERS_ORDER.map((prayer) => {
+                    const pMinutes =
+                      settings.iqamahMinutesByPrayer?.[prayer.key] ??
+                      DEFAULT_IQAMAH_BY_PRAYER[prayer.key];
+                    return (
+                      <div
+                        key={prayer.key}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-2"
+                      >
+                        <span className="text-xs font-extrabold text-white">
+                          {prayer.nameAr} (+{pMinutes} د)
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[5, 10, 15, 20, 25].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((prev) => ({
+                                  ...prev,
+                                  iqamahMinutesByPrayer: {
+                                    ...DEFAULT_IQAMAH_BY_PRAYER,
+                                    ...(prev.iqamahMinutesByPrayer || {}),
+                                    [prayer.key]: m,
+                                  },
+                                }))
+                              }
+                              className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                                pMinutes === m
+                                  ? 'border-[#F6D365] bg-[#F6D365] text-[#0B231A]'
+                                  : 'border-[#C9A227]/40 bg-[#102E23] text-[#E6DFC8]'
+                              }`}
+                            >
+                              {m}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
                   onClick={() => setIqamahVoiceModalOpen(true)}
-                  className="rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2.5 py-1 text-[11px] font-bold text-[#F6D365]"
+                  className="w-full rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2.5 py-2 text-[11px] font-bold text-[#F6D365]"
                 >
                   صوت الإقامة: {selectedIqamahVoice.muezzinAr.replace(/^الشيخ\s+/, '')}
                 </button>
@@ -2121,26 +2076,14 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
               <button
                 type="button"
-                onClick={() => void handleTestLiveAdhanAndNotification()}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95"
+                onClick={handleTryAdhan}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95"
               >
                 <Play className="h-4 w-4" />
-                <span>تجربة الأذان الآن</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleScheduleTestAdhan30s()}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#FCE38A] bg-[#1D4B38] px-3 text-xs font-extrabold text-[#FCE38A] active:scale-95"
-              >
-                <AlarmClock className="h-4 w-4" />
-                <span>
-                  {test30Countdown !== null
-                    ? `خلال ${test30Countdown} ث...`
-                    : 'جرب الاذان بعد 30 ثانية'}
-                </span>
+                <span>تجربة الأذان</span>
               </button>
             </div>
           </section>
@@ -3116,7 +3059,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
           isPreview
           postAdhanDuaEnabled={settings.postAdhanDuaEnabled ?? true}
           iqamahVoice={selectedIqamahVoice}
-          iqamahMinutes={iqamahMinutes}
+          iqamahMinutes={
+            (videoPreview.prayerKey &&
+            videoPreview.prayerKey !== 'sunrise'
+              ? settings.iqamahMinutesByPrayer?.[videoPreview.prayerKey]
+              : undefined) ?? iqamahMinutes
+          }
           preAdhanVoice={selectedPreAdhanVoice}
           preAdhanMinutes={preAdhanMinutes}
           qiyamVoice={selectedQiyamVoice}
@@ -3126,6 +3074,30 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
           postAdhanDuaVoice={selectedDuaVoice}
           postAdhanDuaDelaySeconds={settings.postAdhanDuaDelaySeconds ?? 135}
           onClose={() => setVideoPreview(null)}
+        />
+      )}
+
+      {/* ==================== DIRECT FULLSCREEN ADHAN PREVIEW ==================== */}
+      {showAdhanFullScreen && (
+        <AdhanFullScreen
+          prayerNameAr={`صلاة ${nextPrayerInfo.nameAr}`}
+          prayerKey={nextPrayerInfo.key}
+          voice={nextPrayerAdhanVoice}
+          cityAr={location.city}
+          countryAr={location.country}
+          now={now}
+          isPreview
+          adhanVolume={adhanVolume}
+          iqamahVolume={iqamahVolume}
+          iqamahMinutes={
+            settings.iqamahMinutesByPrayer?.[nextPrayerInfo.key] ??
+            DEFAULT_IQAMAH_BY_PRAYER[nextPrayerInfo.key]
+          }
+          iqamahEnabled={iqamahEnabled}
+          iqamahVoice={selectedIqamahVoice}
+          postAdhanDuaEnabled={settings.postAdhanDuaEnabled ?? true}
+          postAdhanDuaVoice={selectedDuaVoice}
+          onClose={() => setShowAdhanFullScreen(false)}
         />
       )}
     </div>

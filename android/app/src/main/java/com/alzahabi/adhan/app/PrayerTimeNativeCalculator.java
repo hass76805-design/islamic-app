@@ -10,15 +10,30 @@ import org.json.JSONObject;
 
 /**
  * Pure-Java astronomical prayer time calculator so Android BootReceiver,
- * Time/Timezone receivers, and PrayerService can recalculate fresh prayer
- * times natively offline with Cairo (30.0444, 31.2357) as safe fallback.
+ * Time/Timezone receivers, and reschedule workers can recalculate fresh prayer
+ * times natively offline using saved device coordinates.
  */
 public final class PrayerTimeNativeCalculator {
 
-    private static final double DEFAULT_CAIRO_LAT = 30.0444;
-    private static final double DEFAULT_CAIRO_LON = 31.2357;
-
     private PrayerTimeNativeCalculator() {}
+
+    private static int defaultIqamahForPrayer(String pKey, int fallbackMin) {
+        if ("fajr".equals(pKey)) return 20;
+        if ("dhuhr".equals(pKey)) return 15;
+        if ("asr".equals(pKey)) return 15;
+        if ("maghrib".equals(pKey)) return 10;
+        if ("isha".equals(pKey)) return 15;
+        return fallbackMin > 0 ? fallbackMin : 15;
+    }
+
+    private static String capitalizePrayer(String pKey) {
+        if ("fajr".equals(pKey)) return "Fajr";
+        if ("dhuhr".equals(pKey)) return "Dhuhr";
+        if ("asr".equals(pKey)) return "Asr";
+        if ("maghrib".equals(pKey)) return "Maghrib";
+        if ("isha".equals(pKey)) return "Isha";
+        return pKey;
+    }
 
     public static String generateNativeAlertsJson(String configJson) {
         try {
@@ -31,11 +46,13 @@ public final class PrayerTimeNativeCalculator {
                 return "[]";
             }
 
-            double lat = cfg.optDouble("latitude", DEFAULT_CAIRO_LAT);
-            double lon = cfg.optDouble("longitude", DEFAULT_CAIRO_LON);
+            if (!cfg.has("latitude") || !cfg.has("longitude")) {
+                return "[]";
+            }
+            double lat = cfg.optDouble("latitude", Double.NaN);
+            double lon = cfg.optDouble("longitude", Double.NaN);
             if (Double.isNaN(lat) || Double.isNaN(lon) || (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001)) {
-                lat = DEFAULT_CAIRO_LAT;
-                lon = DEFAULT_CAIRO_LON;
+                return "[]";
             }
 
             String method = cfg.optString("calculationMethod", "UmmAlQura");
@@ -44,7 +61,10 @@ public final class PrayerTimeNativeCalculator {
             boolean preAdhanEnabled = cfg.optBoolean("preAdhanEnabled", true);
             int preAdhanMin = Math.max(0, cfg.optInt("preAdhanMinutes", 10));
             boolean iqamahEnabled = cfg.optBoolean("iqamahEnabled", true);
-            int iqamahMin = Math.max(1, cfg.optInt("iqamahMinutes", 20));
+            int iqamahMin = Math.max(1, cfg.optInt("iqamahMinutes", 15));
+            JSONObject iqamahByPrayer = cfg.optJSONObject("iqamahMinutesByPrayer");
+            boolean postDuaEnabled = cfg.optBoolean("postAdhanDuaEnabled", true);
+            int postDuaDelaySec = Math.max(5, cfg.optInt("postAdhanDuaDelaySeconds", 135));
             boolean qiyamEnabled = cfg.optBoolean("qiyamEnabled", true);
             String qiyamMode = cfg.optString("qiyamTimeMode", "10pm");
             double adhanVol = cfg.optDouble("adhanVolume", 1.0);
@@ -57,6 +77,7 @@ public final class PrayerTimeNativeCalculator {
             String preferredAdhan = cfg.optString("preferredAdhan", "muezzin-makkah");
             String preferredIqamah = cfg.optString("preferredIqamah", "iqamah-makkah");
             String preferredPreAdhan = cfg.optString("preferredPreAdhanSound", "pre-sheikh-alafasy");
+            String preferredPostDua = cfg.optString("preferredPostAdhanDua", "dua-makkah");
             String preferredQiyam = cfg.optString("preferredQiyamSound", "qiyam-muzzammil-alafasy");
 
             JSONArray out = new JSONArray();
@@ -91,9 +112,14 @@ public final class PrayerTimeNativeCalculator {
                         ? perPrayerIqamah.optString(pKey, preferredIqamah)
                         : preferredIqamah;
 
+                    String capKey = capitalizePrayer(pKey);
+                    int pIqamahMin = iqamahByPrayer != null && iqamahByPrayer.has(pKey)
+                        ? Math.max(1, iqamahByPrayer.optInt(pKey, defaultIqamahForPrayer(pKey, iqamahMin)))
+                        : defaultIqamahForPrayer(pKey, iqamahMin);
+
                     if (ts > nowMs + 1500L) {
                         JSONObject a = new JSONObject();
-                        a.put("tag", "adhan-" + dayKey + "-" + pKey);
+                        a.put("tag", "adhan-" + dayKey + "-" + capKey);
                         a.put("title", "حان الآن وقت صلاة " + pNameAr);
                         a.put("body", "الإسلامي الذهبي — حان وقت الأذان");
                         a.put("prayerName", pNameAr);
@@ -112,7 +138,7 @@ public final class PrayerTimeNativeCalculator {
                         long preTs = ts - (preAdhanMin * 60_000L);
                         if (preTs > nowMs + 1500L) {
                             JSONObject pre = new JSONObject();
-                            pre.put("tag", "preadhan-" + dayKey + "-" + pKey);
+                            pre.put("tag", "pre-" + dayKey + "-" + capKey);
                             pre.put("title", "اقتربت صلاة " + pNameAr);
                             pre.put("body", "متبقي " + preAdhanMin + " دقيقة على صلاة " + pNameAr);
                             pre.put("prayerName", pNameAr);
@@ -127,12 +153,31 @@ public final class PrayerTimeNativeCalculator {
                         }
                     }
 
-                    if (iqamahEnabled && iqamahMin >= 1) {
-                        long iqTs = ts + (iqamahMin * 60_000L);
+                    if (postDuaEnabled) {
+                        long duaTs = ts + (postDuaDelaySec * 1000L);
+                        if (duaTs > nowMs + 1500L) {
+                            JSONObject dua = new JSONObject();
+                            dua.put("tag", "dua-" + dayKey + "-" + capKey);
+                            dua.put("title", "دعاء ما بعد أذان " + pNameAr);
+                            dua.put("body", "اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة");
+                            dua.put("prayerName", pNameAr);
+                            dua.put("voiceId", preferredPostDua);
+                            dua.put("timestamp", duaTs);
+                            dua.put("audioUrl", "/audio/post-adhan-dua.mp3");
+                            dua.put("type", "post-adhan-dua");
+                            dua.put("dateKey", dayKey);
+                            dua.put("prayerKey", pKey);
+                            dua.put("dayOffset", dayOffset);
+                            out.put(dua);
+                        }
+                    }
+
+                    if (iqamahEnabled && pIqamahMin >= 1) {
+                        long iqTs = ts + (pIqamahMin * 60_000L);
                         if (iqTs > nowMs + 1500L) {
                             JSONObject iq = new JSONObject();
-                            iq.put("tag", "iqamah-" + dayKey + "-" + pKey);
-                            iq.put("title", "إقامة صلاة " + pNameAr + " — بعد " + iqamahMin + " دقيقة");
+                            iq.put("tag", "iqamah-" + dayKey + "-" + capKey);
+                            iq.put("title", "إقامة صلاة " + pNameAr + " — بعد " + pIqamahMin + " دقيقة");
                             iq.put("body", "حان وقت إقامة صلاة " + pNameAr);
                             iq.put("prayerName", pNameAr);
                             iq.put("voiceId", iqamahVoiceId);

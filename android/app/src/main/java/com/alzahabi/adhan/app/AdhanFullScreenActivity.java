@@ -183,11 +183,17 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
                 NativeAdhanSchedulerPlugin.LOCATION_PREFS_NAME,
                 Context.MODE_PRIVATE
             );
-            String city = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_CITY, "القاهرة");
-            String country = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_COUNTRY, "مصر");
-            tvLocationCity.setText(city + "، " + country);
+            String city = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_CITY, "");
+            String country = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_COUNTRY, "");
+            if (!city.trim().isEmpty() && !country.trim().isEmpty()) {
+                tvLocationCity.setText(city + "، " + country);
+            } else if (!city.trim().isEmpty()) {
+                tvLocationCity.setText(city);
+            } else {
+                tvLocationCity.setText("موقعك الحالي");
+            }
         } catch (Exception ignored) {
-            tvLocationCity.setText("القاهرة، مصر");
+            tvLocationCity.setText("موقعك الحالي");
         }
     }
 

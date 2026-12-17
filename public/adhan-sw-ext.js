@@ -1294,74 +1294,62 @@ function buildNotificationOptions(item) {
   };
 }
 
+let isCheckingDueAlerts = false;
+
 async function checkAndFireDueAlerts() {
-  const alerts = await readScheduledAlerts();
-  if (!Array.isArray(alerts) || alerts.length === 0) return;
+  if (isCheckingDueAlerts) return;
+  isCheckingDueAlerts = true;
+  try {
+    const alerts = await readScheduledAlerts();
+    if (!Array.isArray(alerts) || alerts.length === 0) return;
 
-  const firedTags = await readFiredTags();
-  const dismissedPrayers = await readDismissedPrayers();
-  const now = Date.now();
-  const remaining = [];
-  let firedAny = false;
+    const firedTags = await readFiredTags();
+    const dismissedPrayers = await readDismissedPrayers();
+    const now = Date.now();
+    const remaining = [];
+    let firedAny = false;
 
-  for (const item of alerts) {
-    if (!item || typeof item.timestamp !== 'number') continue;
-    if (
-      item.type === 'prayconfirm' &&
-      item.dateKey &&
-      item.prayerKey &&
-      dismissedPrayers[`${item.dateKey}-${item.prayerKey}`]
-    ) {
-      continue;
-    }
-
-    const tag = item.tag || `alert-${item.timestamp}`;
-    const elapsed = now - item.timestamp;
-
-    // Fire due alerts within 30-minute background sync catch-up window once
-    if (elapsed >= 0 && elapsed <= 30 * 60 * 1000 && !firedTags[tag]) {
-      firedTags[tag] = now;
-      firedAny = true;
-      try {
-        if (item.type !== 'salawat') {
-          await self.registration.showNotification(
-            item.title || 'الإسلامي الذهبي',
-            buildNotificationOptions(item),
-          );
-        }
-        const clientsArr = await self.clients.matchAll({
-          type: 'window',
-          includeUncontrolled: true,
-        });
-        for (const client of clientsArr) {
-          client.postMessage({
-            type: 'PLAY_ADHAN_FROM_NOTIFICATION',
-            audioUrl:
-              item.type === 'salawat'
-                ? item.audioUrl || '/audio/salawat-alafasy.mp3'
-                : item.audioUrl || '',
-            alertType: item.type || 'adhan',
-            prayerNameAr: item.prayerNameAr || item.prayerName || 'الصلاة',
-            voiceId: item.voiceId || '',
-            title: item.title || 'الإسلامي الذهبي',
-            dateKey: item.dateKey || '',
-            prayerKey: item.prayerKey || '',
-            silentNoBanner: item.type === 'salawat',
-          });
-        }
-      } catch {
-        // notification permission might not be granted
+    for (const item of alerts) {
+      if (!item || typeof item.timestamp !== 'number') continue;
+      if (
+        item.type === 'prayconfirm' &&
+        item.dateKey &&
+        item.prayerKey &&
+        dismissedPrayers[`${item.dateKey}-${item.prayerKey}`]
+      ) {
+        continue;
       }
-    } else if (item.timestamp > now) {
-      remaining.push(item);
-    }
-  }
 
-  if (firedAny) {
-    await saveFiredTags(firedTags);
-    await syncNativeTimestampTriggers(remaining);
+      const tag = item.tag || `alert-${item.timestamp}`;
+      const elapsed = now - item.timestamp;
+
+      // Fire due alerts within 30-minute background sync catch-up window once
+      if (elapsed >= 0 && elapsed <= 30 * 60 * 1000 && !firedTags[tag]) {
+        firedTags[tag] = now;
+        firedAny = true;
+        try {
+          if (item.type !== 'salawat') {
+            await self.registration.showNotification(
+              item.title || 'الإسلامي الذهبي',
+              buildNotificationOptions(item),
+            );
+          }
+        } catch {
+          // notification permission might not be granted
+        }
+      } else if (item.timestamp > now) {
+        remaining.push(item);
+      }
+    }
+
+    if (firedAny) {
+      await saveFiredTags(firedTags);
+      await syncNativeTimestampTriggers(remaining);
+    }
+    await saveScheduledAlerts(remaining);
+  } finally {
+    isCheckingDueAlerts = false;
   }
-  await saveScheduledAlerts(remaining);
 }
 
 async function syncNativeTimestampTriggers(alerts) {
@@ -1374,6 +1362,7 @@ async function syncNativeTimestampTriggers(alerts) {
       if (
         n.tag &&
         (n.tag.startsWith('adhan-') ||
+          n.tag.startsWith('pre-') ||
           n.tag.startsWith('preadhan-') ||
           n.tag.startsWith('iqamah-') ||
           n.tag.startsWith('dua-') ||

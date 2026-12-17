@@ -1,5 +1,6 @@
 package com.alzahabi.adhan.app;
 
+import android.app.AlarmManager;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -7,11 +8,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.core.app.AlarmManagerCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
@@ -20,6 +23,9 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
     public static final String ACTION_TRIGGER_ADHAN = "com.alzahabi.adhan.app.TRIGGER_ADHAN";
     public static final String ACTION_MARK_PRAYED = "com.alzahabi.adhan.app.MARK_PRAYED";
     public static final int FALLBACK_NOTIF_ID = 7009;
+    private static final int REQ_CODE_CALL_RETRY_BASE = 97000;
+    private static String lastFiredTag = "";
+    private static long lastFiredAtMs = 0L;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -44,16 +50,44 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             }
 
             String type = intent.getStringExtra("type");
+            String tag = intent.getStringExtra("tag");
+            if (tag == null) tag = "";
+
             if ("salawat".equals(type)) {
-                playSalawatAudioOnlyWithoutNotification(context, intent.getStringExtra("audioUrl"));
+                if (!NativeAdhanSchedulerPlugin.isPhoneCallActive(context)) {
+                    playSalawatAudioOnlyWithoutNotification(context, intent.getStringExtra("audioUrl"));
+                }
                 NativeAdhanSchedulerPlugin.scheduleNextSalawatAlarm(context);
                 return;
+            }
+
+            // Never interrupt an active/ringing phone call — defer by 30 seconds
+            if (NativeAdhanSchedulerPlugin.isPhoneCallActive(context)) {
+                int retryCount = intent.getIntExtra("callRetryCount", 0);
+                if (retryCount < 10) {
+                    scheduleCallRetry(context, intent, tag, retryCount + 1);
+                }
+                return;
+            }
+
+            // Prevent repeated delivery of the exact same alert within 25 seconds
+            long nowMs = System.currentTimeMillis();
+            if (!tag.isEmpty() && tag.equals(lastFiredTag) && (nowMs - lastFiredAtMs) < 25_000L) {
+                return;
+            }
+            if ("adhan".equals(type) && AppAudioManager.getInstance().isPlaying()) {
+                return;
+            }
+            if (!tag.isEmpty()) {
+                lastFiredTag = tag;
+                lastFiredAtMs = nowMs;
             }
 
             boolean isCritical =
                 "adhan".equals(type)
                     || "iqamah".equals(type)
                     || "pre-adhan".equals(type)
+                    || "post-adhan-dua".equals(type)
                     || "qiyam".equals(type)
                     || "test-adhan".equals(type);
 
@@ -252,5 +286,30 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             AudioAttributes.CONTENT_TYPE_SPEECH,
             cleanup
         );
+    }
+
+    private void scheduleCallRetry(Context context, Intent sourceIntent, String tag, int nextRetryCount) {
+        try {
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            long retryAt = System.currentTimeMillis() + 30_000L;
+            int reqCode = REQ_CODE_CALL_RETRY_BASE + (Math.abs(tag.hashCode()) % 900);
+            Intent retryIntent = new Intent(context, AdhanAlarmReceiver.class);
+            retryIntent.setAction(ACTION_TRIGGER_ADHAN);
+            retryIntent.setData(Uri.parse("alzahabi://alarm/" + reqCode));
+            retryIntent.putExtras(sourceIntent);
+            retryIntent.putExtra("callRetryCount", nextRetryCount);
+
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(context, reqCode, retryIntent, flags);
+            boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (canExact) {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, retryAt, pi);
+            } else {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, retryAt, pi);
+            }
+        } catch (Exception ignored) {
+        }
     }
 }

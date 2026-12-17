@@ -78,6 +78,7 @@ interface NativeAdhanSchedulerPlugin {
     savedOnce?: boolean;
   }): Promise<{saved: boolean}>;
   isNativeAudioPlaying?(): Promise<{isPlaying: boolean}>;
+  isCallActive?(): Promise<{isCallActive: boolean}>;
   ensurePrayerService?(): Promise<{started: boolean}>;
   dismissPrayerReminder(opts: {dateKey: string; prayerKey: string}): Promise<void>;
   stopActiveAdhan(): Promise<void>;
@@ -328,13 +329,40 @@ export async function syncAlertsToNativePlatform(
         const perm = await LocalNotifications.checkPermissions();
         if (perm.display === 'granted') {
           const pending = await LocalNotifications.getPending();
-          if (pending.notifications.length > 0) {
+          const savedIdsRaw =
+            typeof window !== 'undefined'
+              ? window.localStorage.getItem('alzahabi_scheduled_notif_ids_v1')
+              : null;
+          let savedIds: number[] = [];
+          try {
+            if (savedIdsRaw) {
+              const parsed = JSON.parse(savedIdsRaw);
+              if (Array.isArray(parsed)) {
+                savedIds = parsed.filter((id) => typeof id === 'number');
+              }
+            }
+          } catch {
+            savedIds = [];
+          }
+          const idsToCancel = Array.from(
+            new Set([
+              ...pending.notifications.map((n) => n.id),
+              ...savedIds,
+            ]),
+          );
+          if (idsToCancel.length > 0) {
             await LocalNotifications.cancel({
-              notifications: pending.notifications.map((n) => ({id: n.id})),
+              notifications: idsToCancel.map((id) => ({id})),
             });
           }
 
           if (futureAlerts.length === 0) {
+            if (typeof window !== 'undefined') {
+              window.localStorage.setItem(
+                'alzahabi_scheduled_notif_ids_v1',
+                '[]',
+              );
+            }
             return;
           }
 
@@ -350,7 +378,8 @@ export async function syncAlertsToNativePlatform(
                     item.type !== 'adhan' &&
                     item.type !== 'iqamah' &&
                     item.type !== 'qiyam' &&
-                    item.type !== 'pre-adhan',
+                    item.type !== 'pre-adhan' &&
+                    item.type !== 'post-adhan-dua',
                 )
               : nonSalawatAlerts;
 
@@ -387,6 +416,8 @@ export async function syncAlertsToNativePlatform(
                   at: new Date(item.timestamp),
                   allowWhileIdle: true,
                 },
+                isExactNotification: true,
+                foreground: true,
                 channelId:
                   item.type === 'adhan' ||
                   item.type === 'iqamah' ||
@@ -402,6 +433,7 @@ export async function syncAlertsToNativePlatform(
                 smallIcon: 'ic_stat_icon_config_sample',
                 iconColor: '#C9A227',
                 extra: {
+                  id: item.tag,
                   tag: item.tag,
                   type: item.type,
                   audioUrl: item.audioUrl,
@@ -413,6 +445,17 @@ export async function syncAlertsToNativePlatform(
               }),
             );
             await LocalNotifications.schedule({notifications});
+            if (typeof window !== 'undefined') {
+              window.localStorage.setItem(
+                'alzahabi_scheduled_notif_ids_v1',
+                JSON.stringify(notifications.map((n) => n.id)),
+              );
+            }
+          } else if (typeof window !== 'undefined') {
+            window.localStorage.setItem(
+              'alzahabi_scheduled_notif_ids_v1',
+              '[]',
+            );
           }
 
           if (
@@ -548,6 +591,21 @@ export async function checkIsNativeAudioPlaying(): Promise<boolean> {
     try {
       const res = await NativeAdhanScheduler.isNativeAudioPlaying?.();
       return Boolean(res?.isPlaying);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function isNativeCallActive(): Promise<boolean> {
+  if (
+    detectRuntimePlatform() === 'capacitor-android' &&
+    Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    try {
+      const res = await NativeAdhanScheduler.isCallActive?.();
+      return Boolean(res?.isCallActive);
     } catch {
       return false;
     }

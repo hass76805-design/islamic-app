@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  AlarmClock,
+  BookOpen,
   Check,
   Clock,
   MapPin,
@@ -17,17 +19,35 @@ import makkahKaabaImg from '../assets/images/makkah_kaaba_night_1795340358494.jp
 import mosqueCourtyardImg from '../assets/images/mosque_courtyard_arch_1795340357980.jpg';
 import mosqueMihrabImg from '../assets/images/mosque_gold_mihrab_1795340358298.jpg';
 import nabawiDomeImg from '../assets/images/nabawi_green_dome_1795340358652.jpg';
-import {ADHAN_TONE_DESCRIPTIONS} from '../data/reciters';
-import {AdhanVoice} from '../types';
-import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
+import {
+  ADHAN_TONE_DESCRIPTIONS,
+  IQAMAH_VOICES_3,
+  POST_ADHAN_DUA,
+  POST_ADHAN_DUA_VOICES_10,
+} from '../data/reciters';
+import {AdhanVoice, TrackablePrayer} from '../types';
+import {
+  AppAudioManager,
+  getIsAdhanPlaying,
+  registerExclusiveAudio,
+  setIsAdhanPlaying,
+} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
-import {checkIsNativeAudioPlaying, stopActiveNativeAdhan} from '../utils/nativeBridge';
+import {
+  checkIsNativeAudioPlaying,
+  isNativeCallActive,
+  stopActiveNativeAdhan,
+} from '../utils/nativeBridge';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {formatClock12, formatClock24} from '../utils/prayerTimes';
+import {IqamahScreen} from './IqamahScreen';
+
+type FullScreenPhase = 'adhan' | 'dua' | 'waiting_iqamah' | 'iqamah';
 
 interface AdhanFullScreenProps {
   prayerNameAr: string;
+  prayerKey?: TrackablePrayer;
   voice: AdhanVoice;
   cityAr: string;
   countryAr: string;
@@ -35,6 +55,13 @@ interface AdhanFullScreenProps {
   isPreview?: boolean;
   nativeManagedAudio?: boolean;
   adhanVolume?: number;
+  iqamahVolume?: number;
+  iqamahMinutes?: number;
+  iqamahEnabled?: boolean;
+  iqamahVoice?: AdhanVoice;
+  postAdhanDuaEnabled?: boolean;
+  postAdhanDuaVoice?: AdhanVoice;
+  prayerTimestampMs?: number;
   onConfirmPrayed?: () => void;
   isPrayerConfirmed?: boolean;
   onSnooze5Min?: () => void;
@@ -78,11 +105,19 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   isPreview = false,
   nativeManagedAudio = false,
   adhanVolume = 100,
+  iqamahVolume = 100,
+  iqamahMinutes = 15,
+  iqamahEnabled = true,
+  iqamahVoice,
+  postAdhanDuaEnabled = true,
+  postAdhanDuaVoice,
+  prayerTimestampMs,
   onConfirmPrayed,
   isPrayerConfirmed = false,
   onSnooze5Min,
   onClose,
 }) => {
+  const [phase, setPhase] = useState<FullScreenPhase>('adhan');
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -92,6 +127,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   const [photoIdx, setPhotoIdx] = useState(0);
   const [hudHidden, setHudHidden] = useState(false);
   const [liveNow, setLiveNow] = useState<Date>(now);
+  const [waitingRemainingSec, setWaitingRemainingSec] = useState<number>(0);
   const [timeFormat, setTimeFormat] = useState<'12' | '24'>(() => {
     if (typeof window !== 'undefined') {
       const saved = window.localStorage.getItem('alzahabi_time_format');
@@ -104,8 +140,22 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modalRootRef = useRef<HTMLDivElement | null>(null);
   const usedFallbackRef = useRef(false);
+  const adhanStartMsRef = useRef<number>(prayerTimestampMs || Date.now());
+  const iqamahTargetMsRef = useRef<number>(
+    (prayerTimestampMs || Date.now()) + Math.max(1, iqamahMinutes) * 60_000,
+  );
+  const callRetryTimerRef = useRef<number | null>(null);
+
+  const effectiveIqamahMinutes = Math.min(60, Math.max(1, iqamahMinutes || 15));
+  const resolvedDuaVoice = postAdhanDuaVoice || POST_ADHAN_DUA_VOICES_10[0];
+  const resolvedIqamahVoice = iqamahVoice || IQAMAH_VOICES_3[0];
 
   const handleStopAndClose = () => {
+    if (callRetryTimerRef.current !== null) {
+      window.clearTimeout(callRetryTimerRef.current);
+      callRetryTimerRef.current = null;
+    }
+    setIsAdhanPlaying(false);
     AppAudioManager.getInstance().stopAndRelease();
     if (audioRef.current) {
       audioRef.current.pause();
@@ -217,11 +267,50 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     };
   }, [isPlaying]);
 
+  const advanceToWaitingOrIqamah = () => {
+    setIsAdhanPlaying(false);
+    if (!iqamahEnabled) {
+      return;
+    }
+    const baseMs = prayerTimestampMs || adhanStartMsRef.current;
+    const targetMs = baseMs + effectiveIqamahMinutes * 60_000;
+    iqamahTargetMsRef.current = targetMs;
+    const remSec = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+    if (remSec <= 1) {
+      setPhase('iqamah');
+    } else {
+      setWaitingRemainingSec(remSec);
+      setPhase('waiting_iqamah');
+    }
+  };
+
+  // Waiting-for-Iqamah countdown ticker -> auto-opens IqamahScreen when Iqamah arrives
   useEffect(() => {
+    if (phase !== 'waiting_iqamah') return;
+    const updateRem = () => {
+      const remSec = Math.max(0, Math.ceil((iqamahTargetMsRef.current - Date.now()) / 1000));
+      setWaitingRemainingSec(remSec);
+      if (remSec <= 0) {
+        setPhase('iqamah');
+      }
+    };
+    updateRem();
+    const id = window.setInterval(updateRem, 1000);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
+  // Single-play audio lifecycle for 'adhan' and 'dua' phases
+  useEffect(() => {
+    if (phase === 'waiting_iqamah' || phase === 'iqamah') {
+      setIsAdhanPlaying(false);
+      return;
+    }
+
     const audio = audioRef.current;
     if (!audio) return;
     registerExclusiveAudio(audio, () => {
       setIsPlaying(false);
+      setIsAdhanPlaying(false);
     });
 
     let cancelled = false;
@@ -230,13 +319,28 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     setProgress(0);
     setCurrentSec(0);
     setDurationSec(0);
+    audio.loop = false;
     audio.volume = Math.max(0, Math.min(1, adhanVolume / 100));
+
+    const targetUrl =
+      phase === 'dua'
+        ? resolvedDuaVoice.url || POST_ADHAN_DUA.audioUrl
+        : voice.url;
+    const fallbackUrl =
+      phase === 'dua'
+        ? resolvedDuaVoice.fallbackUrl || '/audio/post-adhan-dua.mp3'
+        : '/adhan-sounds/makkah.mp3';
 
     const onPlay = () => {
       setIsPlaying(true);
       setAudioErr(null);
+      if (phase === 'adhan') {
+        setIsAdhanPlaying(true);
+      }
     };
-    const onPause = () => setIsPlaying(false);
+    const onPause = () => {
+      setIsPlaying(false);
+    };
     const onTimeUpdate = () => {
       if (audio.duration && Number.isFinite(audio.duration)) {
         setDurationSec(Math.round(audio.duration));
@@ -247,22 +351,36 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     const onEnded = () => {
       setIsPlaying(false);
       setProgress(1);
+      setIsAdhanPlaying(false);
+      if (phase === 'adhan') {
+        if (postAdhanDuaEnabled) {
+          setPhase('dua');
+        } else {
+          advanceToWaitingOrIqamah();
+        }
+      } else if (phase === 'dua') {
+        advanceToWaitingOrIqamah();
+      }
     };
     const onError = () => {
-      if (!usedFallbackRef.current && voice.isOfflineBundled) {
+      if (!usedFallbackRef.current) {
         usedFallbackRef.current = true;
-        void resolveOfflinePlayableUrl('/adhan-sounds/makkah.mp3').then((fbUrl) => {
+        void resolveOfflinePlayableUrl(fallbackUrl).then((fbUrl) => {
           if (cancelled) return;
           audio.src = fbUrl;
           audio.load();
-          audio.play().catch(() => setIsPlaying(false));
+          audio.play().catch(() => {
+            setIsPlaying(false);
+            setIsAdhanPlaying(false);
+          });
         });
         return;
       }
       setIsPlaying(false);
+      setIsAdhanPlaying(false);
       setAudioErr(
         voice.isOfflineBundled
-          ? 'اضغط تشغيل لسماع صوت الأذان'
+          ? 'اضغط تشغيل لسماع الصوت'
           : 'هذا الصوت يتطلب تحميله أو الاتصال بالإنترنت لتشغيله',
       );
     };
@@ -274,22 +392,50 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
-    void (async () => {
-      if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+    const startPlaybackOnce = async () => {
+      if (phase === 'adhan') {
+        if (getIsAdhanPlaying()) {
+          return;
+        }
+        if (nativeManagedAudio && (await checkIsNativeAudioPlaying())) {
+          if (!cancelled) {
+            setIsAdhanPlaying(true);
+            setIsPlaying(true);
+          }
+          return;
+        }
+      }
+
+      if (await isNativeCallActive()) {
         if (!cancelled) {
-          setIsPlaying(true);
+          setAudioErr('توجد مكالمة نشطة — سيتم تأجيل التشغيل ٣٠ ثانية');
+          callRetryTimerRef.current = window.setTimeout(() => {
+            if (!cancelled) {
+              void startPlaybackOnce();
+            }
+          }, 30_000);
         }
         return;
       }
+
       void stopActiveNativeAdhan();
-      const playable = await resolveOfflinePlayableUrl(voice.url);
+      const playable = await resolveOfflinePlayableUrl(targetUrl);
       if (cancelled) return;
+      if (phase === 'adhan') {
+        if (getIsAdhanPlaying()) return;
+        setIsAdhanPlaying(true);
+      }
       audio.src = playable;
       audio.load();
-      audio.play().catch(() => setIsPlaying(false));
-    })();
+      audio.play().catch(() => {
+        setIsPlaying(false);
+        setIsAdhanPlaying(false);
+      });
+    };
 
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    void startPlaybackOnce();
+
+    if (phase === 'adhan' && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
         navigator.vibrate([500, 300, 700, 300, 700]);
       } catch {
@@ -299,6 +445,10 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
 
     return () => {
       cancelled = true;
+      if (callRetryTimerRef.current !== null) {
+        window.clearTimeout(callRetryTimerRef.current);
+        callRetryTimerRef.current = null;
+      }
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('playing', onPlay);
       audio.removeEventListener('pause', onPause);
@@ -306,8 +456,18 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
       audio.pause();
+      setIsAdhanPlaying(false);
     };
-  }, [voice.url, voice.isOfflineBundled, adhanVolume, nativeManagedAudio]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    phase,
+    voice.url,
+    voice.isOfflineBundled,
+    resolvedDuaVoice.url,
+    resolvedDuaVoice.fallbackUrl,
+    adhanVolume,
+    nativeManagedAudio,
+  ]);
 
   const toggleTimeFormat = () => {
     setTimeFormat((prev) => {
@@ -333,6 +493,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
   };
 
   const handleSnooze5Min = () => {
+    setIsAdhanPlaying(false);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -349,6 +510,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
       audio.pause();
       void stopActiveNativeAdhan();
       setIsPlaying(false);
+      setIsAdhanPlaying(false);
       return;
     }
     void stopActiveNativeAdhan();
@@ -357,11 +519,18 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
       audio.currentTime = 0;
       setProgress(0);
     }
+    const targetUrl =
+      phase === 'dua'
+        ? resolvedDuaVoice.url || POST_ADHAN_DUA.audioUrl
+        : voice.url;
     audio.play().catch(() => {
-      void resolveOfflinePlayableUrl(voice.url).then((playable) => {
+      void resolveOfflinePlayableUrl(targetUrl).then((playable) => {
         audio.src = playable;
         audio.load();
-        audio.play().catch(() => setIsPlaying(false));
+        audio.play().catch(() => {
+          setIsPlaying(false);
+          setIsAdhanPlaying(false);
+        });
       });
     });
   };
@@ -388,6 +557,25 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
     return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
+  if (phase === 'iqamah') {
+    return (
+      <IqamahScreen
+        prayerNameAr={prayerNameAr}
+        iqamahVoice={resolvedIqamahVoice}
+        cityAr={cityAr}
+        countryAr={countryAr}
+        now={liveNow}
+        iqamahVolume={iqamahVolume}
+        iqamahMinutes={effectiveIqamahMinutes}
+        isPreview={isPreview}
+        nativeManagedAudio={false}
+        onConfirmPrayed={onConfirmPrayed}
+        isPrayerConfirmed={isPrayerConfirmed}
+        onClose={handleStopAndClose}
+      />
+    );
+  }
+
   const currentPhoto = MOSQUE_GALLERY[photoIdx];
   const prevLine = activeLineIdx > 0 ? lines[activeLineIdx - 1] : null;
   const activeLine = lines[activeLineIdx];
@@ -410,23 +598,37 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
 
       {/* Fullscreen Mosque Visuals */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden bg-black">
-        {MOSQUE_GALLERY.map((item, idx) => {
-          const isCurrent = idx === photoIdx;
-          return (
-            <img
-              key={item.labelAr}
-              src={item.src}
-              alt={item.labelAr}
-              className={`absolute inset-0 h-full w-full object-cover object-center transition-all duration-[2200ms] ease-out ${
-                isCurrent
-                  ? idx % 2 === 0
-                    ? 'scale-110 translate-y-[-1%] opacity-100'
-                    : 'scale-105 translate-y-[1%] opacity-100'
-                  : 'scale-100 opacity-0'
-              }`}
-            />
-          );
-        })}
+        {phase === 'dua' ? (
+          <img
+            src={nabawiDomeImg}
+            alt="الدعاء بعد الأذان"
+            className="absolute inset-0 h-full w-full object-cover object-center opacity-100"
+          />
+        ) : phase === 'waiting_iqamah' ? (
+          <img
+            src={mosqueCourtyardImg}
+            alt="الانتظار للإقامة"
+            className="absolute inset-0 h-full w-full object-cover object-center opacity-100"
+          />
+        ) : (
+          MOSQUE_GALLERY.map((item, idx) => {
+            const isCurrent = idx === photoIdx;
+            return (
+              <img
+                key={item.labelAr}
+                src={item.src}
+                alt={item.labelAr}
+                className={`absolute inset-0 h-full w-full object-cover object-center transition-all duration-[2200ms] ease-out ${
+                  isCurrent
+                    ? idx % 2 === 0
+                      ? 'scale-110 translate-y-[-1%] opacity-100'
+                      : 'scale-105 translate-y-[1%] opacity-100'
+                    : 'scale-100 opacity-0'
+                }`}
+              />
+            );
+          })
+        )}
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -435,7 +637,7 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
         <div className="absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
       </div>
 
-      {hudHidden && (
+      {hudHidden && phase === 'adhan' && (
         <button
           type="button"
           onClick={(e) => {
@@ -452,26 +654,38 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
       {/* Header */}
       <header
         className={`relative z-10 flex items-start justify-between gap-2 px-5 pt-5 transition-opacity duration-300 ${
-          hudHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
+          hudHidden && phase === 'adhan' ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 text-xs font-extrabold text-[#34D399]">
-            <span>الأذان الآن</span>
+            <span>
+              {phase === 'dua'
+                ? 'الدعاء بعد الأذان'
+                : phase === 'waiting_iqamah'
+                  ? 'الاستعداد لإقامة الصلاة'
+                  : 'الأذان الآن'}
+            </span>
             <span aria-hidden="true">·</span>
             <span className="truncate">{currentPhoto.labelAr}</span>
           </div>
 
           <h2 className="truncate text-2xl font-extrabold text-[#FCE38A] drop-shadow-md">
-            {isPreview
-              ? `معاينة أذان ${cleanPrayerName}`
-              : `حان الآن وقت صلاة ${cleanPrayerName}`}
+            {phase === 'dua'
+              ? `الدعاء بعد أذان ${cleanPrayerName}`
+              : phase === 'waiting_iqamah'
+                ? `متبقي على إقامة ${cleanPrayerName}`
+                : isPreview
+                  ? `معاينة أذان ${cleanPrayerName}`
+                  : `حان الآن وقت صلاة ${cleanPrayerName}`}
           </h2>
 
           <p className="flex items-center gap-1.5 truncate text-xs font-bold text-[#E8DCC8] drop-shadow">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
             <span>
-              {voice.muezzinAr} · {cityAr}، {countryAr}
+              {phase === 'dua' ? resolvedDuaVoice.nameAr : voice.muezzinAr}
+              {cityAr ? ` · ${cityAr}` : ''}
+              {countryAr ? `، ${countryAr}` : ''}
             </span>
           </p>
 
@@ -493,15 +707,17 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleFullscreenHud}
-            aria-label="ملء الشاشة الكاملة"
-            className="flex h-11 items-center gap-1.5 rounded-full border border-[#1FA47A]/70 bg-[#0F2225]/75 px-3 text-xs font-extrabold text-[#E8DCC8] backdrop-blur-md active:scale-95"
-          >
-            <Maximize2 className="h-4 w-4 text-[#1FA47A]" />
-            <span className="hidden sm:inline">ملء الشاشة</span>
-          </button>
+          {phase === 'adhan' && (
+            <button
+              type="button"
+              onClick={handleToggleFullscreenHud}
+              aria-label="ملء الشاشة الكاملة"
+              className="flex h-11 items-center gap-1.5 rounded-full border border-[#1FA47A]/70 bg-[#0F2225]/75 px-3 text-xs font-extrabold text-[#E8DCC8] backdrop-blur-md active:scale-95"
+            >
+              <Maximize2 className="h-4 w-4 text-[#1FA47A]" />
+              <span className="hidden sm:inline">ملء الشاشة</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -514,113 +730,223 @@ export const AdhanFullScreen: React.FC<AdhanFullScreenProps> = ({
         </div>
       </header>
 
-      {/* Footer Controls (Strictly Live Adhan Only) */}
+      {/* Footer / Main Phase Content */}
       <footer
         className={`relative z-10 mx-auto mt-auto w-full max-w-xl space-y-3 px-5 pb-6 pt-2 transition-opacity duration-300 ${
-          hudHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
+          hudHidden && phase === 'adhan' ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#E8DCC8]">
-          <span>{voice.nameAr}</span>
-          <span>{toneMeta.maqamAr}</span>
-        </div>
+        {phase === 'waiting_iqamah' ? (
+          <>
+            <div className="space-y-3 rounded-3xl border border-[#1FA47A]/60 bg-[#0F2225]/80 px-5 py-6 text-center backdrop-blur-md">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#34D399]">
+                <AlarmClock className="h-4 w-4" />
+                <span>الوقت المتبقي حتى إقامة صلاة {cleanPrayerName}</span>
+              </div>
+              <p dir="ltr" className="font-mono-num text-5xl font-extrabold text-[#FCE38A]">
+                {formatSec(waitingRemainingSec)}
+              </p>
+              <p className="text-xs font-bold text-[#E8DCC8]/85">
+                الإقامة بعد {TO_ARABIC_DIGITS(effectiveIqamahMinutes)} دقيقة من الأذان — الدعاء بين الأذان والإقامة لا يُرد
+              </p>
+            </div>
 
-        <div className="space-y-1 rounded-2xl border border-[#1FA47A]/50 bg-[#0F2225]/70 px-4 py-3 text-center backdrop-blur-md">
-          {prevLine && (
-            <p className="font-quran truncate text-sm text-[#E8DCC8]/60">{prevLine}</p>
-          )}
-          <p className="font-quran text-2xl font-bold leading-relaxed text-[#FCE38A]">
-            {activeLine}
-          </p>
-          {nextLine && (
-            <p className="font-quran truncate text-sm text-[#E8DCC8]/75">{nextLine}</p>
-          )}
-          <p className="pt-1 text-[11px] font-bold text-[#34D399]">
-            {TO_ARABIC_DIGITS(activeLineIdx + 1)} / {TO_ARABIC_DIGITS(lines.length)}
-          </p>
-        </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPhase('iqamah')}
+                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#1FA47A] px-4 text-sm font-extrabold text-white active:scale-95"
+              >
+                <AlarmClock className="h-4 w-4" />
+                <span>إقامة الصلاة الآن</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleStopAndClose}
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-rose-700 px-5 text-sm font-extrabold text-white active:scale-95"
+              >
+                <Square className="h-4 w-4 fill-current" />
+                <span>إغلاق</span>
+              </button>
+            </div>
+          </>
+        ) : phase === 'dua' ? (
+          <>
+            <div className="space-y-2 rounded-2xl border border-[#1FA47A]/55 bg-[#0F2225]/80 px-4 py-4 text-center backdrop-blur-md">
+              <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#34D399]">
+                <BookOpen className="h-4 w-4" />
+                <span>{POST_ADHAN_DUA.titleAr}</span>
+              </div>
+              <p className="font-quran text-xl font-bold leading-loose text-[#FCE38A]">
+                {POST_ADHAN_DUA.textAr}
+              </p>
+              <p className="text-[11px] font-semibold text-[#E8DCC8]/80">
+                {POST_ADHAN_DUA.sourceAr}
+              </p>
+            </div>
 
-        <div className="space-y-1">
-          <div
-            onClick={handleSeek}
-            role="slider"
-            aria-label="تقديم أو تأخير الأذان"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
-            tabIndex={0}
-            className="h-2 w-full cursor-pointer overflow-hidden rounded-full border border-[#1FA47A]/50 bg-[#0F2225]"
-          >
-            <div
-              className="h-full rounded-full bg-gradient-to-l from-[#34D399] to-[#1FA47A]"
-              style={{width: `${Math.round(progress * 100)}%`}}
-            />
-          </div>
-          <div className="font-mono-num flex justify-between text-[11px] font-bold text-[#E8DCC8]">
-            <span>{formatSec(currentSec)}</span>
-            <span>{durationSec > 0 ? formatSec(durationSec) : '--:--'}</span>
-          </div>
-        </div>
+            <div className="space-y-1">
+              <div
+                onClick={handleSeek}
+                role="slider"
+                aria-label="تقديم أو تأخير الدعاء"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progress * 100)}
+                tabIndex={0}
+                className="h-2 w-full cursor-pointer overflow-hidden rounded-full border border-[#1FA47A]/50 bg-[#0F2225]"
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-[#34D399] to-[#1FA47A]"
+                  style={{width: `${Math.round(progress * 100)}%`}}
+                />
+              </div>
+              <div className="font-mono-num flex justify-between text-[11px] font-bold text-[#E8DCC8]">
+                <span>{formatSec(currentSec)}</span>
+                <span>{durationSec > 0 ? formatSec(durationSec) : '--:--'}</span>
+              </div>
+            </div>
 
-        {audioErr && (
-          <p className="text-center text-xs font-bold text-[#FCE38A]">{audioErr}</p>
+            {audioErr && (
+              <p className="text-center text-xs font-bold text-[#FCE38A]">{audioErr}</p>
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#1FA47A] px-4 text-sm font-extrabold text-white active:scale-95"
+              >
+                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                <span>{isPlaying ? 'إيقاف مؤقت' : 'تشغيل الدعاء'}</span>
+              </button>
+
+              {iqamahEnabled && (
+                <button
+                  type="button"
+                  onClick={advanceToWaitingOrIqamah}
+                  className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border border-[#1FA47A]/60 bg-[#0F2225]/90 px-4 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+                >
+                  <AlarmClock className="h-4 w-4" />
+                  <span>انتظار الإقامة</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleStopAndClose}
+                className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-rose-700 px-4 text-xs font-extrabold text-white active:scale-95"
+              >
+                <Square className="h-4 w-4 fill-current" />
+                <span>إغلاق</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#E8DCC8]">
+              <span>{voice.nameAr}</span>
+              <span>{toneMeta.maqamAr}</span>
+            </div>
+
+            <div className="space-y-1 rounded-2xl border border-[#1FA47A]/50 bg-[#0F2225]/70 px-4 py-3 text-center backdrop-blur-md">
+              {prevLine && (
+                <p className="font-quran truncate text-sm text-[#E8DCC8]/60">{prevLine}</p>
+              )}
+              <p className="font-quran text-2xl font-bold leading-relaxed text-[#FCE38A]">
+                {activeLine}
+              </p>
+              {nextLine && (
+                <p className="font-quran truncate text-sm text-[#E8DCC8]/75">{nextLine}</p>
+              )}
+              <p className="pt-1 text-[11px] font-bold text-[#34D399]">
+                {TO_ARABIC_DIGITS(activeLineIdx + 1)} / {TO_ARABIC_DIGITS(lines.length)}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <div
+                onClick={handleSeek}
+                role="slider"
+                aria-label="تقديم أو تأخير الأذان"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progress * 100)}
+                tabIndex={0}
+                className="h-2 w-full cursor-pointer overflow-hidden rounded-full border border-[#1FA47A]/50 bg-[#0F2225]"
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-[#34D399] to-[#1FA47A]"
+                  style={{width: `${Math.round(progress * 100)}%`}}
+                />
+              </div>
+              <div className="font-mono-num flex justify-between text-[11px] font-bold text-[#E8DCC8]">
+                <span>{formatSec(currentSec)}</span>
+                <span>{durationSec > 0 ? formatSec(durationSec) : '--:--'}</span>
+              </div>
+            </div>
+
+            {audioErr && (
+              <p className="text-center text-xs font-bold text-[#FCE38A]">{audioErr}</p>
+            )}
+
+            {/* Prominent Stop + Play/Pause + Mute */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleStopAndClose}
+                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-rose-700 px-4 text-sm font-extrabold text-white shadow-lg active:scale-95"
+              >
+                <Square className="h-4 w-4 fill-current" />
+                <span>إيقاف الأذان</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1FA47A] px-4 text-sm font-extrabold text-white active:scale-95"
+              >
+                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                <span>{isPlaying ? 'مؤقت' : 'تشغيل'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? 'إلغاء الكتم' : 'كتم الصوت'}
+                className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-2xl border border-[#1FA47A]/60 bg-[#0F2225]/90 text-[#E8DCC8] active:scale-95"
+              >
+                {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSnooze5Min}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#1FA47A]/60 bg-[#0F2225]/85 px-3 text-xs font-extrabold text-[#E8DCC8] backdrop-blur-md active:scale-95"
+              >
+                <Clock className="h-4 w-4 text-[#34D399]" />
+                <span>تأجيل ٥ دقائق</span>
+              </button>
+
+              {!isPreview && onConfirmPrayed && (
+                <button
+                  type="button"
+                  onClick={onConfirmPrayed}
+                  className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-extrabold active:scale-95 ${
+                    isPrayerConfirmed
+                      ? 'border border-[#1FA47A] bg-[#0F2225]/90 text-[#34D399]'
+                      : 'bg-[#E8DCC8] text-[#0F2225]'
+                  }`}
+                >
+                  <Check className="h-4 w-4" />
+                  <span>{isPrayerConfirmed ? 'تم تسجيل الصلاة ✓' : 'صليت ✓'}</span>
+                </button>
+              )}
+            </div>
+          </>
         )}
-
-        {/* Prominent Stop + Play/Pause + Mute */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleStopAndClose}
-            className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-rose-700 px-4 text-sm font-extrabold text-white shadow-lg active:scale-95"
-          >
-            <Square className="h-4 w-4 fill-current" />
-            <span>إيقاف الأذان</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={togglePlayPause}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1FA47A] px-4 text-sm font-extrabold text-white active:scale-95"
-          >
-            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            <span>{isPlaying ? 'مؤقت' : 'تشغيل'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={isMuted ? 'إلغاء الكتم' : 'كتم الصوت'}
-            className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-2xl border border-[#1FA47A]/60 bg-[#0F2225]/90 text-[#E8DCC8] active:scale-95"
-          >
-            {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSnooze5Min}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#1FA47A]/60 bg-[#0F2225]/85 px-3 text-xs font-extrabold text-[#E8DCC8] backdrop-blur-md active:scale-95"
-          >
-            <Clock className="h-4 w-4 text-[#34D399]" />
-            <span>تأجيل ٥ دقائق</span>
-          </button>
-
-          {!isPreview && onConfirmPrayed && (
-            <button
-              type="button"
-              onClick={onConfirmPrayed}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-extrabold active:scale-95 ${
-                isPrayerConfirmed
-                  ? 'border border-[#1FA47A] bg-[#0F2225]/90 text-[#34D399]'
-                  : 'bg-[#E8DCC8] text-[#0F2225]'
-              }`}
-            >
-              <Check className="h-4 w-4" />
-              <span>{isPrayerConfirmed ? 'تم تسجيل الصلاة ✓' : 'صليت ✓'}</span>
-            </button>
-          )}
-        </div>
       </footer>
     </div>
   );

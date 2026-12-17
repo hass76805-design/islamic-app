@@ -355,6 +355,7 @@ export interface AppSettings {
   perPrayerIqamah?: PerPrayerAdhanMap;
   iqamahEnabled: boolean;
   iqamahMinutes?: number;
+  iqamahMinutesByPrayer?: Record<TrackablePrayer, number>;
   postAdhanDuaEnabled: boolean;
   preferredPostAdhanDua?: string;
   postAdhanDuaDelaySeconds?: number;
