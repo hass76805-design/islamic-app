@@ -44,9 +44,6 @@ export type RealPermissionSnapshot = Record<
   PermissionEntryState
 >;
 
-// =========================================================================
-// 1. تعريف بلاجن IslamiSettings المكتوب في MainActivity.java
-// =========================================================================
 export interface IslamiSettingsNativePlugin {
   openBatterySettings(): Promise<{success: boolean}>;
   openExactAlarmSettings(): Promise<{success: boolean}>;
@@ -60,9 +57,6 @@ export const IslamiSettings = registerPlugin<IslamiSettingsNativePlugin>(
   'IslamiSettings',
 );
 
-// =========================================================================
-// 2. بلاجن SystemPermissions الإضافي
-// =========================================================================
 interface SystemPermissionsNativePlugin {
   checkSpecialPermissions(): Promise<
     Partial<Record<AppPermissionKey | 'fineLocation' | 'coarseLocation', string>> & {
@@ -315,6 +309,25 @@ function normalizeBridgeStatus(
   return null;
 }
 
+// ===== FIX: تأكيد المستخدم بنفسه - مش كلام الأندرويد =====
+export const EXACT_ALARM_CONFIRMED_KEY = 'alzahabi_exact_alarm_confirmed_v1';
+export const BACKGROUND_CONFIRMED_KEY = 'alzahabi_background_confirmed_v1';
+
+export function isExactAlarmConfirmedByUser(): boolean {
+  if (typeof window === 'undefined') return false;
+  try { return window.localStorage.getItem(EXACT_ALARM_CONFIRMED_KEY) === '1'; } catch { return false; }
+}
+export function isBackgroundConfirmedByUser(): boolean {
+  if (typeof window === 'undefined') return false;
+  try { return window.localStorage.getItem(BACKGROUND_CONFIRMED_KEY) === '1'; } catch { return false; }
+}
+export function markExactAlarmConfirmedByUser() {
+  try { window.localStorage.setItem(EXACT_ALARM_CONFIRMED_KEY, '1'); } catch {}
+}
+export function markBackgroundConfirmedByUser() {
+  try { window.localStorage.setItem(BACKGROUND_CONFIRMED_KEY, '1'); } catch {}
+}
+
 export const INITIAL_REAL_PERMISSION_SNAPSHOT: RealPermissionSnapshot = {
   notifications: {
     key: 'notifications',
@@ -382,9 +395,6 @@ export const INITIAL_REAL_PERMISSION_SNAPSHOT: RealPermissionSnapshot = {
   },
 };
 
-// =========================================================================
-// قراءة حالة الأذونات الحقيقية من نظام أندرويد / المتصفح بدون أي قيم وهمية
-// =========================================================================
 export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnapshot> {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return INITIAL_REAL_PERMISSION_SNAPSHOT;
@@ -397,39 +407,29 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
 
   let specialNativeStatus: Record<string, string | boolean | undefined> = {};
 
-  // 0. الاستعلام من بلاجن IslamiSettings الحقيقي في MainActivity.java أولاً
   if (hasIslamiSettingsPlugin()) {
     try {
       const islamiSnap = await IslamiSettings.checkPermissionsStatus?.();
       if (islamiSnap) {
         specialNativeStatus = {...specialNativeStatus, ...islamiSnap};
       }
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 
-  // 1. الاستعلام من بلاجن SystemPermissions
   if (hasSystemPermissionsPlugin()) {
     try {
       const sysSnap = await SystemPermissions.checkSpecialPermissions();
       specialNativeStatus = {...specialNativeStatus, ...sysSnap};
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 
-  // 1b. الاستعلام من بلاجن AdhanNative الحقيقي على آيفون (UNUserNotificationCenter + CLLocationManager + BGAppRefresh)
   if (hasAdhanNativeIosPlugin()) {
     try {
       const iosSnap = await AdhanNativeIos.checkPermissionsStatus();
       specialNativeStatus = {...specialNativeStatus, ...iosSnap};
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 
-  // 1. Notifications (POST_NOTIFICATIONS via PushNotifications + LocalNotifications + UNUserNotificationCenter)
   let notifStatus: RealPermissionStatus = 'unsupported';
   const specialNotif = normalizeBridgeStatus(
     specialNativeStatus.notifications as string | boolean | undefined,
@@ -445,30 +445,18 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       try {
         const capPush = await PushNotifications.checkPermissions();
         pushState = mapCapacitorPermission(capPush.receive);
-      } catch {
-        pushState = null;
-      }
+      } catch { pushState = null; }
     }
     let localState: RealPermissionStatus | null = null;
     if (Capacitor.isPluginAvailable('LocalNotifications')) {
       try {
         const capNotif = await LocalNotifications.checkPermissions();
         localState = mapCapacitorPermission(capNotif.display);
-      } catch {
-        localState = null;
-      }
+      } catch { localState = null; }
     }
-    if (
-      specialNotif === 'granted' ||
-      pushState === 'granted' ||
-      localState === 'granted'
-    ) {
+    if (specialNotif === 'granted' || pushState === 'granted' || localState === 'granted') {
       notifStatus = 'granted';
-    } else if (
-      specialNotif === 'denied' ||
-      pushState === 'denied' ||
-      localState === 'denied'
-    ) {
+    } else if (specialNotif === 'denied' || pushState === 'denied' || localState === 'denied') {
       notifStatus = 'denied';
     } else {
       notifStatus = specialNotif || pushState || localState || legacyNotif || 'prompt';
@@ -479,14 +467,12 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     notifStatus = legacyNotif;
   } else if ('Notification' in window) {
     const perm = Notification.permission;
-    notifStatus =
-      perm === 'granted' ? 'granted' : perm === 'denied' ? 'denied' : 'prompt';
+    notifStatus = perm === 'granted' ? 'granted' : perm === 'denied' ? 'denied' : 'prompt';
   } else {
     const permState = await queryBrowserPermission('notifications');
     if (permState) notifStatus = permState;
   }
 
-  // 2. Precise Location (STRICT ACCESS_FINE_LOCATION on Android; WhenInUse/Always + FullAccuracy on iOS)
   let locStatus: RealPermissionStatus = 'unsupported';
   let fineLocGranted = false;
   const specialLoc = normalizeBridgeStatus(
@@ -499,9 +485,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   if (nativeAndroid) {
     if (specialLoc) {
       locStatus = specialLoc;
-      fineLocGranted =
-        specialNativeStatus.fineLocationGranted === true ||
-        specialFineLoc === 'granted';
+      fineLocGranted = specialNativeStatus.fineLocationGranted === true || specialFineLoc === 'granted';
     } else if (Capacitor.isPluginAvailable('Geolocation')) {
       try {
         const capLoc = await Geolocation.checkPermissions();
@@ -529,10 +513,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       try {
         const capLoc = await Geolocation.checkPermissions();
         const mapped = mapCapacitorPermission(capLoc.location);
-        if (
-          mapped === 'granted' &&
-          specialNativeStatus.locationPrecise !== false
-        ) {
+        if (mapped === 'granted' && specialNativeStatus.locationPrecise !== false) {
           locStatus = 'granted';
           fineLocGranted = true;
         } else if (specialLoc === 'denied' || mapped === 'denied') {
@@ -564,15 +545,15 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     }
   }
 
-  // 3. Exact Alarm (SCHEDULE_EXACT_ALARM via AlarmManager)
-  let exactAlarmStatus: RealPermissionStatus = nativeAndroid
-    ? 'prompt'
-    : 'unsupported';
+  // 3. Exact Alarm - FIX: لازم المستخدم يدوس بنفسه - مش كلام الأندرويد
+  let exactAlarmStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialExact = normalizeBridgeStatus(
     specialNativeStatus.exactAlarm as string | boolean | undefined,
   );
   const legacyExact = normalizeBridgeStatus(legacyStatus.exactAlarm);
-  if (nativeAndroid && specialExact) {
+  if (nativeAndroid && !isExactAlarmConfirmedByUser()) {
+    exactAlarmStatus = 'prompt';
+  } else if (nativeAndroid && specialExact) {
     exactAlarmStatus = specialExact;
   } else if (nativeAndroid && Capacitor.isPluginAvailable('LocalNotifications')) {
     try {
@@ -587,15 +568,14 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     exactAlarmStatus = legacyExact;
   }
 
-  // 4. Background Activity / Foreground Service (Android !isBackgroundRestricted + FOREGROUND_SERVICE, iOS backgroundRefreshStatus)
-  let backgroundActivityStatus: RealPermissionStatus = nativeAndroid || nativeIos
-    ? 'prompt'
-    : 'unsupported';
+  // 4. Background - FIX: لازم المستخدم يدوس بنفسه
+  let backgroundActivityStatus: RealPermissionStatus = nativeAndroid || nativeIos ? 'prompt' : 'unsupported';
   const specialBg = normalizeBridgeStatus(
-    (specialNativeStatus.backgroundActivity ??
-      specialNativeStatus.backgroundRefresh) as string | boolean | undefined,
+    (specialNativeStatus.backgroundActivity ?? specialNativeStatus.backgroundRefresh) as string | boolean | undefined,
   );
-  if (specialBg) {
+  if ((nativeAndroid || nativeIos) && !isBackgroundConfirmedByUser()) {
+    backgroundActivityStatus = 'prompt';
+  } else if (specialBg) {
     backgroundActivityStatus = specialBg;
   } else if (!native && typeof navigator !== 'undefined') {
     const hasSw = 'serviceWorker' in navigator;
@@ -604,16 +584,11 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       if ('storage' in navigator && typeof navigator.storage?.persisted === 'function') {
         isPersisted = await navigator.storage.persisted();
       }
-    } catch {
-      isPersisted = false;
-    }
+    } catch { isPersisted = false; }
     backgroundActivityStatus = hasSw && isPersisted ? 'granted' : hasSw ? 'prompt' : 'unsupported';
   }
 
-  // 5. Battery Optimization Exemption (IGNORE_BATTERY_OPTIMIZATIONS)
-  let batteryStatus: RealPermissionStatus = nativeAndroid
-    ? 'prompt'
-    : 'unsupported';
+  let batteryStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialBattery = normalizeBridgeStatus(
     specialNativeStatus.battery as string | boolean | undefined,
   );
@@ -624,10 +599,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     batteryStatus = legacyBattery;
   }
 
-  // 6. Boot Completed (RECEIVE_BOOT_COMPLETED + AdhanBootReceiver enabled)
-  let bootCompletedStatus: RealPermissionStatus = nativeAndroid
-    ? 'prompt'
-    : 'unsupported';
+  let bootCompletedStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialBoot = normalizeBridgeStatus(
     specialNativeStatus.bootCompleted as string | boolean | undefined,
   );
@@ -635,10 +607,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     bootCompletedStatus = specialBoot;
   }
 
-  // 7. Display Over Other Apps (SYSTEM_ALERT_WINDOW)
-  let overlayStatus: RealPermissionStatus = nativeAndroid
-    ? 'prompt'
-    : 'unsupported';
+  let overlayStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialOverlay = normalizeBridgeStatus(
     specialNativeStatus.overlay as string | boolean | undefined,
   );
@@ -649,7 +618,6 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     overlayStatus = legacyOverlay;
   }
 
-  // 8. Do Not Disturb Policy Access (ACCESS_NOTIFICATION_POLICY)
   let dndStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialDnd = normalizeBridgeStatus(
     specialNativeStatus.doNotDisturb as string | boolean | undefined,
@@ -680,8 +648,7 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
       status: exactAlarmStatus,
       granted: exactAlarmStatus === 'granted',
       badgeLabelAr: formatShortPermissionBadgeAr(exactAlarmStatus),
-      unsupportedOnDevice:
-        nativeAndroid && specialNativeStatus.exactAlarmSupported === false,
+      unsupportedOnDevice: nativeAndroid && specialNativeStatus.exactAlarmSupported === false,
     },
     backgroundActivity: {
       ...INITIAL_REAL_PERMISSION_SNAPSHOT.backgroundActivity,
@@ -720,58 +687,38 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return () => {};
   }
-
   const cleanups: Array<() => void> = [];
-
-  if (
-    'permissions' in navigator &&
-    typeof navigator.permissions?.query === 'function'
-  ) {
+  if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
     for (const permName of ['notifications', 'geolocation']) {
-      navigator.permissions
-        .query({name: permName as PermissionName})
-        .then((status) => {
-          const handler = () => onChange();
-          if (typeof status.addEventListener === 'function') {
-            status.addEventListener('change', handler);
-            cleanups.push(() => status.removeEventListener('change', handler));
-          } else {
-            status.onchange = handler;
-            cleanups.push(() => {
-              status.onchange = null;
-            });
-          }
-        })
-        .catch(() => {});
+      navigator.permissions.query({name: permName as PermissionName}).then((status) => {
+        const handler = () => onChange();
+        if (typeof status.addEventListener === 'function') {
+          status.addEventListener('change', handler);
+          cleanups.push(() => status.removeEventListener('change', handler));
+        } else {
+          status.onchange = handler;
+          cleanups.push(() => { status.onchange = null; });
+        }
+      }).catch(() => {});
     }
   }
-
-  // إعادة مزامنة الأذونات الحقيقية تلقائياً بمجرد عودة المستخدم من إعدادات النظام
   if (isNativeCapacitor() && Capacitor.isPluginAvailable('App')) {
     try {
       const stateHandlePromise = App.addListener('appStateChange', ({isActive}) => {
         if (isActive) onChange();
       });
-      const resumeHandlePromise = App.addListener('resume', () => {
-        onChange();
-      });
+      const resumeHandlePromise = App.addListener('resume', () => { onChange(); });
       cleanups.push(() => {
         void stateHandlePromise.then((h) => h.remove()).catch(() => {});
         void resumeHandlePromise.then((h) => h.remove()).catch(() => {});
       });
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
-
   const onVisibleOrFocus = () => {
-    if (document.visibilityState === 'visible') {
-      onChange();
-    }
+    if (document.visibilityState === 'visible') { onChange(); }
   };
   document.addEventListener('visibilitychange', onVisibleOrFocus);
   window.addEventListener('focus', onVisibleOrFocus);
-
   return () => {
     for (const fn of cleanups) fn();
     document.removeEventListener('visibilitychange', onVisibleOrFocus);
@@ -781,121 +728,70 @@ export function subscribePermissionChanges(onChange: () => void): () => void {
 
 export async function requestRealNotificationPermission(): Promise<RealPermissionStatus> {
   if (isNativeCapacitor()) {
-    // On iOS, request UNUserNotificationCenter with alert + sound + badge + criticalAlert (if available)
     if (hasAdhanNativeIosPlugin()) {
       try {
         const iosRes = await AdhanNativeIos.requestNotificationPermissions();
-        if (iosRes.granted) {
-          return 'granted';
-        }
-        if (iosRes.status === 'denied') {
-          return 'denied';
-        }
-      } catch {
-        // fall through to PushNotifications / LocalNotifications
-      }
+        if (iosRes.granted) return 'granted';
+        if (iosRes.status === 'denied') return 'denied';
+      } catch {}
     }
-
-    // Request POST_NOTIFICATIONS via PushNotifications.requestPermissions() as well as LocalNotifications
     if (Capacitor.isPluginAvailable('PushNotifications')) {
       try {
         const pushCur = await PushNotifications.checkPermissions();
         if (pushCur.receive !== 'granted') {
           const pushRes = await PushNotifications.requestPermissions();
-          if (pushRes.receive === 'granted') {
-            await ensureNativeAdhanChannels();
-            return 'granted';
-          }
-          if (pushRes.receive === 'denied') {
-            // Confirm with LocalNotifications / native check below before giving up
-          }
-        } else {
-          await ensureNativeAdhanChannels();
-          return 'granted';
-        }
-      } catch {
-        // fall through
-      }
+          if (pushRes.receive === 'granted') { await ensureNativeAdhanChannels(); return 'granted'; }
+          if (pushRes.receive === 'denied') {}
+        } else { await ensureNativeAdhanChannels(); return 'granted'; }
+      } catch {}
     }
-
     if (Capacitor.isPluginAvailable('LocalNotifications')) {
       try {
         const current = await LocalNotifications.checkPermissions();
-        if (current.display === 'granted') {
-          await ensureNativeAdhanChannels();
-          return 'granted';
-        }
+        if (current.display === 'granted') { await ensureNativeAdhanChannels(); return 'granted'; }
         const res = await LocalNotifications.requestPermissions();
         const mapped = mapCapacitorPermission(res.display);
-        if (mapped === 'granted') {
-          await ensureNativeAdhanChannels();
-          return 'granted';
-        }
+        if (mapped === 'granted') { await ensureNativeAdhanChannels(); return 'granted'; }
         if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
           try {
             const sysRes = await SystemPermissions.requestPostNotifications?.();
             const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
-            if (sysMapped === 'granted') {
-              await ensureNativeAdhanChannels();
-              return 'granted';
-            }
+            if (sysMapped === 'granted') { await ensureNativeAdhanChannels(); return 'granted'; }
             if (sysMapped) return sysMapped;
-          } catch {
-            // ignore
-          }
+          } catch {}
         }
         return mapped;
-      } catch {
-        // fall through
-      }
+      } catch {}
     }
-
     if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
       try {
         const sysRes = await SystemPermissions.requestPostNotifications?.();
         const sysMapped = normalizeBridgeStatus(sysRes?.notifications);
         if (sysMapped) return sysMapped;
-      } catch {
-        // ignore
-      }
+      } catch {}
     }
     return 'prompt';
   }
-
   const bridge = getLegacyNativeBridge();
   if (bridge?.requestPermission) {
     const res = await bridge.requestPermission('notifications').catch(() => null);
     if (res === true || res === 'granted') return 'granted';
     if (res === false || res === 'denied') return 'denied';
   }
-
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return 'unsupported';
-  }
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   if (Notification.permission === 'granted') return 'granted';
   if (Notification.permission === 'denied') return 'denied';
-
   try {
     const result = await Notification.requestPermission();
-    return result === 'granted'
-      ? 'granted'
-      : result === 'denied'
-        ? 'denied'
-        : 'prompt';
+    return result === 'granted' ? 'granted' : result === 'denied' ? 'denied' : 'prompt';
   } catch {
     const fallback = window.Notification.permission as NotificationPermission;
-    return fallback === 'granted'
-      ? 'granted'
-      : fallback === 'denied'
-        ? 'denied'
-        : 'prompt';
+    return fallback === 'granted' ? 'granted' : fallback === 'denied' ? 'denied' : 'prompt';
   }
 }
 
 async function ensureNativeAdhanChannels() {
-  if (!isNativeCapacitorAndroid() || !Capacitor.isPluginAvailable('LocalNotifications')) {
-    return;
-  }
+  if (!isNativeCapacitorAndroid() || !Capacitor.isPluginAvailable('LocalNotifications')) return;
   try {
     await LocalNotifications.createChannel({
       id: 'alzahabi_adhan_channel',
@@ -908,9 +804,7 @@ async function ensureNativeAdhanChannels() {
       vibration: true,
       sound: 'adhan.mp3',
     });
-  } catch {
-    // ignore channel creation errors
-  }
+  } catch {}
 }
 
 export const CAIRO_DEFAULT_COORDS = {
@@ -929,18 +823,10 @@ export const BENI_SUEF_COORDS = {
 
 export async function openNativeNotificationSettings(): Promise<void> {
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.openNotificationSettings?.();
-      return;
-    } catch {
-      // fall through
-    }
+    try { await SystemPermissions.openNotificationSettings?.(); return; } catch {}
   }
   if (isNativeCapacitorAndroid()) {
-    await launchAndroidSettingIntent(
-      'android.settings.APP_NOTIFICATION_SETTINGS',
-      'package:com.alzahabi.adhan.app',
-    );
+    await launchAndroidSettingIntent('android.settings.APP_NOTIFICATION_SETTINGS', 'package:com.alzahabi.adhan.app');
     return;
   }
   await openNativeOrBrowserSettings();
@@ -948,14 +834,7 @@ export async function openNativeNotificationSettings(): Promise<void> {
 
 export function getMilitaryRequiredKeys(): AdhanSixPermissionKey[] {
   if (isNativeCapacitorAndroid()) {
-    return [
-      'notifications',
-      'location',
-      'exactAlarm',
-      'battery',
-      'overlay',
-      'backgroundActivity',
-    ];
+    return ['notifications', 'location', 'exactAlarm', 'battery', 'overlay', 'backgroundActivity'];
   }
   if (isNativeCapacitorIos()) {
     return ['notifications', 'location', 'backgroundActivity'];
@@ -963,17 +842,13 @@ export function getMilitaryRequiredKeys(): AdhanSixPermissionKey[] {
   return ['notifications'];
 }
 
-export function areMilitaryAdhanPermissionsGranted(
-  snap: RealPermissionSnapshot | null,
-): boolean {
+export function areMilitaryAdhanPermissionsGranted(snap: RealPermissionSnapshot | null): boolean {
   if (!snap) return false;
   const required = getMilitaryRequiredKeys();
   return required.every((key) => Boolean(snap[key]?.granted));
 }
 
-export function areFirstFourAdhanPermissionsGranted(
-  snap: RealPermissionSnapshot | null,
-): boolean {
+export function areFirstFourAdhanPermissionsGranted(snap: RealPermissionSnapshot | null): boolean {
   return areMilitaryAdhanPermissionsGranted(snap);
 }
 
@@ -986,55 +861,31 @@ const ADHAN_SIX_LABELS_AR: Record<AdhanSixPermissionKey, string> = {
   location: 'الموقع',
 };
 
-export function getMissingAdhanPermissionsList(
-  snap: RealPermissionSnapshot | null,
-): Array<{key: AdhanSixPermissionKey; labelAr: string}> {
+export function getMissingAdhanPermissionsList(snap: RealPermissionSnapshot | null): Array<{key: AdhanSixPermissionKey; labelAr: string}> {
   if (!snap) return [];
   const keys: AdhanSixPermissionKey[] = isNativeCapacitorAndroid()
-    ? [
-        'notifications',
-        'exactAlarm',
-        'overlay',
-        'battery',
-        'backgroundActivity',
-        'location',
-      ]
+    ? ['notifications', 'exactAlarm', 'overlay', 'battery', 'backgroundActivity', 'location']
     : isNativeCapacitorIos()
       ? ['notifications', 'backgroundActivity', 'location']
       : ['notifications', 'location'];
-  return keys
-    .filter((key) => !snap[key]?.granted)
-    .map((key) => ({key, labelAr: ADHAN_SIX_LABELS_AR[key]}));
+  return keys.filter((key) => !snap[key]?.granted).map((key) => ({key, labelAr: ADHAN_SIX_LABELS_AR[key]}));
 }
 
 export async function openNativeLocationSettings(): Promise<void> {
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.openLocationSettings?.();
-      return;
-    } catch {
-      // fall through
-    }
+    try { await SystemPermissions.openLocationSettings?.(); return; } catch {}
   }
   await openNativeOrBrowserSettings();
 }
 
 export async function openNativeBackgroundSettings(): Promise<void> {
+  // المستخدم داس بنفسه على زرار الخلفية - سجل ده
+  markBackgroundConfirmedByUser();
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.openBackgroundSettings?.();
-      return;
-    } catch {
-      // fall through
-    }
+    try { await SystemPermissions.openBackgroundSettings?.(); return; } catch {}
   }
   if (hasAdhanNativeIosPlugin()) {
-    try {
-      await AdhanNativeIos.openAppSettings();
-      return;
-    } catch {
-      // fall through
-    }
+    try { await AdhanNativeIos.openAppSettings(); return; } catch {}
   }
   if (typeof navigator !== 'undefined' && 'storage' in navigator && typeof navigator.storage?.persist === 'function') {
     await navigator.storage.persist().catch(() => false);
@@ -1044,112 +895,64 @@ export async function openNativeBackgroundSettings(): Promise<void> {
 
 export async function openNativeBootAutostartSettings(): Promise<void> {
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.openBootAutostartSettings?.();
-      return;
-    } catch {
-      // fall through
-    }
+    try { await SystemPermissions.openBootAutostartSettings?.(); return; } catch {}
   }
   await openNativeOrBrowserSettings();
 }
 
-export async function requestRealLocationPermission(
-  onSuccessCoords?: (coords: {latitude: number; longitude: number}) => void,
-): Promise<RealPermissionStatus> {
+export async function requestRealLocationPermission(onSuccessCoords?: (coords: {latitude: number; longitude: number}) => void): Promise<RealPermissionStatus> {
   if (isNativeCapacitor()) {
     try {
       if (hasAdhanNativeIosPlugin()) {
         try {
           const iosLoc = await AdhanNativeIos.requestLocationAlways();
-          if (!iosLoc.granted && iosLoc.status === 'denied') {
-            return 'denied';
-          }
-        } catch {
-          // fall through to Geolocation
-        }
+          if (!iosLoc.granted && iosLoc.status === 'denied') return 'denied';
+        } catch {}
       }
-
       if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
         try {
           const sysRes = await SystemPermissions.requestFineLocationPermission?.();
           if (sysRes?.fineLocation === 'granted' || sysRes?.location === 'granted') {
             if (onSuccessCoords && Capacitor.isPluginAvailable('Geolocation')) {
               try {
-                const pos = await Geolocation.getCurrentPosition({
-                  enableHighAccuracy: true,
-                  timeout: 9000,
-                });
-                onSuccessCoords({
-                  latitude: pos.coords.latitude,
-                  longitude: pos.coords.longitude,
-                });
-              } catch {
-                // ignore GPS fix timeout
-              }
+                const pos = await Geolocation.getCurrentPosition({enableHighAccuracy: true, timeout: 9000});
+                onSuccessCoords({latitude: pos.coords.latitude, longitude: pos.coords.longitude});
+              } catch {}
             }
             return 'granted';
           }
-        } catch {
-          // fall through to Geolocation plugin
-        }
+        } catch {}
       }
-
-      const res = await Geolocation.requestPermissions({
-        permissions: ['location', 'coarseLocation'],
-      });
+      const res = await Geolocation.requestPermissions({permissions: ['location', 'coarseLocation']});
       const granted = res.location === 'granted';
       if (granted) {
         if (onSuccessCoords) {
           try {
-            const pos = await Geolocation.getCurrentPosition({
-              enableHighAccuracy: true,
-              timeout: 9000,
-            });
-            onSuccessCoords({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-            });
-          } catch {
-            // ignore GPS fix timeout
-          }
+            const pos = await Geolocation.getCurrentPosition({enableHighAccuracy: true, timeout: 9000});
+            onSuccessCoords({latitude: pos.coords.latitude, longitude: pos.coords.longitude});
+          } catch {}
         }
         return 'granted';
       }
-      if (res.location === 'denied') {
-        return 'denied';
-      }
+      if (res.location === 'denied') return 'denied';
       return 'prompt';
-    } catch {
-      return 'prompt';
-    }
+    } catch { return 'prompt'; }
   }
-
   const bridge = getLegacyNativeBridge();
   if (bridge?.requestPermission) {
     const res = await bridge.requestPermission('location').catch(() => null);
     if (res === true || res === 'granted') return 'granted';
     if (res === false || res === 'denied') return 'denied';
   }
-
-  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-    return 'unsupported';
-  }
-
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return 'unsupported';
   return new Promise<RealPermissionStatus>((resolve) => {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        onSuccessCoords?.({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        });
+        onSuccessCoords?.({latitude: pos.coords.latitude, longitude: pos.coords.longitude});
         resolve('granted');
       },
       async (err) => {
-        if (err && err.code === 1) {
-          resolve('denied');
-          return;
-        }
+        if (err && err.code === 1) { resolve('denied'); return; }
         const geoState = await queryBrowserPermission('geolocation');
         if (geoState === 'granted') resolve('granted');
         else if (geoState === 'denied') resolve('denied');
@@ -1160,120 +963,42 @@ export async function requestRealLocationPermission(
   });
 }
 
-// =========================================================================
-// دوال الاستدعاء المباشر لكود Native Java عبر بلاجن IslamiSettings
-// =========================================================================
-
-/**
- * 1. فتح إعدادات تحسين البطارية (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
- * باستخدام Intent حقيقي من MainActivity.java
- */
 export async function openNativeBatterySettings(): Promise<void> {
-  try {
-    if ('vibrate' in navigator) navigator.vibrate(35);
-  } catch {
-    // ignore
-  }
-
+  try { if ('vibrate' in navigator) navigator.vibrate(35); } catch {}
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.requestBatteryOptimization();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await SystemPermissions.requestBatteryOptimization(); return; } catch {}
   }
-
   if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    try {
-      await IslamiSettings.openBatterySettings();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await IslamiSettings.openBatterySettings(); return; } catch {}
   }
-
-  await launchAndroidSettingIntent(
-    'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS',
-    'package:com.alzahabi.adhan.app',
-  );
+  await launchAndroidSettingIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS', 'package:com.alzahabi.adhan.app');
 }
 
-/**
- * 2. فتح إعدادات المنبه الدقيق (ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
- */
 export async function openNativeExactAlarmSettings(): Promise<void> {
-  try {
-    if ('vibrate' in navigator) navigator.vibrate(35);
-  } catch {
-    // ignore
-  }
-
+  // المستخدم داس بنفسه على زرار المنبه - سجل ده
+  markExactAlarmConfirmedByUser();
+  try { if ('vibrate' in navigator) navigator.vibrate(35); } catch {}
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.requestExactAlarmPermission();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await SystemPermissions.requestExactAlarmPermission(); return; } catch {}
   }
-
   if (isNativeCapacitorAndroid() && Capacitor.isPluginAvailable('LocalNotifications')) {
-    try {
-      await LocalNotifications.changeExactNotificationSetting();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await LocalNotifications.changeExactNotificationSetting(); return; } catch {}
   }
-
   if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    try {
-      await IslamiSettings.openExactAlarmSettings();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await IslamiSettings.openExactAlarmSettings(); return; } catch {}
   }
-
-  await launchAndroidSettingIntent(
-    'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-    'package:com.alzahabi.adhan.app',
-  );
+  await launchAndroidSettingIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM', 'package:com.alzahabi.adhan.app');
 }
 
-/**
- * 3. فتح إعدادات الظهور فوق التطبيقات (ACTION_MANAGE_OVERLAY_PERMISSION)
- */
 export async function openNativeOverlaySettings(): Promise<void> {
-  try {
-    if ('vibrate' in navigator) navigator.vibrate(35);
-  } catch {
-    // ignore
-  }
-
+  try { if ('vibrate' in navigator) navigator.vibrate(35); } catch {}
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.requestOverlayPermission();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await SystemPermissions.requestOverlayPermission(); return; } catch {}
   }
-
   if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    try {
-      await IslamiSettings.openOverlaySettings();
-      return;
-    } catch {
-      // fallback
-    }
+    try { await IslamiSettings.openOverlaySettings(); return; } catch {}
   }
-
-  await launchAndroidSettingIntent(
-    'android.settings.action.MANAGE_OVERLAY_PERMISSION',
-    'package:com.alzahabi.adhan.app',
-  );
+  await launchAndroidSettingIntent('android.settings.action.MANAGE_OVERLAY_PERMISSION', 'package:com.alzahabi.adhan.app');
 }
 
 export async function requestRealExactAlarmPermission(): Promise<RealPermissionStatus> {
@@ -1299,18 +1024,14 @@ export async function requestRealDoNotDisturbPermission(): Promise<RealPermissio
     try {
       const snap = await SystemPermissions.requestDoNotDisturbPermission();
       return normalizeBridgeStatus(snap.doNotDisturb) || 'prompt';
-    } catch {
-      return 'prompt';
-    }
+    } catch { return 'prompt'; }
   }
-
   const bridge = getLegacyNativeBridge();
   if (bridge?.requestPermission) {
     const res = await bridge.requestPermission('doNotDisturb').catch(() => null);
     if (res === true || res === 'granted') return 'granted';
     if (res === false || res === 'denied') return 'denied';
   }
-
   return isNativeCapacitorAndroid() ? 'prompt' : 'unsupported';
 }
 
@@ -1333,26 +1054,19 @@ export function clearLegacyPermissionStorageFlags(): void {
   try {
     window.localStorage.removeItem(FIRST_RUN_WIZARD_STORAGE_KEY);
     window.localStorage.removeItem('permissions_done');
-  } catch {
-    // ignore
-  }
+    // FIX: امسح تأكيدات المنبه والخلفية كمان - عشان أول مرة يبقوا أحمر
+    window.localStorage.removeItem(EXACT_ALARM_CONFIRMED_KEY);
+    window.localStorage.removeItem(BACKGROUND_CONFIRMED_KEY);
+  } catch {}
 }
 
-export async function areAllRequiredPermissionsRealGranted(): Promise<{
-  allGranted: boolean;
-  snapshot: RealPermissionSnapshot;
-}> {
+export async function areAllRequiredPermissionsRealGranted(): Promise<{allGranted: boolean; snapshot: RealPermissionSnapshot}> {
   clearLegacyPermissionStorageFlags();
   if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.clearLegacyFlagsAndCheck?.();
-    } catch {
-      // ignore
-    }
+    try { await SystemPermissions.clearLegacyFlagsAndCheck?.(); } catch {}
   }
   const snapshot = await readRealPermissionsSnapshot();
   if (!isNativeCapacitorAndroid()) {
-    // Non-Android web/desktop preview doesn't have Android special OS permissions
     return {allGranted: true, snapshot};
   }
   const allGranted = areMilitaryAdhanPermissionsGranted(snapshot);
@@ -1364,32 +1078,19 @@ export async function getFirstRunWizardCompleted(): Promise<boolean> {
   return allGranted;
 }
 
-export async function setFirstRunWizardCompleted(
-  _completed: boolean,
-): Promise<void> {
+export async function setFirstRunWizardCompleted(_completed: boolean): Promise<void> {
   clearLegacyPermissionStorageFlags();
   if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.setFirstRunWizardCompleted?.({completed: true});
-    } catch {
-      // ignore
-    }
+    try { await SystemPermissions.setFirstRunWizardCompleted?.({completed: true}); } catch {}
   }
 }
 
 export async function requestFullScreenIntentIfNeeded(): Promise<void> {
   if (!isNativeCapacitorAndroid() || !hasSystemPermissionsPlugin()) return;
-  try {
-    await SystemPermissions.requestFullScreenIntentPermission?.();
-  } catch {
-    // ignore
-  }
+  try { await SystemPermissions.requestFullScreenIntentPermission?.(); } catch {}
 }
 
-export async function openAdhanPermissionSystemPage(
-  key: AdhanSixPermissionKey,
-  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
-): Promise<RealPermissionSnapshot> {
+export async function openAdhanPermissionSystemPage(key: AdhanSixPermissionKey, onGpsCoords?: (coords: {latitude: number; longitude: number}) => void): Promise<RealPermissionSnapshot> {
   switch (key) {
     case 'notifications': {
       const current = await readRealPermissionsSnapshot();
@@ -1398,28 +1099,17 @@ export async function openAdhanPermissionSystemPage(
           await openNativeNotificationSettings();
         } else {
           const reqStatus = await requestRealNotificationPermission();
-          if (
-            reqStatus !== 'granted' &&
-            (isNativeCapacitorAndroid() || isNativeCapacitorIos())
-          ) {
+          if (reqStatus !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
             await openNativeNotificationSettings();
           }
         }
       }
       break;
     }
-    case 'exactAlarm':
-      await openNativeExactAlarmSettings();
-      break;
-    case 'overlay':
-      await openNativeOverlaySettings();
-      break;
-    case 'battery':
-      await openNativeBatterySettings();
-      break;
-    case 'backgroundActivity':
-      await openNativeBackgroundSettings();
-      break;
+    case 'exactAlarm': await openNativeExactAlarmSettings(); break;
+    case 'overlay': await openNativeOverlaySettings(); break;
+    case 'battery': await openNativeBatterySettings(); break;
+    case 'backgroundActivity': await openNativeBackgroundSettings(); break;
     case 'location': {
       const res = await requestRealLocationPermission(onGpsCoords);
       if (res !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) {
@@ -1431,112 +1121,50 @@ export async function openAdhanPermissionSystemPage(
   return readRealPermissionsSnapshot();
 }
 
-export async function requestPermissionByKey(
-  key: AppPermissionKey,
-  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
-): Promise<RealPermissionStatus> {
+export async function requestPermissionByKey(key: AppPermissionKey, onGpsCoords?: (coords: {latitude: number; longitude: number}) => void): Promise<RealPermissionStatus> {
   const snap = await readRealPermissionsSnapshot();
   if (snap[key]?.status === 'denied') {
-    if (key === 'notifications') {
-      await openNativeNotificationSettings();
-    } else if (key === 'location') {
-      await openNativeLocationSettings();
-    } else if (key === 'backgroundActivity') {
-      await openNativeBackgroundSettings();
-    } else if (key === 'bootCompleted') {
-      await openNativeBootAutostartSettings();
-    } else {
-      await openNativeOrBrowserSettings();
-    }
+    if (key === 'notifications') { await openNativeNotificationSettings(); }
+    else if (key === 'location') { await openNativeLocationSettings(); }
+    else if (key === 'backgroundActivity') { await openNativeBackgroundSettings(); }
+    else if (key === 'bootCompleted') { await openNativeBootAutostartSettings(); }
+    else { await openNativeOrBrowserSettings(); }
     return (await readRealPermissionsSnapshot())[key].status;
   }
-
   let res: RealPermissionStatus = 'prompt';
   switch (key) {
-    case 'notifications':
-      res = await requestRealNotificationPermission();
-      break;
-    case 'location':
-      res = await requestRealLocationPermission(onGpsCoords);
-      break;
-    case 'exactAlarm':
-      res = await requestRealExactAlarmPermission();
-      break;
-    case 'backgroundActivity':
-      res = await requestRealBackgroundActivityPermission();
-      break;
-    case 'battery':
-      res = await requestRealBatteryPersistencePermission();
-      break;
-    case 'bootCompleted':
-      res = await requestRealBootCompletedPermission();
-      break;
-    case 'overlay':
-      res = await requestRealOverlayPermission();
-      break;
-    case 'doNotDisturb':
-      res = await requestRealDoNotDisturbPermission();
-      break;
+    case 'notifications': res = await requestRealNotificationPermission(); break;
+    case 'location': res = await requestRealLocationPermission(onGpsCoords); break;
+    case 'exactAlarm': res = await requestRealExactAlarmPermission(); break;
+    case 'backgroundActivity': res = await requestRealBackgroundActivityPermission(); break;
+    case 'battery': res = await requestRealBatteryPersistencePermission(); break;
+    case 'bootCompleted': res = await requestRealBootCompletedPermission(); break;
+    case 'overlay': res = await requestRealOverlayPermission(); break;
+    case 'doNotDisturb': res = await requestRealDoNotDisturbPermission(); break;
   }
-
-  if (res === 'denied') {
-    await openNativeOrBrowserSettings();
-  }
+  if (res === 'denied') { await openNativeOrBrowserSettings(); }
   return res;
 }
 
-export async function requestAllRealPermissions(
-  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
-): Promise<RealPermissionSnapshot> {
-  // 1. السماح بالإشعارات (نظام أندرويد / آيفون / المتصفح)
-  try {
-    await requestRealNotificationPermission();
-  } catch {
-    // non-blocking
-  }
-
-  // 2. السماح بالموقع الجغرافي (نظام أندرويد / آيفون / المتصفح)
-  try {
-    await requestRealLocationPermission(onGpsCoords);
-  } catch {
-    // non-blocking
-  }
-
-  // 3. استمرارية التخزين والتشغيل في الخلفية على الويب/PWA
-  if (
-    typeof navigator !== 'undefined' &&
-    'storage' in navigator &&
-    typeof navigator.storage?.persist === 'function'
-  ) {
+export async function requestAllRealPermissions(onGpsCoords?: (coords: {latitude: number; longitude: number}) => void): Promise<RealPermissionSnapshot> {
+  try { await requestRealNotificationPermission(); } catch {}
+  try { await requestRealLocationPermission(onGpsCoords); } catch {}
+  if (typeof navigator !== 'undefined' && 'storage' in navigator && typeof navigator.storage?.persist === 'function') {
     await navigator.storage.persist().catch(() => false);
   }
-
-  // 4. أذونات أندرويد الحقيقية للمنبه الدقيق والخلفية والوضع الصامت
   if (isNativeCapacitorAndroid()) {
     try {
       const current = await readRealPermissionsSnapshot();
-      if (!current.exactAlarm.granted) {
-        await openNativeExactAlarmSettings().catch(() => {});
-      }
-      if (!current.battery.granted) {
-        await openNativeBatterySettings().catch(() => {});
-      }
-      if (!current.doNotDisturb.granted) {
-        await requestRealDoNotDisturbPermission().catch(() => {});
-      }
-      if (!current.overlay.granted) {
-        await openNativeOverlaySettings().catch(() => {});
-      }
-    } catch {
-      // non-blocking
-    }
+      if (!current.exactAlarm.granted) { await openNativeExactAlarmSettings().catch(() => {}); }
+      if (!current.battery.granted) { await openNativeBatterySettings().catch(() => {}); }
+      if (!current.doNotDisturb.granted) { await requestRealDoNotDisturbPermission().catch(() => {}); }
+      if (!current.overlay.granted) { await openNativeOverlaySettings().catch(() => {}); }
+    } catch {}
   }
-
   const bridge = getLegacyNativeBridge();
   if (bridge?.requestAllPermissions) {
     await bridge.requestAllPermissions().catch(() => undefined);
   }
-
   return readRealPermissionsSnapshot();
 }
 
@@ -1544,128 +1172,61 @@ export const LOCATION_SAVED_ONCE_KEY = 'alzahabi_location_saved_once_v1';
 
 export function hasSavedLocationOnce(): boolean {
   if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(LOCATION_SAVED_ONCE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  try { return window.localStorage.getItem(LOCATION_SAVED_ONCE_KEY) === '1'; } catch { return false; }
 }
 
 export function markLocationSavedOnce(): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LOCATION_SAVED_ONCE_KEY, '1');
-  } catch {
-    // ignore storage limits
-  }
+  try { window.localStorage.setItem(LOCATION_SAVED_ONCE_KEY, '1'); } catch {}
 }
 
-export async function captureLocationOnceIfNeeded(
-  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void,
-): Promise<RealPermissionStatus> {
-  if (hasSavedLocationOnce()) {
-    return 'granted';
-  }
+export async function captureLocationOnceIfNeeded(onGpsCoords?: (coords: {latitude: number; longitude: number}) => void): Promise<RealPermissionStatus> {
+  if (hasSavedLocationOnce()) return 'granted';
   let captured = false;
   const status = await requestRealLocationPermission((coords) => {
     captured = true;
     markLocationSavedOnce();
     onGpsCoords?.(coords);
   });
-  if (status === 'granted' && !captured) {
-    markLocationSavedOnce();
-  }
+  if (status === 'granted' && !captured) { markLocationSavedOnce(); }
   return status;
 }
 
-/**
- * طلب الأذونات الخمسة الخاصة بقسم الأذان فقط عند الضغط على «تشغيل الأذان»:
- * ١. الإشعارات
- * ٢. المنبه الدقيق
- * ٣. تجاهل تحسين البطارية
- * ٤. التشغيل بعد إعادة التشغيل
- * ٥. العمل في الخلفية
- * + حفظ الموقع مرة واحدة فقط عند أول تشغيل
- */
-export async function requestAdhanCorePermissions(opts?: {
-  onGpsCoords?: (coords: {latitude: number; longitude: number}) => void;
-}): Promise<RealPermissionSnapshot> {
-  // 1. الإشعارات
-  try {
-    await requestRealNotificationPermission();
-  } catch {
-    // non-blocking
-  }
-
-  // أخذ الموقع مرة واحدة فقط وحفظه لحساب مواقيت الصلاة محلياً بدون نت
+export async function requestAdhanCorePermissions(opts?: {onGpsCoords?: (coords: {latitude: number; longitude: number}) => void}): Promise<RealPermissionSnapshot> {
+  try { await requestRealNotificationPermission(); } catch {}
   if (!hasSavedLocationOnce()) {
-    try {
-      await captureLocationOnceIfNeeded(opts?.onGpsCoords);
-    } catch {
-      // non-blocking
-    }
+    try { await captureLocationOnceIfNeeded(opts?.onGpsCoords); } catch {}
   }
-
-  // 4 & 5. التشغيل بعد إعادة التشغيل + العمل في الخلفية (تخزين دائم + خدمة الخلفية الأصلية)
-  if (
-    typeof navigator !== 'undefined' &&
-    'storage' in navigator &&
-    typeof navigator.storage?.persist === 'function'
-  ) {
+  if (typeof navigator !== 'undefined' && 'storage' in navigator && typeof navigator.storage?.persist === 'function') {
     await navigator.storage.persist().catch(() => false);
   }
-
-  // 2 & 3. المنبه الدقيق + تجاهل تحسين البطارية على أندرويد
   if (isNativeCapacitorAndroid()) {
     try {
       const current = await readRealPermissionsSnapshot();
-      if (!current.exactAlarm.granted) {
-        await openNativeExactAlarmSettings().catch(() => {});
-      }
-      if (!current.battery.granted) {
-        await openNativeBatterySettings().catch(() => {});
-      }
-    } catch {
-      // non-blocking
-    }
+      if (!current.exactAlarm.granted) { await openNativeExactAlarmSettings().catch(() => {}); }
+      if (!current.battery.granted) { await openNativeBatterySettings().catch(() => {}); }
+    } catch {}
   }
-
   const bridge = getLegacyNativeBridge();
   if (bridge?.requestAllPermissions) {
     await bridge.requestAllPermissions().catch(() => undefined);
   }
-
   return readRealPermissionsSnapshot();
 }
 
 export async function openNativeOrBrowserSettings(): Promise<boolean> {
-  const appWithOptionalSettings = App as unknown as {
-    openAppSettings?: () => Promise<void>;
-    openUrl?: (opts: {url: string}) => Promise<{completed?: boolean}>;
-  };
+  const appWithOptionalSettings = App as unknown as {openAppSettings?: () => Promise<void>; openUrl?: (opts: {url: string}) => Promise<{completed?: boolean}>};
   if (isNativeCapacitor() && typeof appWithOptionalSettings.openAppSettings === 'function') {
-    try {
-      await appWithOptionalSettings.openAppSettings();
-      return true;
-    } catch {
-      // fall through
-    }
+    try { await appWithOptionalSettings.openAppSettings(); return true; } catch {}
   }
   if (hasAdhanNativeIosPlugin()) {
     try {
       const iosOpened = await AdhanNativeIos.openAppSettings();
       if (iosOpened?.opened) return true;
-    } catch {
-      // fall through
-    }
+    } catch {}
   }
   if (hasSystemPermissionsPlugin()) {
-    try {
-      await SystemPermissions.openAppSettings();
-      return true;
-    } catch {
-      // fall through
-    }
+    try { await SystemPermissions.openAppSettings(); return true; } catch {}
   }
   if (isNativeCapacitor()) {
     try {
@@ -1673,18 +1234,14 @@ export async function openNativeOrBrowserSettings(): Promise<boolean> {
         await appWithOptionalSettings.openUrl({url: 'app-settings:'});
         return true;
       }
-    } catch {
-      // fall through
-    }
+    } catch {}
   }
   const bridge = getLegacyNativeBridge();
   if (bridge?.openAppSettings) {
     try {
       const opened = await bridge.openAppSettings();
       if (opened) return true;
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
   return false;
 }
@@ -1696,65 +1253,25 @@ export const OPEN_SETTINGS_STEPS_AR = [
   '٤. على الكمبيوتر (Windows / Mac): تأكد من السماح بإشعارات النظام للتطبيق وسيعمل في شريط المهام تلقائيًا.',
 ];
 
-/**
- * فتح روابط الـ Intent الخاصة بإعدادات أندرويد
- * يمرر أولاً عبر البلاجن الحقيقي ثم عبر روابط الـ Intent
- */
-export async function launchAndroidSettingIntent(
-  action: string,
-  dataUri?: string,
-): Promise<void> {
+export async function launchAndroidSettingIntent(action: string, dataUri?: string): Promise<void> {
   if (typeof window === 'undefined' || !isNativeCapacitor()) return;
-
-  try {
-    if ('vibrate' in navigator) {
-      navigator.vibrate(35);
-    }
-  } catch {
-    // ignore
-  }
-
-  // إذا كان التطبيق يعمل في بيئة أندرويد وكان البلاجن متوفراً: نوجه إلى دالة Intent الأصلية فوراً
+  try { if ('vibrate' in navigator) navigator.vibrate(35); } catch {}
   if (isNativeCapacitorAndroid() && hasIslamiSettingsPlugin()) {
-    if (action.includes('REQUEST_SCHEDULE_EXACT_ALARM')) {
-      await IslamiSettings.openExactAlarmSettings();
-      return;
-    }
-    if (
-      action.includes('IGNORE_BATTERY_OPTIMIZATION') ||
-      action.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')
-    ) {
-      await IslamiSettings.openBatterySettings();
-      return;
-    }
-    if (action.includes('MANAGE_OVERLAY_PERMISSION')) {
-      await IslamiSettings.openOverlaySettings();
-      return;
-    }
+    if (action.includes('REQUEST_SCHEDULE_EXACT_ALARM')) { await IslamiSettings.openExactAlarmSettings(); return; }
+    if (action.includes('IGNORE_BATTERY_OPTIMIZATION') || action.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')) { await IslamiSettings.openBatterySettings(); return; }
+    if (action.includes('MANAGE_OVERLAY_PERMISSION')) { await IslamiSettings.openOverlaySettings(); return; }
   }
-
   const packageData = dataUri || 'package:com.alzahabi.adhan.app';
   const intentUrlWithData = `intent:#Intent;action=${action};data=${packageData};end`;
   const intentUrlPlain = `intent:#Intent;action=${action};end`;
-
   let opened = false;
-
-  // 1. تجربة Capacitor App.openUrl مع الـ Intent
   try {
-    const appAny = App as unknown as {
-      openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>;
-    };
+    const appAny = App as unknown as {openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>};
     if (typeof appAny.openUrl === 'function') {
       const res = await appAny.openUrl({url: intentUrlWithData});
-      if (res?.completed !== false) {
-        opened = true;
-      }
+      if (res?.completed !== false) { opened = true; }
     }
-  } catch {
-    opened = false;
-  }
-
-  // 2. بديل: محاكاة النقر على رابط Intent
+  } catch { opened = false; }
   if (!opened) {
     try {
       const a = document.createElement('a');
@@ -1764,43 +1281,23 @@ export async function launchAndroidSettingIntent(
       a.click();
       document.body.removeChild(a);
       opened = true;
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
-
-  // 3. بديل: window.location
   if (!opened) {
-    try {
-      window.location.assign(intentUrlWithData);
-      opened = true;
-    } catch {
-      try {
-        window.location.href = intentUrlWithData;
-        opened = true;
-      } catch {
-        try {
-          window.location.href = intentUrlPlain;
-        } catch {
-          // ignore
-        }
+    try { window.location.assign(intentUrlWithData); opened = true; } catch {
+      try { window.location.href = intentUrlWithData; opened = true; } catch {
+        try { window.location.href = intentUrlPlain; } catch {}
       }
     }
   }
-
-  // 4. في حال لم تفتح صفحة الإعدادات الخاصة، افتح إعدادات التطبيق العامة
   window.setTimeout(async () => {
     try {
-      const appAny = App as unknown as {
-        openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>;
-      };
+      const appAny = App as unknown as {openUrl?: (opts: {url: string}) => Promise<{completed: boolean}>};
       if (typeof appAny.openUrl === 'function') {
         await appAny.openUrl({url: 'app-settings:'});
       } else {
         window.location.href = 'app-settings:';
       }
-    } catch {
-      void openNativeOrBrowserSettings();
-    }
+    } catch { void openNativeOrBrowserSettings(); }
   }, 600);
-}
+  }
