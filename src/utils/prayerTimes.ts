@@ -206,8 +206,6 @@ export function computeDailyPrayerData(
     isha: resolveKeyTime(todayTimes.isha, 'isha'),
   };
 
-  // Determine next prayer strictly among Fajr, Dhuhr, Asr, Maghrib, Isha (and Sunrise if before Sunrise)
-  // Actually showing Sunrise as next marker or Fajr/Dhuhr/Asr/Maghrib/Isha:
   let nextKey: PrayerKey | null = null;
   for (const k of keys) {
     if (timesMap[k].getTime() > now.getTime()) {
@@ -229,7 +227,6 @@ export function computeDailyPrayerData(
         ? timesMap[keys[idx - 1]]
         : resolveKeyTime(yesterdayTimes.isha, 'isha');
   } else {
-    // After Isha -> next is tomorrow's Fajr
     resolvedNextKey = 'fajr';
     nextTime = resolveKeyTime(tomorrowTimes.fajr, 'fajr');
     prevTime = timesMap.isha;
@@ -288,10 +285,6 @@ export function computeDistanceToKaabaKm(latitude: number, longitude: number): n
   return Math.round(R * c);
 }
 
-/**
- * Computes Islamic night midpoint & start of the Last Third of the Night (Qiyam al-Layl)
- * for the night between Maghrib and next Fajr (works 100% offline via local astronomical calculation).
- */
 export function computeQiyamAlLaylTime(
   latitude: number,
   longitude: number,
@@ -413,10 +406,6 @@ function buildMonthArray(
   return list;
 }
 
-/**
- * Precomputes and saves 30 days ahead of Prayer Times for the user's city,
- * Cairo (القاهرة), and Beni Suef (بني سويف) in localStorage + IndexedDB + CacheStorage.
- */
 export function precomputeMonthlyPrayerCache(
   latitude: number,
   longitude: number,
@@ -508,3 +497,56 @@ export async function hydrateMonthlyPrayerCacheFromIdb(): Promise<SavedMonthlyPr
   }
   return fromIdb;
 }
+
+// ===== FIX: موقع تلقائي بالـ GPS فقط - من غير نت - ومن غير بني مزار =====
+export const LOCATION_STORAGE_KEY = 'alzahabi_user_location_v1';
+export const LOCATION_ASKED_KEY = 'alzahabi_location_asked_v1';
+
+export interface UserLocation {
+  latitude: number;
+  longitude: number;
+  city: string;
+  source: 'gps' | 'saved';
+}
+
+function readSavedLocation(): UserLocation | null {
+  try {
+    const raw = window.localStorage.getItem(LOCATION_STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') return null;
+    return p as UserLocation;
+  } catch { return null; }
+}
+
+function saveLocation(loc: UserLocation) {
+  try { window.localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(loc)); } catch {}
+  try { window.localStorage.setItem(LOCATION_ASKED_KEY, '1'); } catch {}
+}
+
+function getGpsOnce(): Promise<{latitude: number; longitude: number}> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) { reject(new Error('no-geolocation')); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({latitude: pos.coords.latitude, longitude: pos.coords.longitude}),
+      (err) => reject(err),
+      {enableHighAccuracy: true, timeout: 10000, maximumAge: 0},
+    );
+  });
+}
+
+export async function getUserLocationAuto(): Promise<UserLocation | null> {
+  const saved = readSavedLocation();
+  if (saved) return saved;
+  if (typeof navigator !== 'undefined' && 'onLine' in navigator && !navigator.onLine) {
+    return null;
+  }
+  try {
+    const gps = await getGpsOnce();
+    const loc: UserLocation = {...gps, city: 'موقعي الحالي', source: 'gps'};
+    saveLocation(loc);
+    return loc;
+  } catch {
+    return null;
+  }
+    }
