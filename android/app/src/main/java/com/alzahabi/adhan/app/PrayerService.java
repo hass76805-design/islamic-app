@@ -31,15 +31,21 @@ public class PrayerService extends Service {
     public static void startSafely(Context context) {
         if (context == null) return;
         try {
-            Context appCtx = context.getApplicationContext();
-            NotificationManager nm = (NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) {
-                nm.cancel(FOREGROUND_NOTIFICATION_ID);
-            }
-            appCtx.stopService(new Intent(appCtx, PrayerService.class));
-            NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(appCtx);
-            NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(appCtx);
-        } catch (Exception ignored) {
+            final Context appCtx = context.getApplicationContext();
+            NativeAdhanSchedulerPlugin.runAsyncOnScheduler(() -> {
+                try {
+                    NotificationManager nm = (NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        nm.cancel(FOREGROUND_NOTIFICATION_ID);
+                    }
+                    appCtx.stopService(new Intent(appCtx, PrayerService.class));
+                    NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(appCtx);
+                    NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(appCtx);
+                } catch (Throwable ignored) {
+                    // Never crash on background restrictions
+                }
+            });
+        } catch (Throwable ignored) {
             // Never crash on background restrictions
         }
     }

@@ -801,6 +801,9 @@ async function startServer() {
         next(e);
       }
     });
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ok: false, reason: 'api_not_found'});
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');

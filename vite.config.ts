@@ -466,7 +466,7 @@ export default defineConfig(({command}) => {
     build: {
       sourcemap: false,
       cssCodeSplit: false,
-      assetsInlineLimit: 100 * 1024 * 1024,
+      assetsInlineLimit: 4096,
       rolldownOptions: {
         input: path.resolve(__dirname, 'index.vite.html'),
         output: {

@@ -57,6 +57,21 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     private static final String DEFAULT_SALAWAT_VOICE_ID = "salawat-alafasy";
     private static final int REQ_CODE_SALAWAT_ALARM = 771010;
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService SCHEDULER_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final String KEY_LEGACY_ALARMS_CLEANED = "legacy_alarms_cleaned_v2";
+
+    public static void runAsyncOnScheduler(Runnable task) {
+        if (task == null) return;
+        try {
+            SCHEDULER_EXECUTOR.execute(() -> {
+                try {
+                    task.run();
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static NativeAdhanSchedulerPlugin activeInstance;
     private static JSObject pendingFullScreenPayload;
@@ -375,7 +390,6 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         prefs.edit().putString(KEY_ALERTS_JSON, alertsJson).apply();
 
         int scheduled = scheduleAlertsFromStorage(ctx);
-        PrayerService.startSafely(ctx);
         JSObject ret = new JSObject();
         ret.put("scheduled", scheduled);
         call.resolve(ret);
@@ -821,9 +835,12 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             }
         }
         if (legacyBase > 0) {
-            for (int daySlot = 0; daySlot < 31; daySlot++) {
-                for (int p = 0; p < 5; p++) {
-                    cancelSingleAlarmByReqCode(ctx, am, daySlot * 1000 + legacyBase + p);
+            SharedPreferences sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            if (!sp.getBoolean(KEY_LEGACY_ALARMS_CLEANED, false)) {
+                for (int daySlot = 0; daySlot < 31; daySlot++) {
+                    for (int p = 0; p < 5; p++) {
+                        cancelSingleAlarmByReqCode(ctx, am, daySlot * 1000 + legacyBase + p);
+                    }
                 }
             }
         }
@@ -849,7 +866,10 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         cancelCategoryAlarms(ctx, "iqamah");
         cancelCategoryAlarms(ctx, "post-adhan-dua");
         cancelCategoryAlarms(ctx, "qiyam");
-        prefs.edit().putString(KEY_SCHEDULED_IDS, "[]").apply();
+        prefs.edit()
+            .putString(KEY_SCHEDULED_IDS, "[]")
+            .putBoolean(KEY_LEGACY_ALARMS_CLEANED, true)
+            .apply();
     }
 
     public static int scheduleAlertsFromStorage(Context ctx) {

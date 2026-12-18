@@ -21,7 +21,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(NativeAdhanSchedulerPlugin.class);
             registerPlugin(AppUpdaterPlugin.class);
             registerPlugin(com.islami.MainActivity.IslamiSettingsPlugin.class);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
 
         super.onCreate(savedInstanceState);
@@ -31,17 +31,17 @@ public class MainActivity extends BridgeActivity {
             if (prefs.getBoolean(KEY_IS_FIRST_RUN, true)) {
                 prefs.edit().putBoolean(KEY_IS_FIRST_RUN, false).apply();
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
 
         try {
             PrayerService.startSafely(this);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
 
         try {
             handleFullScreenAdhanIntent(getIntent());
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 
@@ -50,7 +50,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         try {
             PrayerService.startSafely(this);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 
