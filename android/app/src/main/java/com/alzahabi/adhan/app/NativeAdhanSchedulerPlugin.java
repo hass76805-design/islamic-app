@@ -541,6 +541,98 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
     }
 
+    public static final String SHOWN_PREFS_NAME = "alzahabi_shown_alerts_prefs";
+    public static final String ACTION_MIDNIGHT_RESET = "com.alzahabi.adhan.app.MIDNIGHT_RESET";
+    public static final int REQ_CODE_QIYAM = 9000;
+    public static final int REQ_CODE_MIDNIGHT_RESET = 9999;
+
+    public static String todayDateKey() {
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+        return fmt.format(new java.util.Date());
+    }
+
+    public static String buildShownKey(String dateKey, String type, String prayerKey) {
+        String safeDate = (dateKey != null && !dateKey.trim().isEmpty()) ? dateKey.trim() : todayDateKey();
+        String safeType = (type != null && !type.trim().isEmpty()) ? type.trim() : "adhan";
+        if ("qiyam".equals(safeType) || prayerKey == null || prayerKey.trim().isEmpty()) {
+            return "shown_" + safeDate + "_" + safeType;
+        }
+        return "shown_" + safeDate + "_" + safeType + "_" + prayerKey.trim();
+    }
+
+    public static boolean wasAlertShown(Context ctx, String shownKey) {
+        if (ctx == null || shownKey == null || shownKey.isEmpty()) return false;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(SHOWN_PREFS_NAME, Context.MODE_PRIVATE);
+            return sp.getBoolean(shownKey, false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void markAlertShown(Context ctx, String shownKey) {
+        if (ctx == null || shownKey == null || shownKey.isEmpty()) return;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(SHOWN_PREFS_NAME, Context.MODE_PRIVATE);
+            sp.edit().putBoolean(shownKey, true).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void clearOldShownKeys(Context ctx, boolean clearAll) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(SHOWN_PREFS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences.Editor editor = sp.edit();
+            if (clearAll) {
+                editor.clear().apply();
+                return;
+            }
+            String todayPrefix = "shown_" + todayDateKey() + "_";
+            Map<String, ?> all = sp.getAll();
+            for (String key : all.keySet()) {
+                if (key != null && !key.startsWith(todayPrefix)) {
+                    editor.remove(key);
+                }
+            }
+            editor.apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void scheduleMidnightResetAlarm(Context ctx) {
+        if (ctx == null) return;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+
+            cancelSingleAlarmByReqCode(ctx, am, REQ_CODE_MIDNIGHT_RESET);
+
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            cal.set(java.util.Calendar.MINUTE, 0);
+            cal.set(java.util.Calendar.SECOND, 5);
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            long triggerAt = cal.getTimeInMillis();
+
+            Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
+            intent.setAction(ACTION_MIDNIGHT_RESET);
+            intent.setData(Uri.parse("alzahabi://alarm/" + REQ_CODE_MIDNIGHT_RESET));
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT |
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE_MIDNIGHT_RESET, intent, flags);
+
+            boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (canExact) {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public static int prayerIndex(String prayerKey) {
         if ("fajr".equals(prayerKey)) return 0;
         if ("dhuhr".equals(prayerKey)) return 1;
@@ -551,31 +643,30 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     }
 
     /**
-     * Strictly distinct requestCodes per alert category (zero collisions & never overlapped):
-     * - Adhan (first upcoming occurrence):    100 + p  (100..104)
-     * - Pre-Adhan (first upcoming occurrence):200 + p  (200..204)
-     * - Iqamah (first upcoming occurrence):   300 + p  (300..304)
-     * - Qiyam (first upcoming occurrence):    400
-     * - Future days (slotOffset >= 1):        slotOffset * 1000 + (100/200/300/400) + p
-     * - Auxiliary reminders:                  50000 + positive hash
+     * Strictly FIXED PendingIntent IDs (zero collisions, never overlapping):
+     * - Pre-Adhan:      1001–1005 (Fajr=1001 .. Isha=1005)
+     * - Adhan:          2001–2005 (Fajr=2001 .. Isha=2005)
+     * - Iqamah:         3001–3005 (Fajr=3001 .. Isha=3005)
+     * - Post-Adhan Dua: 4001–4005 (Fajr=4001 .. Isha=4005)
+     * - Qiyam al-Layl:  9000
+     * - Midnight Reset: 9999
      */
     public static int computeDistinctRequestCode(String type, String prayerKey, int slotOffset, String tag) {
         int pIdx = prayerIndex(prayerKey);
-        int clampedSlot = Math.max(0, Math.min(30, slotOffset));
-        if ("adhan".equals(type) && pIdx >= 0) {
-            return clampedSlot * 1000 + 100 + pIdx;
-        }
         if ("pre-adhan".equals(type) && pIdx >= 0) {
-            return clampedSlot * 1000 + 200 + pIdx;
+            return 1001 + pIdx;
+        }
+        if ("adhan".equals(type) && pIdx >= 0) {
+            return 2001 + pIdx;
         }
         if ("iqamah".equals(type) && pIdx >= 0) {
-            return clampedSlot * 1000 + 300 + pIdx;
-        }
-        if ("qiyam".equals(type)) {
-            return clampedSlot * 1000 + 400;
+            return 3001 + pIdx;
         }
         if ("post-adhan-dua".equals(type) && pIdx >= 0) {
-            return clampedSlot * 1000 + 500 + pIdx;
+            return 4001 + pIdx;
+        }
+        if ("qiyam".equals(type)) {
+            return REQ_CODE_QIYAM;
         }
         if (tag == null) return 50001;
         return 50000 + (tag.hashCode() & 0x0fffffff);
@@ -596,7 +687,30 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     ) {
         if (am == null || ctx == null || broadcastPi == null) return;
         boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        boolean isWakeupScreen =
+            "pre-adhan".equals(type)
+                || "adhan".equals(type)
+                || "iqamah".equals(type)
+                || "qiyam".equals(type)
+                || "test-adhan".equals(type);
+
+        // Always cancel any existing alarm for the exact same ID first
         try {
+            cancelSingleAlarmByReqCode(ctx, am, reqCode);
+        } catch (Exception ignored) {
+        }
+
+        try {
+            if (isWakeupScreen && canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                Intent showIntent = new Intent(ctx, AdhanFullScreenActivity.class);
+                showIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int showFlags = PendingIntent.FLAG_UPDATE_CURRENT |
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent showPi = PendingIntent.getActivity(ctx, reqCode, showIntent, showFlags);
+                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(ts, showPi);
+                am.setAlarmClock(info, broadcastPi);
+                return;
+            }
             if (canExact) {
                 AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
             } else {
@@ -604,7 +718,11 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             }
         } catch (Exception se) {
             try {
-                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+                if (canExact) {
+                    AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+                } else {
+                    AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, ts, broadcastPi);
+                }
             } catch (Exception ignored) {
             }
         }
@@ -652,43 +770,61 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         int flags = PendingIntent.FLAG_NO_CREATE |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-        Intent intentWithData = new Intent(ctx, AdhanAlarmReceiver.class);
-        intentWithData.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
-        intentWithData.setData(Uri.parse("alzahabi://alarm/" + reqCode));
-        PendingIntent piData = PendingIntent.getBroadcast(ctx, reqCode, intentWithData, flags);
-        if (piData != null) {
-            am.cancel(piData);
-            piData.cancel();
-        }
+        String[] actions = new String[] {
+            AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN,
+            ACTION_MIDNIGHT_RESET
+        };
+        for (String action : actions) {
+            Intent intentWithData = new Intent(ctx, AdhanAlarmReceiver.class);
+            intentWithData.setAction(action);
+            intentWithData.setData(Uri.parse("alzahabi://alarm/" + reqCode));
+            PendingIntent piData = PendingIntent.getBroadcast(ctx, reqCode, intentWithData, flags);
+            if (piData != null) {
+                am.cancel(piData);
+                piData.cancel();
+            }
 
-        // Clean up any legacy PendingIntent without Uri data too
-        Intent legacyIntent = new Intent(ctx, AdhanAlarmReceiver.class);
-        legacyIntent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
-        PendingIntent piLegacy = PendingIntent.getBroadcast(ctx, reqCode, legacyIntent, flags);
-        if (piLegacy != null) {
-            am.cancel(piLegacy);
-            piLegacy.cancel();
+            Intent legacyIntent = new Intent(ctx, AdhanAlarmReceiver.class);
+            legacyIntent.setAction(action);
+            PendingIntent piLegacy = PendingIntent.getBroadcast(ctx, reqCode, legacyIntent, flags);
+            if (piLegacy != null) {
+                am.cancel(piLegacy);
+                piLegacy.cancel();
+            }
         }
     }
 
     /**
-     * Cancels ONLY the alarms belonging to a specific alert category (e.g. "pre-adhan" 200+p,
-     * "iqamah" 300+p, "adhan" 100+p, "qiyam" 400) without touching sibling alert categories.
+     * Cancels ONLY the alarms belonging to a specific fixed ID range:
+     * pre-adhan: 1001-1005, adhan: 2001-2005, iqamah: 3001-3005, post-adhan-dua: 4001-4005, qiyam: 9000.
      */
     public static void cancelCategoryAlarms(Context ctx, String type) {
         if (ctx == null || type == null) return;
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        int base = "adhan".equals(type) ? 100
+        if ("qiyam".equals(type)) {
+            cancelSingleAlarmByReqCode(ctx, am, REQ_CODE_QIYAM);
+            cancelSingleAlarmByReqCode(ctx, am, 400);
+            return;
+        }
+        int newBase = "pre-adhan".equals(type) ? 1001
+            : "adhan".equals(type) ? 2001
+            : "iqamah".equals(type) ? 3001
+            : "post-adhan-dua".equals(type) ? 4001 : -1;
+        int legacyBase = "adhan".equals(type) ? 100
             : "pre-adhan".equals(type) ? 200
             : "iqamah".equals(type) ? 300
-            : "qiyam".equals(type) ? 400
             : "post-adhan-dua".equals(type) ? 500 : -1;
-        if (base < 0) return;
-        int count = "qiyam".equals(type) ? 1 : 5;
-        for (int daySlot = 0; daySlot < 31; daySlot++) {
-            for (int p = 0; p < count; p++) {
-                cancelSingleAlarmByReqCode(ctx, am, daySlot * 1000 + base + p);
+        if (newBase > 0) {
+            for (int p = 0; p < 5; p++) {
+                cancelSingleAlarmByReqCode(ctx, am, newBase + p);
+            }
+        }
+        if (legacyBase > 0) {
+            for (int daySlot = 0; daySlot < 31; daySlot++) {
+                for (int p = 0; p < 5; p++) {
+                    cancelSingleAlarmByReqCode(ctx, am, daySlot * 1000 + legacyBase + p);
+                }
             }
         }
     }
@@ -708,11 +844,11 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
-        cancelCategoryAlarms(ctx, "adhan");
         cancelCategoryAlarms(ctx, "pre-adhan");
+        cancelCategoryAlarms(ctx, "adhan");
         cancelCategoryAlarms(ctx, "iqamah");
-        cancelCategoryAlarms(ctx, "qiyam");
         cancelCategoryAlarms(ctx, "post-adhan-dua");
+        cancelCategoryAlarms(ctx, "qiyam");
         prefs.edit().putString(KEY_SCHEDULED_IDS, "[]").apply();
     }
 
@@ -725,36 +861,61 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         String rawAlerts = prefs.getString(KEY_ALERTS_JSON, "[]");
         String rawDismissed = prefs.getString(KEY_DISMISSED_JSON, "{}");
 
-        // Cancel all previous native alarms cleanly before rescheduling to eliminate duplicates
+        // Cancel all old alarms cleanly before registering fresh fixed-ID PendingIntents
         cancelExistingAlarms(ctx);
+        clearOldShownKeys(ctx, false);
 
         int scheduledCount = 0;
         JSONArray scheduledIds = new JSONArray();
-        Map<String, Integer> typePrayerOccurrenceCounter = new HashMap<>();
+        Set<Integer> usedFixedIds = new HashSet<>();
         long now = System.currentTimeMillis();
 
         try {
             JSONArray arr = new JSONArray(rawAlerts);
             JSONObject dismissed = new JSONObject(rawDismissed);
 
-            for (int i = 0; i < arr.length() && scheduledCount < 180; i++) {
+            // Sort alerts chronologically so fixed ID always receives the very next upcoming occurrence
+            java.util.List<JSONObject> sortedAlerts = new java.util.ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
                 JSONObject item = arr.optJSONObject(i);
-                if (item == null) continue;
+                if (item != null && item.optLong("timestamp", 0L) > now + 1500L) {
+                    sortedAlerts.add(item);
+                }
+            }
+            java.util.Collections.sort(sortedAlerts, (a, b) ->
+                Long.compare(a.optLong("timestamp", 0L), b.optLong("timestamp", 0L))
+            );
+
+            for (JSONObject item : sortedAlerts) {
+                if (scheduledCount >= 60) break;
 
                 long ts = item.optLong("timestamp", 0L);
                 if (ts <= now + 1500L) continue;
 
                 String type = item.optString("type", "adhan");
-                if ("salawat".equals(type)) {
+                if ("salawat".equals(type) || "prayconfirm".equals(type)) {
                     continue;
                 }
                 String dateKey = item.optString("dateKey", "");
                 String prayerKey = item.optString("prayerKey", "");
-                if ("prayconfirm".equals(type) && !dateKey.isEmpty() && !prayerKey.isEmpty()) {
-                    if (dismissed.has(dateKey + "-" + prayerKey)) {
-                        continue;
-                    }
+                if (!dateKey.isEmpty() && !prayerKey.isEmpty()
+                    && "iqamah".equals(type) && dismissed.has(dateKey + "-" + prayerKey)) {
+                    continue;
                 }
+
+                // Skip alerts already shown today (SharedPreferences guard)
+                if (!dateKey.isEmpty() && wasAlertShown(ctx, buildShownKey(dateKey, type, prayerKey))) {
+                    continue;
+                }
+
+                String tag = item.optString("tag", "alert-" + ts);
+                int reqCode = computeDistinctRequestCode(type, prayerKey, 0, tag);
+
+                // Strictly ONE upcoming alarm per fixed ID (1001-1005, 2001-2005, 3001-3005, 9000)
+                if (usedFixedIds.contains(reqCode)) {
+                    continue;
+                }
+                usedFixedIds.add(reqCode);
 
                 String voiceId = item.optString("voiceId", "");
                 String audioUrl = item.optString("audioUrl", "");
@@ -765,9 +926,9 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     if ("iqamah".equals(type)) {
                         audioUrl = "/audio/iqamah-makkah.mp3";
                     } else if ("qiyam".equals(type)) {
-                        audioUrl = "/audio/qiyam-alafasy-muzzammil.mp3";
+                        audioUrl = "/audio/qiyam-qunut-hisn.mp3";
                     } else if ("pre-adhan".equals(type)) {
-                        audioUrl = "/audio/pre-adhan/alafasy-general.mp3";
+                        audioUrl = "/audio/pre-adhan/alafasy-nisa-103.mp3";
                     } else if ("post-adhan-dua".equals(type)) {
                         audioUrl = "/audio/post-adhan-dua.mp3";
                     } else if ("adhan".equals(type)) {
@@ -775,18 +936,13 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                     }
                 }
 
-                String occKey = type + ":" + prayerKey;
-                int occIdx = typePrayerOccurrenceCounter.containsKey(occKey)
-                    ? typePrayerOccurrenceCounter.get(occKey)
-                    : 0;
-                typePrayerOccurrenceCounter.put(occKey, occIdx + 1);
-
-                String tag = item.optString("tag", "alert-" + ts);
-                int reqCode = computeDistinctRequestCode(type, prayerKey, occIdx, tag);
+                // Cancel existing PendingIntent for this exact ID before scheduling
+                cancelSingleAlarmByReqCode(ctx, am, reqCode);
 
                 Intent intent = new Intent(ctx, AdhanAlarmReceiver.class);
                 intent.setAction(AdhanAlarmReceiver.ACTION_TRIGGER_ADHAN);
                 intent.setData(Uri.parse("alzahabi://alarm/" + reqCode));
+                intent.putExtra("reqCode", reqCode);
                 intent.putExtra("tag", tag);
                 intent.putExtra("title", item.optString("title", "الإسلامي الذهبي"));
                 intent.putExtra("body", item.optString("body", "الإسلامي الذهبي"));
@@ -796,6 +952,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
                 intent.putExtra("voiceId", voiceId);
                 intent.putExtra("dateKey", dateKey);
                 intent.putExtra("prayerKey", prayerKey);
+                intent.putExtra("timestamp", ts);
                 intent.putExtra("volume", (float) item.optDouble("volume", 1.0));
 
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT |
@@ -810,8 +967,8 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         }
 
         prefs.edit().putString(KEY_SCHEDULED_IDS, scheduledIds.toString()).apply();
+        scheduleMidnightResetAlarm(ctx);
         scheduleNextSalawatAlarm(ctx);
-        AdhanRescheduleWorker.ensurePeriodicWatchdog(ctx);
         return scheduledCount;
     }
 }

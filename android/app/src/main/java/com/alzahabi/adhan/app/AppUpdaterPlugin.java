@@ -8,6 +8,10 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -44,11 +48,9 @@ public class AppUpdaterPlugin extends Plugin {
     private static final String KEY_DOWNLOAD_URL = "active_download_url";
     private static final String KEY_DOWNLOAD_PATH = "active_download_path";
     private static final String KEY_DOWNLOAD_VERSION_CODE = "active_download_version_code";
-    // FIX: throttle + dismiss
     private static final String KEY_LAST_CHECK_TIME = "last_check_time";
     private static final String KEY_DISMISSED_VERSION = "dismissed_version_code";
-    private static final String KEY_LAST_PROMPTED_VERSION = "last_prompted_version";
-    private static final long CHECK_THROTTLE_MS = 24L * 60L * 60L * 1000L; // 24 ساعة
+    private static final String KEY_LAST_UPDATED_VERSION_CODE = "last_updated_version_code";
 
     private static final ExecutorService NETWORK_EXECUTOR = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -107,14 +109,65 @@ public class AppUpdaterPlugin extends Plugin {
         return "";
     }
 
-    @PluginMethod public void getAppVersionInfo(PluginCall call) {
-        Context ctx = getContext();
+    private String resolveNetworkTransport(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return "none";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network activeNet = cm.getActiveNetwork();
+                if (activeNet == null) return "none";
+                NetworkCapabilities caps = cm.getNetworkCapabilities(activeNet);
+                if (caps == null) return "none";
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                    return "wifi";
+                }
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    return "cellular";
+                }
+                return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ? "wifi" : "none";
+            } else {
+                NetworkInfo info = cm.getActiveNetworkInfo();
+                if (info == null || !info.isConnected()) return "none";
+                int t = info.getType();
+                if (t == ConnectivityManager.TYPE_WIFI || t == ConnectivityManager.TYPE_ETHERNET) return "wifi";
+                if (t == ConnectivityManager.TYPE_MOBILE) return "cellular";
+                return "wifi";
+            }
+        } catch (Exception ignored) {
+            return "none";
+        }
+    }
+
+    @PluginMethod public void getNetworkStatus(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("versionCode", getCurrentVersionCode(ctx));
+        ret.put("networkTransport", resolveNetworkTransport(getContext().getApplicationContext()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod public void getAppVersionInfo(PluginCall call) {
+        Context ctx = getContext().getApplicationContext();
+        long currentCode = getCurrentVersionCode(ctx);
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
+        long lastUpdatedCode = prefs.getLong(KEY_LAST_UPDATED_VERSION_CODE, 0L);
+        boolean justUpdated = false;
+        long previousCode = currentCode;
+        if (lastUpdatedCode <= 0L) {
+            prefs.edit().putLong(KEY_LAST_UPDATED_VERSION_CODE, currentCode).apply();
+        } else if (currentCode > lastUpdatedCode) {
+            justUpdated = true;
+            previousCode = lastUpdatedCode;
+            prefs.edit().putLong(KEY_LAST_UPDATED_VERSION_CODE, currentCode).apply();
+        }
+        JSObject ret = new JSObject();
+        ret.put("versionCode", currentCode);
         ret.put("versionName", getCurrentVersionName(ctx));
         ret.put("packageName", ctx.getPackageName());
         ret.put("canInstallPackages", canInstallPackages(ctx));
         ret.put("defaultUpdateUrl", resolveDefaultUpdateUrl(ctx));
+        ret.put("justUpdated", justUpdated);
+        ret.put("previousVersionCode", previousCode);
+        ret.put("networkTransport", resolveNetworkTransport(ctx));
         call.resolve(ret);
     }
 
@@ -127,32 +180,17 @@ public class AppUpdaterPlugin extends Plugin {
         JSObject ret = new JSObject(); ret.put("saved", true); ret.put("defaultUpdateUrl", resolveDefaultUpdateUrl(ctx)); call.resolve(ret);
     }
 
-    // FIX: user dismissed update -> don't show again for this version
     @PluginMethod public void dismissUpdate(PluginCall call) {
-        long code = call.getLong("versionCode", 0L);
-        Context ctx = getContext().getApplicationContext();
-        ctx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE).edit().putLong(KEY_DISMISSED_VERSION, code).apply();
+        // Session dismissal is handled in UI so "بعدين" skips this launch only and re-prompts next launch.
         JSObject ret = new JSObject(); ret.put("dismissed", true); call.resolve(ret);
     }
 
     @PluginMethod public void checkForUpdate(PluginCall call) {
         Context appCtx = getContext().getApplicationContext();
         String requestedUrl = call.getString("updateUrl", "");
-        boolean force = call.getBoolean("force", false);
         long currentCode = getCurrentVersionCode(appCtx);
         String currentName = getCurrentVersionName(appCtx);
         SharedPreferences prefs = appCtx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
-
-        // FIX: throttle - لو فحصنا من أقل من 24 ساعة ومش force ارجع ان مفيش تحديث عشان متسحبش نت
-        long lastCheck = prefs.getLong(KEY_LAST_CHECK_TIME, 0L);
-        long now = System.currentTimeMillis();
-        if (!force && lastCheck > 0 && (now - lastCheck) < CHECK_THROTTLE_MS) {
-            JSObject ret = new JSObject();
-            ret.put("updateAvailable", false); ret.put("configured", true); ret.put("throttled", true);
-            ret.put("currentVersionCode", currentCode); ret.put("currentVersionName", currentName);
-            ret.put("latestVersionCode", currentCode); ret.put("latestVersionName", currentName);
-            ret.put("apkUrl", ""); ret.put("changelog", ""); call.resolve(ret); return;
-        }
 
         Set<String> candidateSet = new LinkedHashSet<>();
         if (requestedUrl != null && !requestedUrl.trim().isEmpty()) candidateSet.add(requestedUrl.trim());
@@ -200,14 +238,15 @@ public class AppUpdaterPlugin extends Plugin {
             String apkUrl = parsed.optString("apkUrl", "").trim();
             if (apkUrl.contains("OWNER/REPO") && BuildConfig.GITHUB_REPO_SLUG != null && !BuildConfig.GITHUB_REPO_SLUG.isEmpty()) apkUrl = apkUrl.replace("OWNER/REPO", BuildConfig.GITHUB_REPO_SLUG);
             String changelog = parsed.optString("changelog", "");
-            long dismissed = prefs.getLong(KEY_DISMISSED_VERSION, -1L);
-            boolean updateAvailable = latestCode > 0L && latestCode > currentCode && !apkUrl.isEmpty() && latestCode != dismissed;
+            boolean updateAvailable = latestCode > 0L && latestCode > currentCode && !apkUrl.isEmpty();
             JSObject ret = new JSObject();
             ret.put("configured", true); ret.put("updateAvailable", updateAvailable);
             ret.put("currentVersionCode", currentCode); ret.put("currentVersionName", currentName);
             ret.put("latestVersionCode", latestCode); ret.put("latestVersionName", latestName);
             ret.put("apkUrl", apkUrl); ret.put("changelog", changelog); ret.put("sourceUrl", successUrl);
-            ret.put("canInstallPackages", canInstallPackages(appCtx)); call.resolve(ret);
+            ret.put("canInstallPackages", canInstallPackages(appCtx));
+            ret.put("networkTransport", resolveNetworkTransport(appCtx));
+            call.resolve(ret);
         });
     }
 
@@ -389,4 +428,4 @@ public class AppUpdaterPlugin extends Plugin {
         } catch (Exception ignored) {}
         return out;
     }
-                                                    }
+}

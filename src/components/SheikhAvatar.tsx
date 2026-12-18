@@ -43,53 +43,52 @@ const SHEIKH_IMAGE_MAP: Record<string, string> = {
   nabil_rifai: '/sheikhs/nabil_rifai.webp',
   sahl_yassin: '/sheikhs/sahl_yassin.webp',
   tunaiji: '/sheikhs/tunaiji.webp',
-  alaqmi: '/sheikhs/kalaqmi.jpg',
   souissi: '/sheikhs/souissi.webp',
-  abdulkareem: '/sheikhs/abdulkareem.jpg',
   luhaidan: '/sheikhs/luhaidan.webp',
   jalil: '/sheikhs/jalil.webp',
   idrees: '/sheikhs/idrees.webp',
-  muhaisni: '/sheikhs/muhaisni.jpg',
   kalbani: '/sheikhs/kalbani.jpg',
   hatem: '/sheikhs/hatem.webp',
   kouchi: '/sheikhs/kouchi.jpg',
   kazabri: '/sheikhs/kazabri.webp',
   sufi: '/sheikhs/sufi.webp',
   khayyat: '/sheikhs/khayyat.webp',
-  yamani: '/sheikhs/yamani.jpg',
   mulla: '/sheikhs/mulla.jpg',
   naqshabandi: '/sheikhs/naqshabandi.jpg',
   shaarawy: '/sheikhs/shaarawy.jpg',
   alawadi: '/sheikhs/alawadi.jpg',
   suwaidan: '/sheikhs/suwaidan.jpg',
   amrkhaled: '/sheikhs/amrkhaled.jpg',
-  islam_sobhi: '/sheikhs/islam_sobhi.webp',
-  hadrawi: '/sheikhs/hadrawi.jpg',
   zamil: '/sheikhs/zamil.webp',
   hassan_saleh: '/sheikhs/hassan_saleh.webp',
   aziz_alili: '/sheikhs/aziz_alili.webp',
   rachid_bilal: '/sheikhs/rachid_bilal.webp',
 };
 
-function resolveAvatarSrc(key: string): string {
+function resolveAvatarSrc(key: string): string | null {
   const k = key.trim().toLowerCase();
+  if (!k) return null;
   if (SHEIKH_IMAGE_MAP[k]) return SHEIKH_IMAGE_MAP[k];
   for (const [id, url] of Object.entries(SHEIKH_IMAGE_MAP)) {
-    if (k.includes(id) || id.includes(k)) return url;
+    if (k.includes(id) || (k.length >= 4 && id.includes(k))) return url;
   }
-  if (k.includes('عفاسي') || k.includes('الشفاسي')) return SHEIKH_IMAGE_MAP.alafasy;
+  if (k.includes('عفاسي')) return SHEIKH_IMAGE_MAP.alafasy;
   if (k.includes('سديس')) return SHEIKH_IMAGE_MAP.sudais;
   if (k.includes('معيقلي')) return SHEIKH_IMAGE_MAP.muaiqly;
   if (k.includes('عبدالباسط') || k.includes('عبد الباسط')) return SHEIKH_IMAGE_MAP.abdulbasit;
   if (k.includes('منشاوي')) return SHEIKH_IMAGE_MAP.minshawi;
-  if (k.includes('حسري')) return SHEIKH_IMAGE_MAP.husary;
+  if (k.includes('حصر') || k.includes('حسري')) return SHEIKH_IMAGE_MAP.husary;
   if (k.includes('غامدي')) return SHEIKH_IMAGE_MAP.ghamdi;
   if (k.includes('دوسري')) return SHEIKH_IMAGE_MAP.dosari;
+  if (k.includes('نعينع')) return SHEIKH_IMAGE_MAP.naina;
+  if (k.includes('جليل')) return SHEIKH_IMAGE_MAP.jalil;
+  if (k.includes('قطامي')) return SHEIKH_IMAGE_MAP.qatami;
+  if (k.includes('ملا') || k.includes('علي أحمد')) return SHEIKH_IMAGE_MAP.mulla;
   if (k.includes('الشعراوي')) return SHEIKH_IMAGE_MAP.shaarawy;
   if (k.includes('العوضي')) return SHEIKH_IMAGE_MAP.alawadi;
   if (k.includes('السويدان')) return SHEIKH_IMAGE_MAP.suwaidan;
   if (k.includes('نقشبندي')) return SHEIKH_IMAGE_MAP.naqshabandi;
-  return '/sheikhs/alafasy.jpg';
+  return null;
 }
 
 export const SheikhAvatar: React.FC<SheikhAvatarProps> = ({
@@ -112,12 +111,12 @@ export const SheikhAvatar: React.FC<SheikhAvatarProps> = ({
     .trim()
     .slice(0, 2);
 
-  if (hasError) {
+  if (!src || hasError) {
     return (
       <div
         className={`flex shrink-0 items-center justify-center rounded-full border border-[#C9A227] bg-[#1C1604] font-extrabold text-[#FCE38A] shadow-sm ${sizeClasses} ${className}`}
       >
-        <span>{initials || 'شيخ'}</span>
+        <span>{initials || 'ص'}</span>
       </div>
     );
   }

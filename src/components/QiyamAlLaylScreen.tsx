@@ -88,7 +88,7 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
     };
     const onError = () => {
       if (voice.isOfflineBundled) {
-        void resolveOfflinePlayableUrl('/audio/tawasih-naqshabandi-1.mp3').then(
+        void resolveOfflinePlayableUrl('/audio/qiyam-qunut-hisn.mp3').then(
           (resolved) => {
             if (cancelled) return;
             audio.src = resolved;
@@ -167,8 +167,9 @@ export const QiyamAlLaylScreen: React.FC<QiyamAlLaylScreenProps> = ({
   };
 
   const formatSec = (s: number) => {
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
+    const safe = Math.max(0, Math.floor(Number.isFinite(s) ? s : 0));
+    const m = Math.floor(safe / 60);
+    const rem = safe % 60;
     return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 

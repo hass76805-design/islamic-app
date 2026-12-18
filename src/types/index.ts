@@ -29,7 +29,8 @@ export type MoreSubPageId =
   | 'settings'
   | 'permissions'
   | 'electronic_rug'
-  | 'quran_audio';
+  | 'quran_audio'
+  | 'audio_sections';
 
 export type ReciterId =
   | 'minshawi'

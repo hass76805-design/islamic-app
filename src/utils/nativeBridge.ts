@@ -206,8 +206,8 @@ function normalizeBundledAudioUrl(url: string | undefined, type: string): string
   if (url && url.startsWith('/') && !url.startsWith('//')) return url;
   if (url && url.startsWith('http')) return url;
   if (type === 'iqamah') return '/audio/iqamah-makkah.mp3';
-  if (type === 'qiyam') return '/audio/qiyam-alafasy-muzzammil.mp3';
-  if (type === 'pre-adhan') return '/audio/pre-adhan/alafasy-general.mp3';
+  if (type === 'qiyam') return '/audio/qiyam-qunut-hisn.mp3';
+  if (type === 'pre-adhan') return '/audio/pre-adhan/alafasy-nisa-103.mp3';
   if (type === 'adhan' || type === 'test-adhan') return '/adhan-sounds/makkah.mp3';
   return url || '';
 }

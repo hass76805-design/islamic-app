@@ -341,17 +341,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'adhan',
       titleAr: 'المؤذن الإلكتروني',
       subtitleAr: 'الأذان التلقائي · الخلفية · معاينة الفيديو',
-      badgeAr: '30 صوتًا',
+      badgeAr: '10 أوفلاين',
       icon: <BellRing className="h-5 w-5" />,
       accent: 'gold',
       onClick: () => {
-        onRequestGps();
         if (onOpenAdhanPermissionsWizard) {
           onOpenAdhanPermissionsWizard();
         } else {
+          onRequestGps();
           onNavigateTab('adhan');
         }
       },
+    },
+    {
+      id: 'audio_sections',
+      titleAr: 'الصوتيات الإسلامية',
+      subtitleAr: 'الأذان · العيد · الكهف · التواشيح · التنبيهات',
+      badgeAr: 'أوفلاين ✓',
+      icon: <AudioLines className="h-5 w-5" />,
+      accent: 'gold',
+      onClick: () => onOpenMoreSubPage('audio_sections'),
     },
     {
       id: 'quran_audio',

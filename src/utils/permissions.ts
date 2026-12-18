@@ -18,15 +18,19 @@ export type AppPermissionKey =
   | 'battery'
   | 'bootCompleted'
   | 'overlay'
-  | 'doNotDisturb';
+  | 'doNotDisturb'
+  | 'fullScreenIntent'
+  | 'phoneState';
 
 export type AdhanSixPermissionKey =
   | 'notifications'
   | 'exactAlarm'
+  | 'fullScreenIntent'
   | 'overlay'
   | 'battery'
   | 'backgroundActivity'
-  | 'location';
+  | 'location'
+  | 'phoneState';
 
 export interface PermissionEntryState {
   key: AppPermissionKey;
@@ -66,6 +70,8 @@ interface SystemPermissionsNativePlugin {
       isBackgroundRestricted?: boolean;
       isBootReceiverEnabled?: boolean;
       fineLocationGranted?: boolean;
+      canUseFullScreenIntent?: boolean;
+      phoneStateGranted?: boolean;
     }
   >;
   requestOverlayPermission(): Promise<
@@ -103,6 +109,12 @@ interface SystemPermissionsNativePlugin {
       canUseFullScreenIntent?: boolean;
     }
   >;
+  requestPhoneStatePermission?(): Promise<
+    Partial<Record<AppPermissionKey, string>> & {
+      phoneStateGranted?: boolean;
+    }
+  >;
+  openPhoneSettings?(): Promise<Partial<Record<AppPermissionKey, string>>>;
   getFirstRunWizardCompleted?(): Promise<{completed: boolean}>;
   setFirstRunWizardCompleted?(opts: {completed: boolean}): Promise<{
     completed: boolean;
@@ -393,6 +405,22 @@ export const INITIAL_REAL_PERMISSION_SNAPSHOT: RealPermissionSnapshot = {
     descAr: 'السماح بإسماع الأذان وقت الصلاة حتى مع تفعيل وضع عدم الإزعاج',
     badgeLabelAr: 'غير مفعل - اضغط للتفعيل',
   },
+  fullScreenIntent: {
+    key: 'fullScreenIntent',
+    status: 'prompt',
+    granted: false,
+    nameAr: 'شاشة الأذان على القفل (USE_FULL_SCREEN_INTENT)',
+    descAr: 'فتح شاشة الأذان مباشرة فوق شاشة القفل عند دخول وقت الصلاة',
+    badgeLabelAr: 'غير مفعل - اضغط للتفعيل',
+  },
+  phoneState: {
+    key: 'phoneState',
+    status: 'prompt',
+    granted: false,
+    nameAr: 'حالة المكالمات (READ_PHONE_STATE)',
+    descAr: 'عدم مقاطعة مكالماتك الهاتفية أثناء رفع الأذان',
+    badgeLabelAr: 'غير مفعل - اضغط للتفعيل',
+  },
 };
 
 export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnapshot> {
@@ -489,13 +517,11 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     else locStatus = 'prompt';
   }
 
-  // 3. Exact Alarm - لازم المستخدم يدوس بنفسه
+  // 3. Exact Alarm (live OS state)
   let exactAlarmStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
   const specialExact = normalizeBridgeStatus(specialNativeStatus.exactAlarm as string | boolean | undefined);
   const legacyExact = normalizeBridgeStatus(legacyStatus.exactAlarm);
-  if (nativeAndroid && !isExactAlarmConfirmedByUser()) {
-    exactAlarmStatus = 'prompt';
-  } else if (nativeAndroid && specialExact) {
+  if (nativeAndroid && specialExact) {
     exactAlarmStatus = specialExact;
   } else if (nativeAndroid && Capacitor.isPluginAvailable('LocalNotifications')) {
     try {
@@ -505,12 +531,10 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   } else if (specialExact) exactAlarmStatus = specialExact;
   else if (legacyExact) exactAlarmStatus = legacyExact;
 
-  // 4. Background - لازم المستخدم يدوس بنفسه
+  // 4. Background (live OS state)
   let backgroundActivityStatus: RealPermissionStatus = nativeAndroid || nativeIos ? 'prompt' : 'unsupported';
   const specialBg = normalizeBridgeStatus((specialNativeStatus.backgroundActivity ?? specialNativeStatus.backgroundRefresh) as string | boolean | undefined);
-  if ((nativeAndroid || nativeIos) && !isBackgroundConfirmedByUser()) {
-    backgroundActivityStatus = 'prompt';
-  } else if (specialBg) {
+  if (specialBg) {
     backgroundActivityStatus = specialBg;
   } else if (!native && typeof navigator !== 'undefined') {
     const hasSw = 'serviceWorker' in navigator;
@@ -541,6 +565,16 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
   if (specialDnd) dndStatus = specialDnd;
   else if (legacyDnd) dndStatus = legacyDnd;
 
+  let fullScreenStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
+  const specialFullScreen = normalizeBridgeStatus(specialNativeStatus.fullScreenIntent as string | boolean | undefined);
+  if (specialFullScreen) fullScreenStatus = specialFullScreen;
+  else if (specialNativeStatus.canUseFullScreenIntent === true) fullScreenStatus = 'granted';
+
+  let phoneStateStatus: RealPermissionStatus = nativeAndroid ? 'prompt' : 'unsupported';
+  const specialPhoneState = normalizeBridgeStatus(specialNativeStatus.phoneState as string | boolean | undefined);
+  if (specialPhoneState) phoneStateStatus = specialPhoneState;
+  else if (specialNativeStatus.phoneStateGranted === true) phoneStateStatus = 'granted';
+
   return {
     notifications: {...INITIAL_REAL_PERMISSION_SNAPSHOT.notifications, status: notifStatus, granted: notifStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(notifStatus)},
     location: {...INITIAL_REAL_PERMISSION_SNAPSHOT.location, status: locStatus, granted: locStatus === 'granted', fineGranted: fineLocGranted, badgeLabelAr: formatShortPermissionBadgeAr(locStatus)},
@@ -550,6 +584,8 @@ export async function readRealPermissionsSnapshot(): Promise<RealPermissionSnaps
     bootCompleted: {...INITIAL_REAL_PERMISSION_SNAPSHOT.bootCompleted, status: bootCompletedStatus, granted: bootCompletedStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(bootCompletedStatus)},
     overlay: {...INITIAL_REAL_PERMISSION_SNAPSHOT.overlay, status: overlayStatus, granted: overlayStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(overlayStatus)},
     doNotDisturb: {...INITIAL_REAL_PERMISSION_SNAPSHOT.doNotDisturb, status: dndStatus, granted: dndStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(dndStatus)},
+    fullScreenIntent: {...INITIAL_REAL_PERMISSION_SNAPSHOT.fullScreenIntent, status: fullScreenStatus, granted: fullScreenStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(fullScreenStatus)},
+    phoneState: {...INITIAL_REAL_PERMISSION_SNAPSHOT.phoneState, status: phoneStateStatus, granted: phoneStateStatus === 'granted', badgeLabelAr: formatShortPermissionBadgeAr(phoneStateStatus)},
   };
 }
 
@@ -691,7 +727,7 @@ export async function openNativeNotificationSettings(): Promise<void> {
 }
 
 export function getMilitaryRequiredKeys(): AdhanSixPermissionKey[] {
-  if (isNativeCapacitorAndroid()) return ['notifications', 'location', 'exactAlarm', 'battery', 'overlay', 'backgroundActivity'];
+  if (isNativeCapacitorAndroid()) return ['notifications', 'location', 'exactAlarm', 'fullScreenIntent', 'battery', 'overlay', 'backgroundActivity', 'phoneState'];
   if (isNativeCapacitorIos()) return ['notifications', 'location', 'backgroundActivity'];
   return ['notifications'];
 }
@@ -709,16 +745,18 @@ export function areFirstFourAdhanPermissionsGranted(snap: RealPermissionSnapshot
 const ADHAN_SIX_LABELS_AR: Record<AdhanSixPermissionKey, string> = {
   notifications: 'الإشعارات',
   exactAlarm: 'المنبه الدقيق',
+  fullScreenIntent: 'شاشة الأذان على القفل',
   overlay: 'الظهور فوق التطبيقات',
   battery: 'تجاهل تحسين البطارية',
   backgroundActivity: 'التشغيل بالخلفية والتلقائي',
-  location: 'الموقع',
+  location: 'الموقع (GPS)',
+  phoneState: 'حالة المكالمات',
 };
 
 export function getMissingAdhanPermissionsList(snap: RealPermissionSnapshot | null): Array<{key: AdhanSixPermissionKey; labelAr: string}> {
   if (!snap) return [];
   const keys: AdhanSixPermissionKey[] = isNativeCapacitorAndroid()
-    ? ['notifications', 'exactAlarm', 'overlay', 'battery', 'backgroundActivity', 'location']
+    ? ['notifications', 'exactAlarm', 'fullScreenIntent', 'overlay', 'battery', 'backgroundActivity', 'location', 'phoneState']
     : isNativeCapacitorIos()
       ? ['notifications', 'backgroundActivity', 'location']
       : ['notifications', 'location'];
@@ -930,6 +968,73 @@ export async function setFirstRunWizardCompleted(_completed: boolean): Promise<v
   }
 }
 
+export const FIRST_RUN_NOTIF_PROMPTED_KEY = 'alzahabi_notif_prompted_once_v1';
+
+export async function requestSingleFirstRunNotificationPermissionOnce(): Promise<RealPermissionStatus> {
+  if (typeof window === 'undefined') return 'unsupported';
+  try {
+    const alreadyAsked = window.localStorage.getItem(FIRST_RUN_NOTIF_PROMPTED_KEY) === '1';
+    const snap = await readRealPermissionsSnapshot();
+    if (snap.notifications.granted) {
+      window.localStorage.setItem(FIRST_RUN_NOTIF_PROMPTED_KEY, '1');
+      return 'granted';
+    }
+    if (alreadyAsked) {
+      return snap.notifications.status;
+    }
+    window.localStorage.setItem(FIRST_RUN_NOTIF_PROMPTED_KEY, '1');
+    if (isNativeCapacitorAndroid() && hasSystemPermissionsPlugin()) {
+      // On Android 13+ prompt natively once if status is 'prompt'
+      if (snap.notifications.status === 'prompt') {
+        return await requestRealNotificationPermission();
+      }
+      return snap.notifications.status;
+    }
+    if (!isNativeCapacitor() && 'Notification' in window && Notification.permission === 'default') {
+      return await requestRealNotificationPermission();
+    }
+    if (isNativeCapacitorIos() && snap.notifications.status === 'prompt') {
+      return await requestRealNotificationPermission();
+    }
+    return snap.notifications.status;
+  } catch {
+    return 'prompt';
+  }
+}
+
+export async function openNativeFullScreenIntentSettings(): Promise<void> {
+  if (!isNativeCapacitorAndroid()) return;
+  if (hasSystemPermissionsPlugin()) {
+    try { await SystemPermissions.requestFullScreenIntentPermission?.(); return; } catch {}
+  }
+  await launchAndroidSettingIntent('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT', 'package:com.alzahabi.adhan.app');
+}
+
+export async function openNativePhoneSettings(): Promise<void> {
+  if (hasSystemPermissionsPlugin()) {
+    try { await SystemPermissions.openPhoneSettings?.(); return; } catch {}
+  }
+  await openNativeOrBrowserSettings();
+}
+
+export async function requestRealPhoneStatePermission(): Promise<RealPermissionStatus> {
+  if (!isNativeCapacitorAndroid()) return 'unsupported';
+  if (hasSystemPermissionsPlugin()) {
+    try {
+      const snap = await SystemPermissions.requestPhoneStatePermission?.();
+      const mapped = normalizeBridgeStatus(snap?.phoneState as string | boolean | undefined);
+      if (mapped) return mapped;
+    } catch {}
+  }
+  return (await readRealPermissionsSnapshot()).phoneState.status;
+}
+
+export async function requestRealFullScreenIntentPermission(): Promise<RealPermissionStatus> {
+  await openNativeFullScreenIntentSettings();
+  const snap = await readRealPermissionsSnapshot();
+  return snap.fullScreenIntent.status;
+}
+
 export async function requestFullScreenIntentIfNeeded(): Promise<void> {
   if (!isNativeCapacitorAndroid() || !hasSystemPermissionsPlugin()) return;
   try { await SystemPermissions.requestFullScreenIntentPermission?.(); } catch {}
@@ -949,9 +1054,11 @@ export async function openAdhanPermissionSystemPage(key: AdhanSixPermissionKey, 
       break;
     }
     case 'exactAlarm': await openNativeExactAlarmSettings(); break;
+    case 'fullScreenIntent': await openNativeFullScreenIntentSettings(); break;
     case 'overlay': await openNativeOverlaySettings(); break;
     case 'battery': await openNativeBatterySettings(); break;
     case 'backgroundActivity': await openNativeBackgroundSettings(); break;
+    case 'phoneState': await requestRealPhoneStatePermission(); break;
     case 'location': {
       const res = await requestRealLocationPermission(onGpsCoords);
       if (res !== 'granted' && (isNativeCapacitorAndroid() || isNativeCapacitorIos())) await openNativeLocationSettings();
@@ -968,6 +1075,11 @@ export async function requestPermissionByKey(key: AppPermissionKey, onGpsCoords?
     else if (key === 'location') await openNativeLocationSettings();
     else if (key === 'backgroundActivity') await openNativeBackgroundSettings();
     else if (key === 'bootCompleted') await openNativeBootAutostartSettings();
+    else if (key === 'exactAlarm') await openNativeExactAlarmSettings();
+    else if (key === 'battery') await openNativeBatterySettings();
+    else if (key === 'overlay') await openNativeOverlaySettings();
+    else if (key === 'fullScreenIntent') await openNativeFullScreenIntentSettings();
+    else if (key === 'phoneState') await openNativePhoneSettings();
     else await openNativeOrBrowserSettings();
     return (await readRealPermissionsSnapshot())[key].status;
   }
@@ -981,8 +1093,10 @@ export async function requestPermissionByKey(key: AppPermissionKey, onGpsCoords?
     case 'bootCompleted': res = await requestRealBootCompletedPermission(); break;
     case 'overlay': res = await requestRealOverlayPermission(); break;
     case 'doNotDisturb': res = await requestRealDoNotDisturbPermission(); break;
+    case 'fullScreenIntent': res = await requestRealFullScreenIntentPermission(); break;
+    case 'phoneState': res = await requestRealPhoneStatePermission(); break;
   }
-  if (res === 'denied') await openNativeOrBrowserSettings();
+  if (res === 'denied' && key !== 'phoneState' && key !== 'fullScreenIntent') await openNativeOrBrowserSettings();
   return res;
 }
 

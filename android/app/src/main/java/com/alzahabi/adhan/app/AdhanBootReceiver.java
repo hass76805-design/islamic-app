@@ -1,5 +1,6 @@
 package com.alzahabi.adhan.app;
 
+import android.app.AlarmManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -22,18 +23,24 @@ public class AdhanBootReceiver extends BroadcastReceiver {
                     || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)
                     || Intent.ACTION_TIME_CHANGED.equals(action)
                     || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                    || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)
                     || ACTION_RESTART_PRAYER_SERVICE.equals(action);
 
             if (isBootOrTimeEvent) {
-                PrayerService.startSafely(context);
                 boolean forceRecalc =
                     Intent.ACTION_BOOT_COMPLETED.equals(action)
                         || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
                         || Intent.ACTION_TIME_CHANGED.equals(action)
-                        || Intent.ACTION_TIMEZONE_CHANGED.equals(action);
+                        || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                        || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action);
+                if (Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+                    NativeAdhanSchedulerPlugin.clearOldShownKeys(context, true);
+                } else {
+                    NativeAdhanSchedulerPlugin.clearOldShownKeys(context, false);
+                }
                 NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(context, forceRecalc);
-                AdhanRescheduleWorker.ensurePeriodicWatchdog(context);
-                AdhanRescheduleWorker.enqueueImmediateReschedule(context);
+                NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(context);
             }
         } catch (Exception ignored) {
             // Never crash on boot or time broadcast

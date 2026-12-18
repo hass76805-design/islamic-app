@@ -1,10 +1,14 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Info,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -37,6 +41,9 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
   onInstallNow,
   onOpenInstallPermission,
 }) => {
+  const [showDetails, setShowDetails] = useState(false);
+  const [cellularConfirmOpen, setCellularConfirmOpen] = useState(false);
+
   const status = progress?.status || 'idle';
   const isDownloading =
     status === 'pending' || status === 'running' || status === 'paused';
@@ -45,6 +52,15 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
   const needsPerm =
     Boolean(progress?.needsInstallPermission) || status === 'needs_permission';
   const pct = Math.max(0, Math.min(100, progress?.progress || 0));
+
+  const handlePrimaryUpdateClick = () => {
+    if (update.networkTransport === 'cellular' && !cellularConfirmOpen) {
+      setCellularConfirmOpen(true);
+      return;
+    }
+    setCellularConfirmOpen(false);
+    onUpdateNow();
+  };
 
   return (
     <div
@@ -62,12 +78,11 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
             </span>
             <div>
               <h2 className="text-base font-black leading-snug text-[#FCE38A]">
-                في تحديث جديد - v{update.latestVersionName} - عايز تحدث دلوقتي؟
+                يوجد تحديث جديد - هل تريد التحديث؟
               </h2>
               <p className="mt-0.5 text-[11px] font-bold text-zinc-400">
-                الإصدار الحالي: v{update.currentVersionName} (كود{' '}
-                {update.currentVersionCode}) ← الجديد: v
-                {update.latestVersionName} (كود {update.latestVersionCode})
+                الإصدار الحالي: v{update.currentVersionName} ← الجديد: v
+                {update.latestVersionName}
               </p>
             </div>
           </div>
@@ -81,18 +96,50 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
           </button>
         </div>
 
-        {update.changelog && (
+        {showDetails && (
           <div className="mt-3.5 rounded-2xl border border-[#C9A227]/35 bg-[#100D04] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
             <p className="mb-1 text-[11px] font-extrabold text-[#C9A227]">
-              ما الجديد في هذا التحديث:
+              التفاصيل وما الجديد في التحديث:
             </p>
-            <p className="whitespace-pre-line">{update.changelog}</p>
+            <p className="whitespace-pre-line">
+              {update.changelog ||
+                `تحسينات في الأداء واستقرار الأذان (كود الإصدار ${update.latestVersionCode}).`}
+            </p>
+            <p className="mt-2 text-[10px] font-bold text-emerald-300">
+              سيتم التثبيت مع الحفاظ الكامل على موقعك وإعدادات الأذان وأذوناتك.
+            </p>
           </div>
         )}
 
-        <p className="mt-2.5 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3 py-2 text-[11px] font-bold text-emerald-300">
-          سيتم التحديث فوق التطبيق الحالي مباشرة مع الحفاظ الكامل على موقعك المحفوظ وإعدادات الأذان وأذوناتك بدون مسح أي بيانات.
-        </p>
+        {cellularConfirmOpen && !isDownloading && !isDownloaded && (
+          <div className="mt-3.5 space-y-2 rounded-2xl border border-amber-500/60 bg-amber-950/30 p-3 text-xs font-bold text-amber-200">
+            <div className="flex items-center gap-2">
+              <Wifi className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                أنت متصل حالياً ببيانات الهاتف (وليست شبكة Wi-Fi). هل تريد المتابعة وتنزيل التحديث الآن؟
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCellularConfirmOpen(false);
+                  onUpdateNow();
+                }}
+                className="min-h-[38px] rounded-xl bg-[#C9A227] px-3 text-xs font-black text-black active:scale-95"
+              >
+                نعم، تنزيل الآن
+              </button>
+              <button
+                type="button"
+                onClick={() => setCellularConfirmOpen(false)}
+                className="min-h-[38px] rounded-xl border border-zinc-600 bg-black px-3 text-xs font-bold text-zinc-300 active:scale-95"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
 
         {isDownloading && (
           <div className="mt-3.5 space-y-2 rounded-2xl border border-[#C9A227]/50 bg-black/80 p-3.5">
@@ -106,7 +153,7 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
                 ) : (
                   <>
                     <RefreshCw className="h-4 w-4 animate-spin text-[#C9A227]" />
-                    <span>جاري تحميل التحديث في الخلفية...</span>
+                    <span>جاري التحديث... {pct}%</span>
                   </>
                 )}
               </span>
@@ -133,7 +180,7 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
           <div className="mt-3.5 rounded-2xl border border-emerald-500/50 bg-emerald-950/30 p-3 text-xs font-bold text-emerald-200">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              <span>تم تنزيل ملف التحديث بنجاح (100%)</span>
+              <span>تم تنزيل التحديث بنجاح (100%)</span>
             </div>
           </div>
         )}
@@ -162,12 +209,13 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
           </p>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5">
+        {/* 3 Required Action Buttons: تحديث الآن / بعدين / التفاصيل */}
+        <div className="mt-4 grid grid-cols-3 gap-2">
           {isDownloaded ? (
             <button
               type="button"
               onClick={onInstallNow}
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-4 text-xs font-black text-black active:scale-95"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1 rounded-2xl bg-[#C9A227] px-2 text-xs font-black text-black active:scale-95"
             >
               <Download className="h-4 w-4" />
               <span>تثبيت الآن</span>
@@ -176,20 +224,34 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
             <button
               type="button"
               disabled={isDownloading}
-              onClick={onUpdateNow}
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-4 text-xs font-black text-black active:scale-95 disabled:opacity-60"
+              onClick={handlePrimaryUpdateClick}
+              className="inline-flex min-h-[46px] items-center justify-center gap-1 rounded-2xl bg-[#C9A227] px-2 text-xs font-black text-black active:scale-95 disabled:opacity-60"
             >
               <Download className="h-4 w-4" />
-              <span>{isDownloading ? `${pct}%` : 'حدث دلوقتي'}</span>
+              <span>{isDownloading ? `${pct}%` : 'تحديث الآن'}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onLater}
-            className="inline-flex min-h-[46px] items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-black px-4 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+            className="inline-flex min-h-[46px] items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-black px-2 text-xs font-extrabold text-[#FCE38A] active:scale-95"
           >
             بعدين
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowDetails((prev) => !prev)}
+            className="inline-flex min-h-[46px] items-center justify-center gap-1 rounded-2xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-extrabold text-zinc-200 active:scale-95"
+          >
+            <Info className="h-3.5 w-3.5 text-[#C9A227]" />
+            <span>التفاصيل</span>
+            {showDetails ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
       </div>

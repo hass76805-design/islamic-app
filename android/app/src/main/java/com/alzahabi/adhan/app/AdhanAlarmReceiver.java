@@ -32,6 +32,13 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
         if (context == null || intent == null) return;
 
         try {
+            if (NativeAdhanSchedulerPlugin.ACTION_MIDNIGHT_RESET.equals(intent.getAction())) {
+                NativeAdhanSchedulerPlugin.clearOldShownKeys(context, true);
+                NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(context, true);
+                NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(context);
+                return;
+            }
+
             if (ACTION_MARK_PRAYED.equals(intent.getAction())) {
                 String dateKey = intent.getStringExtra("dateKey");
                 String prayerKey = intent.getStringExtra("prayerKey");
@@ -50,8 +57,13 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             }
 
             String type = intent.getStringExtra("type");
+            if (type == null || type.isEmpty()) type = "adhan";
             String tag = intent.getStringExtra("tag");
             if (tag == null) tag = "";
+            String dateKey = intent.getStringExtra("dateKey");
+            if (dateKey == null || dateKey.isEmpty()) dateKey = NativeAdhanSchedulerPlugin.todayDateKey();
+            String prayerKey = intent.getStringExtra("prayerKey");
+            if (prayerKey == null) prayerKey = "";
 
             if ("salawat".equals(type)) {
                 if (!NativeAdhanSchedulerPlugin.isPhoneCallActive(context)) {
@@ -70,106 +82,104 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 return;
             }
 
-            // Prevent repeated delivery of the exact same alert within 25 seconds
+            boolean isPreview = "test-adhan".equals(type) || intent.getBooleanExtra("isPreview", false);
+            boolean isFourScreen =
+                "pre-adhan".equals(type)
+                    || "adhan".equals(type)
+                    || "iqamah".equals(type)
+                    || "qiyam".equals(type);
+
+            // Prevent duplicate firing within 25 seconds (in-memory)
             long nowMs = System.currentTimeMillis();
             if (!tag.isEmpty() && tag.equals(lastFiredTag) && (nowMs - lastFiredAtMs) < 25_000L) {
                 return;
             }
-            if ("adhan".equals(type) && AppAudioManager.getInstance().isPlaying()) {
+
+            // Prevent playing if any Adhan/alarm audio is already playing
+            if ((isFourScreen || isPreview) && AppAudioManager.getInstance().isPlaying()) {
                 return;
             }
+
+            // Persistent SharedPreferences deduplication guard: "shown_YYYY-MM-DD_type(_prayer)"
+            String shownKey = NativeAdhanSchedulerPlugin.buildShownKey(dateKey, type, prayerKey);
+            if (!isPreview && isFourScreen) {
+                if (NativeAdhanSchedulerPlugin.wasAlertShown(context, shownKey)) {
+                    return;
+                }
+                NativeAdhanSchedulerPlugin.markAlertShown(context, shownKey);
+            }
+
             if (!tag.isEmpty()) {
                 lastFiredTag = tag;
                 lastFiredAtMs = nowMs;
             }
 
-            boolean isCritical =
-                "adhan".equals(type)
-                    || "iqamah".equals(type)
-                    || "pre-adhan".equals(type)
-                    || "post-adhan-dua".equals(type)
-                    || "qiyam".equals(type)
-                    || "test-adhan".equals(type);
+            boolean isCritical = isFourScreen || isPreview;
 
-            PowerManager.WakeLock wl = null;
-            PowerManager.WakeLock screenWl = null;
             try {
                 PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
-                    wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
-                    wl.acquire(25_000L);
+                    PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabi::AdhanWakeLock");
+                    wl.acquire(15_000L);
                     if (isCritical) {
                         @SuppressWarnings("deprecation")
                         int screenFlags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK
                             | PowerManager.ACQUIRE_CAUSES_WAKEUP
                             | PowerManager.ON_AFTER_RELEASE;
-                        screenWl = pm.newWakeLock(screenFlags, "AlZahabi::AdhanScreenWakeLock");
-                        screenWl.acquire(10_000L);
+                        PowerManager.WakeLock screenWl = pm.newWakeLock(screenFlags, "AlZahabi::AdhanScreenWakeLock");
+                        // Auto-timeout wake lock so screen wakes cleanly BEFORE Activity finishes rendering
+                        screenWl.acquire(12_000L);
                     }
                 }
             } catch (Exception ignored) {
             }
 
+            // Ensure Singleton stops any prior active sound before starting the new alert
+            AppAudioManager.getInstance().stopAndRelease();
+
+            boolean fgsStarted = false;
             try {
-                // Ensure Singleton stops any prior active sound before starting the new alert
-                AppAudioManager.getInstance().stopAndRelease();
+                Intent serviceIntent = new Intent(context, AdhanForegroundService.class);
+                serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
+                serviceIntent.putExtras(intent);
+                serviceIntent.putExtra("dateKey", dateKey);
+                serviceIntent.putExtra("prayerKey", prayerKey);
+                serviceIntent.putExtra("isPreview", isPreview);
+                ContextCompat.startForegroundService(context, serviceIntent);
+                fgsStarted = true;
+            } catch (Exception ignored) {
+                fgsStarted = false;
+            }
 
-                boolean fgsStarted = false;
+            // Guarantee high-priority FullScreenIntent notification + audio if foreground service start failed
+            if (!fgsStarted && isCritical) {
+                postDirectFullScreenNotificationAndAudio(context, intent);
+            }
+
+            // Direct Activity launch over lockscreen whenever permitted (instant wake without waiting for banner)
+            if (isCritical) {
                 try {
-                    Intent serviceIntent = new Intent(context, AdhanForegroundService.class);
-                    serviceIntent.setAction(AdhanForegroundService.ACTION_PLAY);
-                    serviceIntent.putExtras(intent);
-                    ContextCompat.startForegroundService(context, serviceIntent);
-                    fgsStarted = true;
-                } catch (Exception ignored) {
-                    fgsStarted = false;
-                }
-
-                // Fallback guarantee: if foreground service start is restricted by OEM/Android 12+,
-                // post high-priority fullScreenIntent notification directly and play audio via Singleton!
-                if (!fgsStarted && isCritical) {
-                    postDirectFullScreenNotificationAndAudio(context, intent);
-                }
-
-                // Launch dedicated native AdhanFullScreenActivity immediately whenever overlay allowed or pre-Android 10
-                if (
-                    isCritical
-                        && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-                            || Settings.canDrawOverlays(context))
-                ) {
-                    try {
-                        Intent fullScreenIntent = new Intent(context, AdhanFullScreenActivity.class);
-                        fullScreenIntent.setFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK
-                                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                | Intent.FLAG_ACTIVITY_NO_USER_ACTION
-                        );
-                        fullScreenIntent.putExtras(intent);
+                    Intent fullScreenIntent = new Intent(context, AdhanFullScreenActivity.class);
+                    fullScreenIntent.setFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                    );
+                    fullScreenIntent.putExtras(intent);
+                    fullScreenIntent.putExtra("dateKey", dateKey);
+                    fullScreenIntent.putExtra("prayerKey", prayerKey);
+                    fullScreenIntent.putExtra("isPreview", isPreview);
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context)) {
                         context.startActivity(fullScreenIntent);
-                    } catch (Exception ignored) {
                     }
+                } catch (Exception ignored) {
                 }
+            }
 
-                if ("adhan".equals(type) || "iqamah".equals(type) || "pre-adhan".equals(type) || "qiyam".equals(type)) {
-                    try {
-                        AdhanRescheduleWorker.enqueueImmediateReschedule(context);
-                    } catch (Exception ignored) {
-                    }
-                }
-            } finally {
-                if (wl != null && wl.isHeld()) {
-                    try {
-                        wl.release();
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (screenWl != null && screenWl.isHeld()) {
-                    try {
-                        screenWl.release();
-                    } catch (Exception ignored) {
-                    }
-                }
+            // Keep Midnight reset alarm alive (no WorkManager!)
+            if (isFourScreen) {
+                NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(context);
             }
         } catch (Exception ignored) {
         }
@@ -182,6 +192,7 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             String body = intent.getStringExtra("body");
             if (title == null || title.isEmpty()) title = "الإسلامي الذهبي";
             if (body == null || body.isEmpty()) body = "حان موعد الصلاة الآن";
+            int reqCode = intent.getIntExtra("reqCode", FALLBACK_NOTIF_ID);
 
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -193,7 +204,7 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                     | Intent.FLAG_ACTIVITY_NO_USER_ACTION
             );
             fullScreenIntent.putExtras(intent);
-            PendingIntent fullScreenPi = PendingIntent.getActivity(context, 7009, fullScreenIntent, piFlags);
+            PendingIntent fullScreenPi = PendingIntent.getActivity(context, reqCode, fullScreenIntent, piFlags);
 
             int iconRes = context.getResources().getIdentifier("ic_stat_icon_config_sample", "drawable", context.getPackageName());
             if (iconRes == 0) iconRes = context.getApplicationInfo().icon;

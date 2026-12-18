@@ -20,9 +20,9 @@ import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AppUpdateDialog} from './components/AppUpdateDialog';
 import {AzkarView} from './components/AzkarView';
-import {FirstRunPermissionsWizard} from './components/FirstRunPermissionsWizard';
 import {HomeView} from './components/HomeView';
 import {MoreView} from './components/MoreView';
+import {PostPrayerDuaScreen} from './components/PostPrayerDuaScreen';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {QiblaView} from './components/QiblaView';
 import {QuranTestModal} from './components/QuranTestModal';
@@ -38,7 +38,6 @@ import {
   MUEZZIN_POPUP_VOICES_5,
   POST_ADHAN_DUA,
   POST_ADHAN_DUA_VOICES_10,
-  POST_PRAYER_AZKAR_AUDIO_URLS,
   PRE_ADHAN_VOICES_10,
   QIYAM_VOICES_5,
   getPreAdhanAudioUrl,
@@ -147,6 +146,7 @@ import {
   openNativeOrBrowserSettings,
   RealPermissionSnapshot,
   requestAdhanCorePermissions,
+  requestSingleFirstRunNotificationPermissionOnce,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
 } from './utils/permissions';
@@ -321,7 +321,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   postAdhanDuaDelaySeconds: 135,
   qiyamEnabled: true,
   qiyamTimeMode: '10pm',
-  preferredQiyamSound: 'qiyam-muzzammil-alafasy',
+  preferredQiyamSound: 'qiyam-qunut-hisn',
   adhanVolume: 100,
   iqamahVolume: 100,
   autoLocationEnabled: true,
@@ -424,12 +424,12 @@ function AppContent({
   const [adhanPermChecked, setAdhanPermChecked] = useState(false);
   const adhanWasPreviouslyGrantedRef = useRef(false);
   const [adhanPermRevoked, setAdhanPermRevoked] = useState(false);
-  const [wizardChecked, setWizardChecked] = useState(false);
-  const [wizardCompleted, setWizardCompleted] = useState<boolean>(
-    () => !isNativeCapacitorAndroid(),
-  );
-  const [manualWizardOpen, setManualWizardOpen] = useState(false);
   const [adhanGateOpen, setAdhanGateOpen] = useState(false);
+  const [postPrayerDuaOpen, setPostPrayerDuaOpen] = useState<{
+    prayerNameAr?: string;
+  } | null>(null);
+  const [justUpdatedToast, setJustUpdatedToast] = useState<string | null>(null);
+  const firstRunNotifPromptedRef = useRef(false);
 
   const syncAllRealPermissions = useCallback(async () => {
     try {
@@ -437,8 +437,6 @@ function AppContent({
         await areAllRequiredPermissionsRealGranted();
       setAdhanPermSnapshot(snap);
       setAdhanPermChecked(true);
-      setWizardCompleted(allGranted);
-      setWizardChecked(true);
       if (allGranted) {
         adhanWasPreviouslyGrantedRef.current = true;
         setAdhanPermRevoked(false);
@@ -456,7 +454,6 @@ function AppContent({
               : 'default',
       );
     } catch {
-      setWizardChecked(true);
       if (typeof window !== 'undefined' && 'Notification' in window) {
         setNotifPermState(Notification.permission);
       }
@@ -473,6 +470,14 @@ function AppContent({
       unsub();
     };
   }, [syncAllRealPermissions]);
+
+  useEffect(() => {
+    if (showSplash || firstRunNotifPromptedRef.current) return;
+    firstRunNotifPromptedRef.current = true;
+    void requestSingleFirstRunNotificationPermissionOnce().then(() => {
+      void syncAllRealPermissions();
+    });
+  }, [showSplash, syncAllRealPermissions]);
 
   useEffect(() => {
     if (activeTab === 'adhan') {
@@ -723,10 +728,21 @@ function AppContent({
 
   useEffect(() => {
     let active = true;
+    let toastTimer: number | null = null;
     void (async () => {
       try {
         const info = await getAppVersionInfo();
-        if (active) setAppVersionInfo(info);
+        if (active) {
+          setAppVersionInfo(info);
+          if (info.justUpdated) {
+            setJustUpdatedToast(
+              `تم التحديث بنجاح ✅ (الإصدار v${info.versionName})`,
+            );
+            toastTimer = window.setTimeout(() => {
+              if (active) setJustUpdatedToast(null);
+            }, 8500);
+          }
+        }
         const dlStatus = await getApkDownloadStatus();
         if (active && dlStatus && dlStatus.status !== 'idle') {
           setUpdateDownloadProgress(dlStatus);
@@ -747,42 +763,33 @@ function AppContent({
     });
 
     const timer = window.setTimeout(() => {
-      if (
-        autoUpdateCheckedRef.current ||
-        updatePromptHandledThisLaunch ||
-        showSplash ||
-        !wizardChecked ||
-        !wizardCompleted ||
-        manualWizardOpen
-      ) {
+      if (autoUpdateCheckedRef.current || updatePromptHandledThisLaunch) {
         return;
       }
       autoUpdateCheckedRef.current = true;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      void checkForAppUpdate()
+      void checkForAppUpdate({force: true})
         .then((res) => {
           if (!active || updatePromptHandledThisLaunch) return;
-          // Compare integer versionCode ONLY — never re-prompt when versionCode matches
           if (
             res.updateAvailable &&
             res.latestVersionCode > res.currentVersionCode
           ) {
-            updatePromptHandledThisLaunch = true;
             setAvailableUpdate(res);
-            setUpdateModalOpen(true);
           }
         })
         .catch(() => {
           // silent on background auto-check if offline or unreachable
         });
-    }, 1500);
+    }, 1200);
 
     return () => {
       active = false;
       unsub();
       window.clearTimeout(timer);
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
     };
-  }, [showSplash, wizardChecked, wizardCompleted, manualWizardOpen]);
+  }, []);
 
   const handleManualCheckForUpdate = useCallback(async () => {
     setUpdateCheckLoading(true);
@@ -927,7 +934,6 @@ function AppContent({
   }, [setLocation]);
 
   useEffect(() => {
-    if (!wizardChecked || !wizardCompleted) return;
     if (firstRunLocationInitRef.current || typeof window === 'undefined') return;
     firstRunLocationInitRef.current = true;
 
@@ -979,7 +985,7 @@ function AppContent({
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wizardChecked, wizardCompleted]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1290,32 +1296,8 @@ function AppContent({
   const playPostPrayerAzkar = useCallback(() => {
     void stopActiveNativeAdhan();
     AppAudioManager.getInstance().stopAndRelease();
-    const audio = new Audio();
-    audio.preload = 'auto';
-    adhanAudioRef.current = audio;
-    registerExclusiveAudio(audio, () => {
-      if (adhanAudioRef.current === audio) {
-        adhanAudioRef.current = null;
-      }
-    });
-    let idx = 0;
-    const playStep = () => {
-      if (idx >= POST_PRAYER_AZKAR_AUDIO_URLS.length) {
-        AppAudioManager.getInstance().stopAndRelease();
-        return;
-      }
-      const stepUrl = POST_PRAYER_AZKAR_AUDIO_URLS[idx];
-      void resolveOfflinePlayableUrl(stepUrl).then((playableUrl) => {
-        audio.src = playableUrl;
-        audio.onended = () => {
-          idx += 1;
-          playStep();
-        };
-        audio.play().catch(() => {});
-      });
-    };
-    playStep();
-  }, []);
+    setPostPrayerDuaOpen({prayerNameAr: liveAdhanModal?.prayerNameAr});
+  }, [liveAdhanModal]);
 
   const isForcedBlackGold =
     settings.darkMode ||
@@ -1486,6 +1468,16 @@ function AppContent({
         if (!data.fromNotificationClick || showSplashRef.current) {
           return;
         }
+        if (
+          data.alertType === 'post-prayer-dua-screen' ||
+          (typeof data.tag === 'string' &&
+            data.tag.startsWith('post-prayer-dua-'))
+        ) {
+          setPostPrayerDuaOpen({
+            prayerNameAr: data.prayerName || data.prayerNameAr || undefined,
+          });
+          return;
+        }
         if (getIsAdhanPlaying() || AppAudioManager.getInstance().isPlaying) {
           return;
         }
@@ -1601,6 +1593,19 @@ function AppContent({
         if (showSplashRef.current) return;
         const notifTag = payload.tag || '';
         if (notifTag && triggeredAlertsRef.current.has(notifTag)) {
+          return;
+        }
+        if (
+          payload.type === 'post-prayer-dua-screen' ||
+          notifTag.startsWith('post-prayer-dua-')
+        ) {
+          if (notifTag) {
+            triggeredAlertsRef.current.add(notifTag);
+            persistFiredAlert(notifTag);
+          }
+          setPostPrayerDuaOpen({
+            prayerNameAr: payload.prayerNameAr || undefined,
+          });
           return;
         }
         if (getIsAdhanPlaying() || AppAudioManager.getInstance().isPlaying) {
@@ -1977,76 +1982,21 @@ function AppContent({
           }
         }
 
-        // Persistent repeating prayer reminder until user taps "صليت ✓" (for next 3 days)
-        if (
-          dayOffset < 3 &&
-          isPrayerEnabled &&
-          (settings.prayerConfirmReminderEnabled ?? true) &&
-          !isAlreadyPrayed
-        ) {
-          for (const offsetMin of [20, 25, 30, 35, 40, 45, 50]) {
-            const confirmTs = ts + offsetMin * 60 * 1000;
-            if (confirmTs > nowMs) {
-              alerts.push({
-                tag: `prayconfirm-${dayKey}-${item.key}-${offsetMin}`,
-                title: `هل صليت ${item.nameAr}؟`,
-                body: `وقت صلاة ${item.nameAr} قائم — اضغط «صليت ✓» لإيقاف التذكير`,
-                prayerName: item.nameAr,
-                voiceId: 'pre-chime',
-                timestamp: confirmTs,
-                audioUrl: '/audio/pre-chime.mp3',
-                type: 'prayconfirm',
-                dateKey: dayKey,
-                prayerKey,
-              });
-            }
-          }
-        }
-
+        // Post-prayer Dua & Azkar screen reminder — 2 minutes after Iqamah ends
         if (isPrayerEnabled && settings.postPrayerAzkarEnabled) {
-          const postAzkarTs = ts + 18 * 60 * 1000;
-          if (postAzkarTs > nowMs) {
+          const postDuaScreenTs = ts + (prayerIqamahDelayMin + 2) * 60 * 1000;
+          if (postDuaScreenTs > nowMs) {
             alerts.push({
-              tag: `azkar-post-${dayKey}-${item.key}`,
-              title: `أذكار بعد صلاة ${item.nameAr}`,
-              body: 'لا تنسَ أذكار ما بعد الصلاة — الإسلامي الذهبي',
-              prayerName: `أذكار بعد ${item.nameAr}`,
-              voiceId: 'post-prayer-azkar',
-              timestamp: postAzkarTs,
-              audioUrl: POST_PRAYER_AZKAR_AUDIO_URLS[0],
-              type: 'post-prayer-azkar',
-            });
-          }
-        }
-
-        if (item.key === 'fajr') {
-          const morningAzkarTs = ts + 25 * 60 * 1000;
-          if (morningAzkarTs > nowMs) {
-            alerts.push({
-              tag: `azkar-morning-${dayKey}`,
-              title: 'أذكار الصباح — الإسلامي الذهبي',
-              body: 'حان وقت أذكار الصباح والأدعية المباركة',
-              prayerName: 'أذكار الصباح',
-              voiceId: 'pre-istighfar',
-              timestamp: morningAzkarTs,
-              audioUrl: '/audio/pre-istighfar.mp3',
-              type: 'morning-azkar',
-            });
-          }
-        }
-
-        if (item.key === 'asr') {
-          const eveningAzkarTs = ts + 25 * 60 * 1000;
-          if (eveningAzkarTs > nowMs) {
-            alerts.push({
-              tag: `azkar-evening-${dayKey}`,
-              title: 'أذكار المساء — الإسلامي الذهبي',
-              body: 'حان وقت أذكار المساء والدعاء والتحصين',
-              prayerName: 'أذكار المساء',
-              voiceId: 'pre-istighfar',
-              timestamp: eveningAzkarTs,
-              audioUrl: '/audio/pre-istighfar.mp3',
-              type: 'evening-azkar',
+              tag: `post-prayer-dua-${dayKey}-${capPrayer}`,
+              title: `دعاء بعد الصلاة — ${item.nameAr}`,
+              body: 'اضغط لفتح أذكار وأدعية ما بعد الصلاة المفروضة',
+              prayerName: item.nameAr,
+              voiceId: 'post-prayer-dua-screen',
+              timestamp: postDuaScreenTs,
+              audioUrl: '',
+              type: 'post-prayer-dua-screen',
+              dateKey: dayKey,
+              prayerKey,
             });
           }
         }
@@ -2534,31 +2484,22 @@ function AppContent({
         }
       }
 
-      // Foreground repeating prayer reminder every 5 minutes (from +20m to +90m) until marked "صليت"
-      const loggedStatus = prayerLog[todayStr]?.[prayerKey] || 'none';
-      const elapsedAfterAdhanMin = Math.floor((nowSec - targetSec) / 60);
-      if (
-        isPrayerEnabled &&
-        (settings.prayerConfirmReminderEnabled ?? true) &&
-        loggedStatus === 'none' &&
-        elapsedAfterAdhanMin >= 20 &&
-        elapsedAfterAdhanMin <= 90
-      ) {
-        const bucket = Math.floor(elapsedAfterAdhanMin / 5) * 5;
-        const confirmTargetSec = targetSec + bucket * 60;
-        const confirmKey = `prayconfirm-${todayStr}-${item.key}-${bucket}`;
+      // Post-prayer Dua & Azkar notification & screen — 2 minutes after Iqamah ends
+      if (isPrayerEnabled && settings.postPrayerAzkarEnabled) {
+        const postDuaScreenSec = targetSec + (prayerIqamahDelayMin + 2) * 60;
+        const postDuaScreenKey = `post-prayer-dua-${todayStr}-${capPrayer}`;
         if (
-          isDueWithinWindow(confirmTargetSec, 45) &&
-          !triggeredAlertsRef.current.has(confirmKey)
+          isDueWithinWindow(postDuaScreenSec, 180) &&
+          !triggeredAlertsRef.current.has(postDuaScreenKey)
         ) {
-          markAlertHandled(confirmKey);
+          markAlertHandled(postDuaScreenKey);
           showSystemNotification(
-            `هل صليت ${item.nameAr}؟`,
-            `اضغط «صليت ✓» لإيقاف تذكير صلاة ${item.nameAr}`,
-            confirmKey,
+            `دعاء بعد الصلاة — ${item.nameAr}`,
+            'اضغط لفتح أذكار وأدعية ما بعد الصلاة المفروضة',
+            postDuaScreenKey,
           );
-          if (!getIsAdhanPlaying() && !AppAudioManager.getInstance().isPlaying) {
-            playManagedAudio('/audio/pre-chime.mp3');
+          if (!getIsAdhanPlaying()) {
+            setPostPrayerDuaOpen({prayerNameAr: item.nameAr});
           }
         }
       }
@@ -3061,6 +3002,54 @@ function AppContent({
     };
   }, [dailyPrayerData, now, location.latitude, location.longitude]);
 
+  // Defer update prompt whenever Adhan modal is open or next prayer is within 10 minutes
+  useEffect(() => {
+    if (
+      !availableUpdate?.updateAvailable ||
+      availableUpdate.latestVersionCode <= availableUpdate.currentVersionCode ||
+      updatePromptHandledThisLaunch ||
+      updateModalOpen ||
+      showSplash ||
+      adhanGateOpen ||
+      liveAdhanModal
+    ) {
+      return;
+    }
+
+    let isNextPrayerNear = false;
+    if (
+      isValidCoords(location.latitude, location.longitude) &&
+      dailyPrayerData.schedule.length > 0
+    ) {
+      const nowMs = now.getTime();
+      const nextItem = dailyPrayerData.schedule.find(
+        (item) => item.time.getTime() > nowMs,
+      );
+      const targetMs = nextItem
+        ? nextItem.time.getTime()
+        : dailyPrayerData.schedule[0].time.getTime() + 24 * 60 * 60 * 1000;
+      const remainingMs = targetMs - nowMs;
+      isNextPrayerNear = remainingMs >= 0 && remainingMs < 10 * 60 * 1000;
+    }
+
+    if (isNextPrayerNear) {
+      return;
+    }
+
+    updatePromptHandledThisLaunch = true;
+    setUpdateModalOpen(true);
+  }, [
+    availableUpdate,
+    updateModalOpen,
+    showSplash,
+    adhanGateOpen,
+    liveAdhanModal,
+    dailyPrayerData.schedule,
+    now,
+    location.latitude,
+    location.longitude,
+  ]);
+
   const handleTabSelect = (tab: TabId) => {
     navigateForward({
       activeTab: tab,
@@ -3150,33 +3139,25 @@ function AppContent({
       >
         {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
 
-        {!showSplash &&
-          (manualWizardOpen || (wizardChecked && !wizardCompleted)) && (
-            <FirstRunPermissionsWizard
-              initialSnapshot={adhanPermSnapshot}
-              forceAllSteps={manualWizardOpen}
-              onSaveLocation={(nextLoc) => {
-                markLocationSavedOnce();
-                setLocation(nextLoc);
-                locationPrefsReadyRef.current = true;
-                void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
-              }}
-              onCompleted={(finalSnap) => {
-                setAdhanPermSnapshot(finalSnap);
-                setAdhanPermChecked(true);
-                const allOk = !isNativeCapacitorAndroid() ||
-                  areMilitaryAdhanPermissionsGranted(finalSnap);
-                setWizardCompleted(allOk);
-                setManualWizardOpen(false);
-                if (!isValidCoords(location.latitude, location.longitude)) {
-                  void refreshLiveGpsLocation();
-                }
-                void syncAllRealPermissions();
-                handleTabSelect('adhan');
-              }}
-              onCancelManual={() => setManualWizardOpen(false)}
-            />
-          )}
+        {!showSplash && adhanGateOpen && (
+          <AdhanPermissionGate
+            onSaveLocation={(nextLoc) => {
+              markLocationSavedOnce();
+              setLocation(nextLoc);
+              locationPrefsReadyRef.current = true;
+              void saveNativeLocationPrefs({...nextLoc, savedOnce: true});
+            }}
+            onCompleted={() => {
+              setAdhanGateOpen(false);
+              if (!isValidCoords(location.latitude, location.longitude)) {
+                void refreshLiveGpsLocation();
+              }
+              void syncAllRealPermissions();
+              handleTabSelect('adhan');
+            }}
+            onCancel={() => setAdhanGateOpen(false)}
+          />
+        )}
 
         {showDeniedRecoveryDialog && (
           <div
@@ -3313,13 +3294,30 @@ function AppContent({
           </div>
         </header>
 
-        {/* Active Prayer Confirmation / Adhan Alert / Download Progress Strip */}
-        {(activeUnconfirmedPrayer ||
+        {/* Active Prayer Confirmation / Adhan Alert / Update Toast / Download Progress Strip */}
+        {(justUpdatedToast ||
+          activeUnconfirmedPrayer ||
           adhanBanner ||
           offlineDl.status === 'downloading' ||
           offlineDl.status === 'paused' ||
           (offlineDl.status === 'completed' && offlineDoneBannerVisible)) && (
           <div className="shrink-0 space-y-2 border-b border-[#C9A227]/25 px-3 py-2">
+            {justUpdatedToast && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-emerald-500/70 bg-emerald-950/85 px-3 py-2 text-white">
+                <p className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-200">
+                  <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>{justUpdatedToast}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setJustUpdatedToast(null)}
+                  aria-label="إغلاق إشعار التحديث"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 text-emerald-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             {activeUnconfirmedPrayer && (
               <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#FCE38A] bg-gradient-to-l from-[#1C1404] via-[#120D02] to-[#080601] px-3 py-2 text-white">
                 <div className="min-w-0">
@@ -3512,9 +3510,12 @@ function AppContent({
               missingPermissions={missingPermissionsList}
               onActivatePermission={(k) => void handleActivateSinglePermission(k)}
               onOpenAdhanPermissionsWizard={() => {
-                const areAllOk = areMilitaryAdhanPermissionsGranted(adhanPermSnapshot);
+                const areAllOk =
+                  areMilitaryAdhanPermissionsGranted(adhanPermSnapshot) &&
+                  isValidCoords(location.latitude, location.longitude) &&
+                  Boolean(location.isGps);
                 if (!areAllOk) {
-                  setManualWizardOpen(true);
+                  setAdhanGateOpen(true);
                 } else {
                   handleTabSelect('adhan');
                 }
@@ -3609,7 +3610,7 @@ function AppContent({
                 if (availableUpdate) setUpdateModalOpen(true);
               }}
               onSaveUpdateFeedUrl={handleSaveUpdateFeedUrl}
-              onReRequestPermissions={() => setManualWizardOpen(true)}
+              onReRequestPermissions={() => setAdhanGateOpen(true)}
             />
           )}
         </main>
@@ -3755,6 +3756,13 @@ function AppContent({
             preferredReciter={settings.preferredReciter}
             onSaveResult={handleSaveTestResult}
             onClose={() => setDirectTestOpen(false)}
+          />
+        )}
+
+        {postPrayerDuaOpen && (
+          <PostPrayerDuaScreen
+            prayerNameAr={postPrayerDuaOpen.prayerNameAr}
+            onClose={() => setPostPrayerDuaOpen(null)}
           />
         )}
 

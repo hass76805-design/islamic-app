@@ -5,7 +5,6 @@ import {
   getSurahAudioUrl,
   IQAMAH_VOICES_10,
   POST_ADHAN_DUA_VOICES_10,
-  POST_PRAYER_AZKAR_AUDIO_URLS,
   PRE_ADHAN_VOICES_10,
   RECITERS_50,
   SALAWAT_AUDIO_TRACKS,
@@ -58,9 +57,9 @@ export const CORE_LOCAL_AUDIO_ASSETS = [
   '/audio/iqamah-makkah.mp3',
   '/audio/iqamah-madinah.mp3',
   '/audio/iqamah-haram.mp3',
-  '/audio/pre-chime.mp3',
-  '/audio/pre-beep-soft.mp3',
-  '/audio/pre-beep-double.mp3',
+  '/audio/pre-istighfar.mp3',
+  '/audio/pre-takbeer.mp3',
+  '/audio/qiyam-qunut-hisn.mp3',
   '/audio/post-adhan-dua.mp3',
   '/audio/salawat-alafasy.mp3',
   '/audio/salawat-ghamdi.mp3',
@@ -275,11 +274,10 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
     estimatedMb: 25,
     estimatedMinutes: 1,
     getOfflineUrls: () => [
-      ...POST_PRAYER_AZKAR_AUDIO_URLS,
       ...AZKAR_CATEGORIES.flatMap((cat) =>
         cat.items
           .map((item) => item.audioUrl)
-          .filter((u): u is string => Boolean(u)),
+          .filter((u): u is string => Boolean(u && !u.includes('hisnmuslim.com'))),
       ),
     ],
   },
@@ -441,10 +439,21 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
     estimatedMb: 15,
     estimatedMinutes: 1,
   },
+  audio_sections: {
+    id: 'audio_sections',
+    labelAr: 'الصوتيات الإسلامية (أوفلاين)',
+    descAr: 'أصوات الأذان، تكبيرات العيد، سورة الكهف، تواشيح النقشبندي، وتنبيهات قبل الصلاة',
+    moreDescAr: '6 أقسام صوتية أوفلاين: الأذان، مدفع الإفطار، العيد، الكهف، التواشيح، التنبيهات',
+    iconKey: 'audio_lines',
+    inMoreMenu: true,
+    estimatedMb: 18,
+    estimatedMinutes: 1,
+  },
 };
 
 const APP_SECTION_ORDER: OfflineSectionId[] = [
   'adhan',
+  'audio_sections',
   'quran',
   'quran_audio',
   'hifz',
@@ -472,6 +481,7 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
 
 const MORE_MENU_ORDER: MoreMenuSectionId[] = [
   'adhan',
+  'audio_sections',
   'quran_audio',
   'electronic_rug',
   'permissions',

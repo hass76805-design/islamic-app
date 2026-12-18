@@ -7,18 +7,20 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
+import {VERIFIED_ADHAN_PORTRAITS} from '../data/audioCatalog';
 import {
-  ADHAN_VOICES_30,
   FAMOUS_SURAHS_30,
   getReciterById,
   getSurahAudioUrl,
   IQAMAH_AUDIO,
+  OFFLINE_ADHAN_VOICES_10,
   RECITERS_30,
 } from '../data/reciters';
 import {AdhanVoice, ReciterId} from '../types';
 import {registerExclusiveAudio} from '../utils/audioFocus';
 import {resolveOfflinePlayableUrl} from '../utils/offlineAudioCache';
 import {AdhanLiveModal} from './AdhanLiveModal';
+import {SheikhAvatar} from './SheikhAvatar';
 
 interface AudioLibraryViewProps {
   preferredReciter: ReciterId;
@@ -50,8 +52,8 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
 
   const filteredAdhanVoices = useMemo(() => {
     const q = adhanSearch.trim();
-    if (!q) return ADHAN_VOICES_30;
-    return ADHAN_VOICES_30.filter(
+    if (!q) return OFFLINE_ADHAN_VOICES_10;
+    return OFFLINE_ADHAN_VOICES_10.filter(
       (a) =>
         a.nameAr.includes(q) ||
         a.muezzinAr.includes(q) ||
@@ -131,7 +133,7 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
             مكتبة التلاوات والأذان
           </h2>
           <p className="mt-1 text-xs text-slate-600 dark:text-zinc-300">
-            30 سورة مشهورة بـ 30 قارئًا · 30 مؤذنًا للأذان محفوظة للعمل بدون نت
+            30 سورة مشهورة بـ 30 قارئًا · {OFFLINE_ADHAN_VOICES_10.length} أصوات أذان أصلية أوفلاين
           </p>
         </div>
 
@@ -156,7 +158,7 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
                 : 'text-slate-700 dark:text-white'
             }`}
           >
-            مكتبة الأذان (30 مؤذنًا)
+            مكتبة الأذان ({OFFLINE_ADHAN_VOICES_10.length} أوفلاين)
           </button>
         </div>
       </div>
@@ -318,13 +320,22 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
                       : 'border-[#C9A227]/65 bg-[#080703]'
                   }`}
                 >
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      {adhan.nameAr}
-                    </h3>
-                    <p className="mt-1 text-xs text-zinc-400">
-                      {adhan.muezzinAr} · {adhan.locationAr}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    {VERIFIED_ADHAN_PORTRAITS[adhan.id] ? (
+                      <SheikhAvatar nameOrId={adhan.muezzinAr} size="md" />
+                    ) : (
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#C9A227]/60 bg-[#1B1505] text-xs font-extrabold text-[#FCE38A]">
+                        {adhan.muezzinAr.replace(/الشيخ|مؤذن/g, '').trim().slice(0, 2) || 'أذ'}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-white">
+                        {adhan.nameAr}
+                      </h3>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        {adhan.muezzinAr} · {adhan.locationAr}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 border-t border-[#C9A227]/25 pt-3">

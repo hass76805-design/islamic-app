@@ -78,6 +78,7 @@ import {WhoIsAllahView} from './WhoIsAllahView';
 import {PermissionsView} from './PermissionsView';
 import {ElectronicRugView} from './ElectronicRugView';
 import {QuranAudioView} from './QuranAudioView';
+import {IslamicAudioSectionsView} from './IslamicAudioSectionsView';
 import {AppVersionInfo, UpdateDownloadProgress} from '../services/appUpdater';
 
 interface MoreViewProps {
@@ -163,8 +164,8 @@ const SUB_ITEMS: Array<{
   })),
   {
     id: 'permissions',
-    titleAr: 'فعّل الأذان صح (الأذونات الـ 6)',
-    descAr: 'الإشعارات، المنبه الدقيق، الظهور فوق التطبيقات، البطارية، الخلفية، والموقع',
+    titleAr: 'فعّل الأذان صح (أذونات النظام)',
+    descAr: 'الإشعارات، المنبه الدقيق، شاشة القفل، البطارية، الخلفية، حالة المكالمات، والموقع',
     icon: <ShieldCheck className="h-5 w-5" />,
   },
   {
@@ -308,6 +309,12 @@ export const MoreView: React.FC<MoreViewProps> = ({
         {subPage === 'quran_audio' && (
           <QuranAudioView preferredReciter={settings.preferredReciter} />
         )}
+        {subPage === 'audio_sections' && (
+          <IslamicAudioSectionsView
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+          />
+        )}
         {subPage === 'books' && <BooksView />}
         {subPage === 'rafiqi' && (
           <RafiqiView preferredReciter={settings.preferredReciter} />
@@ -356,11 +363,13 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   {(
                     [
                       'notifications',
+                      'location',
                       'exactAlarm',
+                      'fullScreenIntent',
                       'overlay',
                       'battery',
                       'backgroundActivity',
-                      'location',
+                      'phoneState',
                     ] as AppPermissionKey[]
                   ).map((key) => {
                     const st = permSnap[key];
@@ -371,7 +380,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                         className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/30 bg-black/75 px-3 py-1.5 text-right"
                       >
                         <span className="truncate text-xs font-bold text-white">
-                          {st?.nameAr || key} {isGranted ? '✅' : '❌'}
+                          {st?.nameAr || key}{' '}
+                          {isGranted ? '· تم السماح ✅' : '❌'}
                         </span>
                         {!isGranted && (
                           <button

@@ -60,7 +60,7 @@
             android:screenOrientation="portrait"
             android:showOnLockScreen="true"
             android:showWhenLocked="true"
-            android:theme="@style/AppTheme.NoActionBar"
+            android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
         <provider
@@ -85,6 +85,7 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="com.alzahabi.adhan.app.RESTART_PRAYER_SERVICE" />
             </intent-filter>
         </receiver>
@@ -92,7 +93,13 @@
         <receiver
             android:name=".AdhanAlarmReceiver"
             android:enabled="true"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.alzahabi.adhan.app.TRIGGER_ADHAN" />
+                <action android:name="com.alzahabi.adhan.app.MARK_PRAYED" />
+                <action android:name="com.alzahabi.adhan.app.MIDNIGHT_RESET" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".PrayerService"

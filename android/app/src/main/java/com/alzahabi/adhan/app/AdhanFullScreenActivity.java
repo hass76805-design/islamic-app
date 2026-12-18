@@ -18,6 +18,8 @@ import android.os.PowerManager;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -28,19 +30,29 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Dedicated full-screen native lockscreen alarm Activity (like Electronic Muezzin).
- * Opens instantaneously even when app is closed/swiped from Recent Apps and when screen is locked/off.
+ * Dedicated full-screen native lockscreen alarm Activity.
+ * Opens over the locked screen with real Haram/mosque photography (never a black screen),
+ * strict % 60 countdown timer, preview isolation, and clean lock-screen restoration on close.
  */
 public class AdhanFullScreenActivity extends AppCompatActivity {
 
     public static final String ACTION_CLOSE_FULLSCREEN = "com.alzahabi.adhan.app.CLOSE_FULLSCREEN_ADHAN";
     private static final int REQ_CODE_SNOOZE_5MIN = 98505;
+    private static final long PRE_ADHAN_DURATION_MS = 10L * 60_000L;
+    private static final long IQAMAH_WINDOW_MS = 5L * 60_000L;
 
+    private ImageView ivMosqueBg;
+    private View vGradientScrim;
     private TextView tvAlertBadge;
+    private TextView btnCloseX;
     private TextView tvPrayerTitle;
     private TextView tvPrayerSubtitle;
     private TextView tvCurrentTime;
     private TextView tvLocationCity;
+    private LinearLayout layoutCountdown;
+    private TextView tvCountdownLabel;
+    private TextView tvCountdownTimer;
+    private TextView tvSacredText;
     private Button btnStopAdhan;
     private Button btnSnooze5Min;
     private Button btnMarkPrayed;
@@ -64,6 +76,9 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
     private String currentDateKey = "";
     private String currentPrayerKey = "";
     private float currentVolume = 1.0f;
+    private boolean isPreview = false;
+    private long triggerTimestampMs = 0L;
+    private long countdownTargetMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,11 +86,18 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_adhan_full_screen);
 
+        ivMosqueBg = findViewById(R.id.ivMosqueBg);
+        vGradientScrim = findViewById(R.id.vGradientScrim);
         tvAlertBadge = findViewById(R.id.tvAlertBadge);
+        btnCloseX = findViewById(R.id.btnCloseX);
         tvPrayerTitle = findViewById(R.id.tvPrayerTitle);
         tvPrayerSubtitle = findViewById(R.id.tvPrayerSubtitle);
         tvCurrentTime = findViewById(R.id.tvCurrentTime);
         tvLocationCity = findViewById(R.id.tvLocationCity);
+        layoutCountdown = findViewById(R.id.layoutCountdown);
+        tvCountdownLabel = findViewById(R.id.tvCountdownLabel);
+        tvCountdownTimer = findViewById(R.id.tvCountdownTimer);
+        tvSacredText = findViewById(R.id.tvSacredText);
         btnStopAdhan = findViewById(R.id.btnStopAdhan);
         btnSnooze5Min = findViewById(R.id.btnSnooze5Min);
         btnMarkPrayed = findViewById(R.id.btnMarkPrayed);
@@ -83,6 +105,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         bindFromIntent(getIntent());
         registerCloseBroadcastReceiver();
 
+        btnCloseX.setOnClickListener(v -> stopAlarmAndClose());
         btnStopAdhan.setOnClickListener(v -> stopAlarmAndClose());
         btnSnooze5Min.setOnClickListener(v -> snoozeFiveMinutesAndClose());
         btnMarkPrayed.setOnClickListener(v -> markPrayedAndClose());
@@ -137,44 +160,89 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         currentDateKey = safeStr(intent.getStringExtra("dateKey"), "");
         currentPrayerKey = safeStr(intent.getStringExtra("prayerKey"), "");
         currentVolume = intent.getFloatExtra("volume", 1.0f);
+        isPreview = intent.getBooleanExtra("isPreview", false) || "test-adhan".equals(currentType);
+        triggerTimestampMs = intent.getLongExtra("timestamp", System.currentTimeMillis());
+        if (triggerTimestampMs <= 0L) {
+            triggerTimestampMs = System.currentTimeMillis();
+        }
         String bodyExtra = safeStr(intent.getStringExtra("body"), "");
 
         String cleanName = currentPrayerName
             .replace("أذان ", "")
             .replace("صلاة ", "")
+            .replace("إقامة ", "")
             .trim();
         if (cleanName.isEmpty()) cleanName = "الصلاة";
 
+        String previewPrefix = isPreview ? "معاينة · " : "";
+
         if ("iqamah".equals(currentType)) {
-            tvAlertBadge.setText("🕌 إقامة الصلاة · المؤذن الإلكتروني");
+            ivMosqueBg.setImageResource(R.drawable.bg_mosque_mihrab);
+            vGradientScrim.setBackgroundResource(R.drawable.bg_iqamah_overlay);
+            tvAlertBadge.setText(previewPrefix + "🕌 إقامة الصلاة");
             tvPrayerTitle.setText("إقامة صلاة " + cleanName);
             tvPrayerSubtitle.setText(bodyExtra.isEmpty() ? "قد قامت الصلاة — حيّ على الفلاح" : bodyExtra);
-            btnStopAdhan.setText("إيقاف الإقامة");
+            tvSacredText.setText("«أَقِيمُوا الصُّفُوفَ وَحَاذُوا بَيْنَ الْمَنَاكِبِ وَسُدُّوا الْخَلَلَ»");
+            btnStopAdhan.setText("إيقاف الإقامة وإغلاق");
+            countdownTargetMs = computeCountdownTarget(triggerTimestampMs, IQAMAH_WINDOW_MS);
+            tvCountdownLabel.setText("الوقت المتبقي للتنبيه");
+            layoutCountdown.setVisibility(View.VISIBLE);
         } else if ("pre-adhan".equals(currentType)) {
-            tvAlertBadge.setText("⏳ تنبيه ما قبل الصلاة · المؤذن الإلكتروني");
+            ivMosqueBg.setImageResource(R.drawable.bg_mosque_courtyard);
+            vGradientScrim.setBackgroundResource(R.drawable.bg_pre_adhan_overlay);
+            tvAlertBadge.setText(previewPrefix + "⏳ تنبيه قبل الأذان بـ 10 دقائق");
             tvPrayerTitle.setText("اقتربت صلاة " + cleanName);
-            tvPrayerSubtitle.setText(bodyExtra.isEmpty() ? "استعد للوضوء والصلاة" : bodyExtra);
-            btnStopAdhan.setText("إيقاف التنبيه");
+            tvPrayerSubtitle.setText(bodyExtra.isEmpty() ? "استعد للوضوء والتوجّه للصلاة" : bodyExtra);
+            tvSacredText.setText("«مَنْ تَوَضَّأَ فَأَحْسَنَ الْوُضُوءَ ثُمَّ مَشَى إِلَى الصَّلَاةِ كَانَ فِي صَلَاةٍ»");
+            btnStopAdhan.setText("إيقاف التنبيه وإغلاق");
+            countdownTargetMs = computeCountdownTarget(triggerTimestampMs, PRE_ADHAN_DURATION_MS);
+            tvCountdownLabel.setText("الوقت المتبقي على الأذان");
+            layoutCountdown.setVisibility(View.VISIBLE);
         } else if ("qiyam".equals(currentType)) {
-            tvAlertBadge.setText("🌙 قيام الليل · وقت السحر المبارك");
+            ivMosqueBg.setImageResource(R.drawable.bg_haram_makkah);
+            vGradientScrim.setBackgroundResource(R.drawable.bg_qiyam_overlay);
+            tvAlertBadge.setText(previewPrefix + "🌙 قيام الليل · الساعة 10 مساءً");
             tvPrayerTitle.setText("قيام الليل");
             tvPrayerSubtitle.setText(bodyExtra.isEmpty() ? "قم وصلِّ ركعتين في جوف الليل" : bodyExtra);
-            btnStopAdhan.setText("إيقاف التنبيه");
+            tvSacredText.setText("﴿ وَمِنَ اللَّيْلِ فَتَهَجَّدْ بِهِ نَافِلَةً لَّكَ عَسَىٰ أَن يَبْعَثَكَ رَبُّكَ مَقَامًا مَّحْمُودًا ﴾");
+            btnStopAdhan.setText("إيقاف التنبيه وإغلاق");
+            countdownTargetMs = 0L;
+            layoutCountdown.setVisibility(View.GONE);
         } else {
-            tvAlertBadge.setText("🕌 المؤذن الإلكتروني · حان وقت الصلاة");
+            ivMosqueBg.setImageResource(R.drawable.bg_haram_makkah);
+            vGradientScrim.setBackgroundResource(R.drawable.bg_haram_overlay);
+            tvAlertBadge.setText(previewPrefix + "🕌 المؤذن الإلكتروني · حان وقت الصلاة");
             tvPrayerTitle.setText("أذان " + cleanName);
             tvPrayerSubtitle.setText(bodyExtra.isEmpty() ? "الله أكبر الله أكبر — حيّ على الصلاة" : bodyExtra);
-            btnStopAdhan.setText("إيقاف الأذان");
+            tvSacredText.setText("﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَّوْقُوتًا ﴾");
+            btnStopAdhan.setText(isPreview ? "إغلاق المعاينة" : "إيقاف الأذان وإغلاق");
+            countdownTargetMs = 0L;
+            layoutCountdown.setVisibility(View.GONE);
         }
 
-        if (!currentDateKey.isEmpty() && !currentPrayerKey.isEmpty() && "adhan".equals(currentType)) {
-            btnMarkPrayed.setVisibility(View.VISIBLE);
-        } else {
+        if (isPreview) {
+            btnSnooze5Min.setVisibility(View.GONE);
             btnMarkPrayed.setVisibility(View.GONE);
+        } else {
+            btnSnooze5Min.setVisibility(View.VISIBLE);
+            if (!currentDateKey.isEmpty() && !currentPrayerKey.isEmpty() && "adhan".equals(currentType)) {
+                btnMarkPrayed.setVisibility(View.VISIBLE);
+            } else {
+                btnMarkPrayed.setVisibility(View.GONE);
+            }
         }
 
         updateLocationSubtitle();
         updateLiveClock();
+    }
+
+    private long computeCountdownTarget(long baseTimestampMs, long durationMs) {
+        long now = System.currentTimeMillis();
+        long candidate = baseTimestampMs + durationMs;
+        if (candidate <= now || candidate > now + durationMs + 60_000L) {
+            return now + durationMs;
+        }
+        return candidate;
     }
 
     private void updateLocationSubtitle() {
@@ -186,25 +254,33 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
             String city = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_CITY, "");
             String country = locPrefs.getString(NativeAdhanSchedulerPlugin.KEY_LOC_COUNTRY, "");
             if (!city.trim().isEmpty() && !country.trim().isEmpty()) {
-                tvLocationCity.setText(city + "، " + country);
+                tvLocationCity.setText("📍 " + city + "، " + country);
             } else if (!city.trim().isEmpty()) {
-                tvLocationCity.setText(city);
+                tvLocationCity.setText("📍 " + city);
             } else {
-                tvLocationCity.setText("موقعك الحالي");
+                tvLocationCity.setText("📍 موقعك الحالي");
             }
         } catch (Exception ignored) {
-            tvLocationCity.setText("موقعك الحالي");
+            tvLocationCity.setText("📍 موقعك الحالي");
         }
     }
 
     private void updateLiveClock() {
         try {
-            SimpleDateFormat fmt = new SimpleDateFormat("hh:mm a", new Locale("ar"));
+            SimpleDateFormat fmt = new SimpleDateFormat("hh:mm:ss a", Locale.US);
             String formatted = fmt.format(new Date())
                 .replace("AM", "ص")
                 .replace("PM", "م");
             tvCurrentTime.setText(formatted);
         } catch (Exception ignored) {
+        }
+
+        if (countdownTargetMs > 0L && layoutCountdown != null && layoutCountdown.getVisibility() == View.VISIBLE) {
+            long remainingMs = Math.max(0L, countdownTargetMs - System.currentTimeMillis());
+            long totalSec = Math.max(0L, remainingMs / 1000L);
+            long mins = totalSec / 60L;
+            long secs = totalSec % 60L;
+            tvCountdownTimer.setText(String.format(Locale.US, "%02d:%02d", mins, secs));
         }
     }
 
@@ -229,6 +305,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
 
     private void stopAlarmAndClose() {
         stopServiceAndNotifications();
+        clearScreenLockFlagsAndRelease();
         finishSafely();
     }
 
@@ -239,6 +316,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         stopServiceAndNotifications();
+        clearScreenLockFlagsAndRelease();
         finishSafely();
     }
 
@@ -259,6 +337,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
                 snoozeIntent.putExtra("dateKey", currentDateKey);
                 snoozeIntent.putExtra("prayerKey", currentPrayerKey);
                 snoozeIntent.putExtra("volume", currentVolume);
+                snoozeIntent.putExtra("timestamp", triggerAt);
                 snoozeIntent.putExtra("title", "تذكير بعد التأجيل — " + currentPrayerName);
                 snoozeIntent.putExtra("body", "انتهت 5 دقائق التأجيل — حان وقت الصلاة");
 
@@ -280,7 +359,22 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
             }
         } catch (Exception ignored) {
         }
+        clearScreenLockFlagsAndRelease();
         finishSafely();
+    }
+
+    private void clearScreenLockFlagsAndRelease() {
+        try {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Exception ignored) {
+        }
+        if (screenWakeLock != null && screenWakeLock.isHeld()) {
+            try {
+                screenWakeLock.release();
+            } catch (Exception ignored) {
+            }
+            screenWakeLock = null;
+        }
     }
 
     private void registerCloseBroadcastReceiver() {
@@ -288,6 +382,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
         closeReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
+                clearScreenLockFlagsAndRelease();
                 finishSafely();
             }
         };
@@ -328,12 +423,7 @@ public class AdhanFullScreenActivity extends AppCompatActivity {
             }
             closeReceiver = null;
         }
-        if (screenWakeLock != null && screenWakeLock.isHeld()) {
-            try {
-                screenWakeLock.release();
-            } catch (Exception ignored) {
-            }
-        }
+        clearScreenLockFlagsAndRelease();
         super.onDestroy();
     }
-    }
+}

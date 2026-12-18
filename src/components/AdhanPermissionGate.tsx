@@ -6,23 +6,32 @@ import {
   Clock,
   Layers,
   MapPin,
+  PhoneCall,
   RefreshCw,
   ShieldCheck,
-  Vibrate,
   X,
 } from 'lucide-react';
+import {Geolocation} from '@capacitor/geolocation';
 import {findNearestCity} from '../data/cities';
 import {UserLocation} from '../types';
 import {ensureNativePrayerService} from '../utils/nativeBridge';
 import {
+  INITIAL_REAL_PERMISSION_SNAPSHOT,
+  isNativeCapacitorAndroid,
+  openNativeBackgroundSettings,
   openNativeBatterySettings,
   openNativeExactAlarmSettings,
+  openNativeFullScreenIntentSettings,
   openNativeLocationSettings,
   openNativeNotificationSettings,
+  openNativePhoneSettings,
+  readRealPermissionsSnapshot,
+  RealPermissionSnapshot,
   requestRealLocationPermission,
   requestRealNotificationPermission,
+  requestRealPhoneStatePermission,
+  subscribePermissionChanges,
 } from '../utils/permissions';
-import {Geolocation} from '@capacitor/geolocation';
 
 interface AdhanPermissionGateProps {
   onSaveLocation: (loc: UserLocation) => void;
@@ -30,38 +39,170 @@ interface AdhanPermissionGateProps {
   onCancel?: () => void;
 }
 
+type GateStepKey =
+  | 'location'
+  | 'notifications'
+  | 'exactAlarm'
+  | 'fullScreenIntent'
+  | 'battery'
+  | 'backgroundActivity'
+  | 'phoneState';
+
+interface GateStepMeta {
+  key: GateStepKey;
+  titleAr: string;
+  descAr: string;
+  icon: React.ReactNode;
+}
+
+const GATE_STEPS: GateStepMeta[] = [
+  {
+    key: 'location',
+    titleAr: 'تحديد الموقع الجغرافي (GPS)',
+    descAr:
+      'نحتاج تحديد موقعك الفعلي بالـ GPS لحساب مواقيت الصلاة واتجاه القبلة في مدينتك بدقة.',
+    icon: <MapPin className="h-5 w-5" />,
+  },
+  {
+    key: 'notifications',
+    titleAr: 'إذن الإشعارات',
+    descAr: 'السماح بإظهار تنبيهات الأذان والإقامة والتنبيه قبل الصلاة.',
+    icon: <BellRing className="h-5 w-5" />,
+  },
+  {
+    key: 'exactAlarm',
+    titleAr: 'المنبه الدقيق (Exact Alarm)',
+    descAr: 'تشغيل الأذان في اللحظة المحددة تماماً دون تأخير من نظام أندرويد.',
+    icon: <Clock className="h-5 w-5" />,
+  },
+  {
+    key: 'fullScreenIntent',
+    titleAr: 'شاشة الأذان على شاشة القفل',
+    descAr:
+      'السماح بفتح شاشة الأذان فوق قفل الشاشة تلقائياً عند دخول وقت الصلاة.',
+    icon: <Layers className="h-5 w-5" />,
+  },
+  {
+    key: 'battery',
+    titleAr: 'تجاهل تحسين البطارية',
+    descAr:
+      'عشان الأذان ييجي والتليفون مقفول - دوس سماح (واختر "غير مقيد" لضمان عمله دون إيقاف).',
+    icon: <BatteryCharging className="h-5 w-5" />,
+  },
+  {
+    key: 'backgroundActivity',
+    titleAr: 'التشغيل في الخلفية والتلقائي',
+    descAr:
+      'تشغيل خدمة الأذان في الخلفية وإعادة الجدولة بعد إعادة تشغيل الجهاز.',
+    icon: <ShieldCheck className="h-5 w-5" />,
+  },
+  {
+    key: 'phoneState',
+    titleAr: 'حالة المكالمات (عدم المقاطعة)',
+    descAr:
+      'قراءة حالة المكالمة حتى لا يقطع صوت الأذان مكالماتك الهاتفية الجارية.',
+    icon: <PhoneCall className="h-5 w-5" />,
+  },
+];
+
+function isGpsSavedInStorage(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem('alzahabi_gps_location');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<UserLocation>;
+    return (
+      Boolean(parsed?.isGps) &&
+      typeof parsed?.latitude === 'number' &&
+      typeof parsed?.longitude === 'number' &&
+      Number.isFinite(parsed.latitude) &&
+      Number.isFinite(parsed.longitude) &&
+      !(Math.abs(parsed.latitude) < 0.001 && Math.abs(parsed.longitude) < 0.001)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
   onSaveLocation,
   onCompleted,
   onCancel,
 }) => {
-  // Steps: 0: Location, 1: Notifications, 2: Exact Alarm, 3: Battery, 4: Background, 5: Vibrate
-  const [currentStep, setCurrentStep] = useState<number>(() => {
-    const locDone = localStorage.getItem('alzahabi_perm_location') === 'granted';
-    if (!locDone) return 0;
-    const notifDone = localStorage.getItem('alzahabi_perm_notifications') === 'granted';
-    if (!notifDone) return 1;
-    const alarmDone = localStorage.getItem('alzahabi_perm_exactAlarm') === 'granted';
-    if (!alarmDone) return 2;
-    const batteryDone = localStorage.getItem('alzahabi_perm_battery') === 'granted';
-    if (!batteryDone) return 3;
-    const bgDone = localStorage.getItem('alzahabi_perm_backgroundActivity') === 'granted';
-    if (!bgDone) return 4;
-    const vibDone = localStorage.getItem('alzahabi_perm_vibrate') === 'granted';
-    if (!vibDone) return 5;
-    return 0;
-  });
-
-  const [busy, setBusy] = useState(false);
+  const [snap, setSnap] = useState<RealPermissionSnapshot>(
+    INITIAL_REAL_PERMISSION_SNAPSHOT,
+  );
+  const [gpsCaptured, setGpsCaptured] = useState<boolean>(() =>
+    isGpsSavedInStorage(),
+  );
+  const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
+  const [busy, setBusy] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successBanner, setSuccessBanner] = useState(false);
+  const [allCompletedBanner, setAllCompletedBanner] = useState<boolean>(false);
 
-  // Step 0: Location Automatic GPS check & capture
-  const handleRequestLocation = useCallback(async () => {
+  const visibleSteps = isNativeCapacitorAndroid()
+    ? GATE_STEPS
+    : GATE_STEPS.filter(
+        (s) => s.key === 'location' || s.key === 'notifications',
+      );
+
+  const isStepGranted = useCallback(
+    (key: GateStepKey, nextSnap: RealPermissionSnapshot, hasGps: boolean) => {
+      if (key === 'location') {
+        return Boolean(nextSnap.location?.granted) && hasGps;
+      }
+      const entry = nextSnap[key];
+      if (!entry) return true;
+      return entry.granted || entry.status === 'unsupported';
+    },
+    [],
+  );
+
+  const refreshLiveStatus = useCallback(async () => {
+    const fresh = await readRealPermissionsSnapshot();
+    const hasGps = isGpsSavedInStorage();
+    setSnap(fresh);
+    setGpsCaptured(hasGps);
+
+    const firstPending = visibleSteps.findIndex(
+      (step) => !isStepGranted(step.key, fresh, hasGps),
+    );
+    if (firstPending === -1) {
+      setAllCompletedBanner(true);
+      await ensureNativePrayerService().catch(() => {});
+      window.setTimeout(() => {
+        onCompleted();
+      }, 900);
+    } else {
+      setCurrentStepIdx(firstPending);
+    }
+  }, [isStepGranted, onCompleted, visibleSteps]);
+
+  useEffect(() => {
+    void refreshLiveStatus();
+    const unsub = subscribePermissionChanges(() => {
+      void refreshLiveStatus();
+    });
+    return () => {
+      unsub();
+    };
+  }, [refreshLiveStatus]);
+
+  const activeStep = visibleSteps[currentStepIdx] || visibleSteps[0];
+  const activeStepGranted = isStepGranted(activeStep.key, snap, gpsCaptured);
+
+  const handleCaptureLocation = useCallback(async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
-      // 1. Try Capacitor Geolocation with high accuracy
+      const permStatus = await requestRealLocationPermission();
+      if (permStatus === 'denied') {
+        setErrorMsg(
+          'تم رفض إذن الموقع من النظام. افتح إعدادات الموقع واسمح بالوصول ثم ارجع للتطبيق.',
+        );
+        return;
+      }
+
       let lat = 0;
       let lng = 0;
       try {
@@ -73,7 +214,6 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
         lat = coordinates.coords.latitude;
         lng = coordinates.coords.longitude;
       } catch {
-        // Fallback to HTML5 navigator geolocation if Capacitor plugin throws
         await new Promise<void>((resolve, reject) => {
           if (!navigator.geolocation) {
             reject(new Error('Geolocation not supported'));
@@ -100,78 +240,72 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
           country: nearest.country,
           isGps: true,
         };
-        localStorage.setItem('alzahabi_gps_location', JSON.stringify(loc));
-        localStorage.setItem('alzahabi_perm_location', 'granted');
+        window.localStorage.setItem('alzahabi_gps_location', JSON.stringify(loc));
+        window.localStorage.setItem('alzahabi_perm_location', 'granted');
+        setGpsCaptured(true);
         onSaveLocation(loc);
-        setCurrentStep(1);
+        await refreshLiveStatus();
       } else {
-        throw new Error('تعذر تحديد الإحداثيات');
+        setErrorMsg('تعذر تحديد الإحداثيات تلقائياً. تأكد من تفعيل GPS في الجهاز.');
       }
-    } catch (err: any) {
-      setErrorMsg('شغل الـ GPS عشان نحدد مواقيت الصلاة لمكانك بالظبط (تأكد من تفعيل الموقع في الجهاز).');
+    } catch {
+      setErrorMsg(
+        'شغل الـ GPS عشان نحدد مواقيت الصلاة لمكانك بدقة، ثم أعد المحاولة.',
+      );
     } finally {
       setBusy(false);
     }
-  }, [onSaveLocation]);
+  }, [onSaveLocation, refreshLiveStatus]);
 
-  // On mount if step is 0, attempt location automatically once
-  useEffect(() => {
-    if (currentStep === 0) {
-      void handleRequestLocation();
+  const handleActivateStep = async () => {
+    if (activeStep.key === 'location') {
+      await handleCaptureLocation();
+      return;
     }
-  }, [currentStep, handleRequestLocation]);
-
-  // Handle subsequent steps
-  const handleNextStep = async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
-      if (currentStep === 1) {
-        // Notifications
-        const st = await requestRealNotificationPermission();
-        if (st === 'granted') {
-          localStorage.setItem('alzahabi_perm_notifications', 'granted');
-          setCurrentStep(2);
+      if (activeStep.key === 'notifications') {
+        const current = await readRealPermissionsSnapshot();
+        if (current.notifications.status === 'denied') {
+          await openNativeNotificationSettings();
         } else {
-          setErrorMsg('يرجى السماح بإذن الإشعارات لمتابعة التنبيهات.');
-        }
-      } else if (currentStep === 2) {
-        // Exact Alarm
-        await openNativeExactAlarmSettings();
-        localStorage.setItem('alzahabi_perm_exactAlarm', 'granted');
-        setCurrentStep(3);
-      } else if (currentStep === 3) {
-        // Battery Optimization
-        await openNativeBatterySettings();
-        localStorage.setItem('alzahabi_perm_battery', 'granted');
-        setCurrentStep(4);
-      } else if (currentStep === 4) {
-        // Background Activity
-        await ensureNativePrayerService();
-        localStorage.setItem('alzahabi_perm_backgroundActivity', 'granted');
-        setCurrentStep(5);
-      } else if (currentStep === 5) {
-        // Vibrate
-        try {
-          if ('vibrate' in navigator) {
-            navigator.vibrate(200);
+          const res = await requestRealNotificationPermission();
+          if (res !== 'granted') {
+            await openNativeNotificationSettings();
           }
-        } catch {}
-        localStorage.setItem('alzahabi_perm_vibrate', 'granted');
-        setSuccessBanner(true);
-        setTimeout(() => {
-          onCompleted();
-        }, 2000);
+        }
+      } else if (activeStep.key === 'exactAlarm') {
+        await openNativeExactAlarmSettings();
+      } else if (activeStep.key === 'fullScreenIntent') {
+        await openNativeFullScreenIntentSettings();
+      } else if (activeStep.key === 'battery') {
+        await openNativeBatterySettings();
+      } else if (activeStep.key === 'backgroundActivity') {
+        await ensureNativePrayerService().catch(() => {});
+        await openNativeBackgroundSettings();
+      } else if (activeStep.key === 'phoneState') {
+        const current = await readRealPermissionsSnapshot();
+        if (current.phoneState?.status === 'denied') {
+          await openNativePhoneSettings();
+        } else {
+          const res = await requestRealPhoneStatePermission();
+          if (res === 'denied') {
+            await openNativePhoneSettings();
+          }
+        }
       }
     } catch {
-      setErrorMsg('حدث خطأ أثناء طلب الإذن. حاول مرة أخرى.');
+      setErrorMsg('حدث خطأ أثناء فتح إعدادات الإذن. حاول مرة أخرى.');
     } finally {
       setBusy(false);
+      await refreshLiveStatus();
     }
   };
 
   return (
     <div
+      dir="rtl"
       role="dialog"
       aria-modal="true"
       aria-label="بوابة أذونات المؤذن الإلكتروني"
@@ -179,61 +313,84 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
     >
       <div className="flex w-full max-w-md flex-col overflow-hidden rounded-3xl border-2 border-[#C9A227] bg-[#0A2219] text-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#C9A227]/30 bg-[#061811] px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#C9A227]/20 text-[#F6D365]">
-              {currentStep === 0 && <MapPin className="h-5 w-5" />}
-              {currentStep === 1 && <BellRing className="h-5 w-5" />}
-              {currentStep === 2 && <Clock className="h-5 w-5" />}
-              {currentStep === 3 && <BatteryCharging className="h-5 w-5" />}
-              {currentStep === 4 && <ShieldCheck className="h-5 w-5" />}
-              {currentStep === 5 && <Vibrate className="h-5 w-5" />}
+        <div className="flex items-center justify-between gap-2 border-b border-[#C9A227]/30 bg-[#061811] px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#C9A227]/20 text-[#F6D365]">
+              {activeStep.icon}
             </div>
-            <div>
-              <h3 className="text-base font-extrabold text-[#F6D365]">
-                {currentStep === 0 && 'الخطوة ١: تحديد الموقع الجغرافي (GPS)'}
-                {currentStep === 1 && 'الخطوة ٢: إذن الإشعارات'}
-                {currentStep === 2 && 'الخطوة ٣: المنبه الدقيق (Exact Alarm)'}
-                {currentStep === 3 && 'الخطوة ٤: تجاهل تحسين البطارية'}
-                {currentStep === 4 && 'الخطوة ٥: التشغيل في الخلفية'}
-                {currentStep === 5 && 'الخطوة ٦: إذن الاهتزاز والتنبيه'}
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-extrabold text-[#F6D365]">
+                {activeStep.titleAr}
               </h3>
               <p className="text-[11px] text-[#D6CEB8]/80">
-                إجباري لتشغيل المؤذن ومواقيت الصلاة بدقة
+                الخطوة {currentStepIdx + 1} من {visibleSteps.length} لتشغيل المؤذن
               </p>
             </div>
           </div>
+
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="إغلاق"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#C9A227]/40 bg-black/40 text-[#FCE38A] active:scale-95"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        {/* Content Body */}
-        <div className="p-6 text-center space-y-5">
-          {successBanner ? (
-            <div className="py-8 space-y-3">
+        {/* Status Checklist Strip */}
+        <div className="flex flex-wrap gap-1.5 border-b border-[#C9A227]/15 bg-[#05140E] px-4 py-2.5">
+          {visibleSteps.map((step, idx) => {
+            const granted = isStepGranted(step.key, snap, gpsCaptured);
+            const active = idx === currentStepIdx;
+            return (
+              <button
+                key={step.key}
+                type="button"
+                onClick={() => setCurrentStepIdx(idx)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-extrabold transition ${
+                  granted
+                    ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
+                    : active
+                      ? 'border-[#C9A227] bg-[#C9A227]/20 text-[#FCE38A]'
+                      : 'border-white/15 bg-black/40 text-zinc-400'
+                }`}
+              >
+                <span>{granted ? 'تم السماح ✅' : `${idx + 1}. ${step.titleAr.split('(')[0].trim()}`}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Body */}
+        <div className="space-y-4 p-5 text-center">
+          {allCompletedBanner ? (
+            <div className="space-y-3 py-6">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/25 text-emerald-400">
                 <CheckCircle2 className="h-10 w-10" />
               </div>
               <h4 className="text-lg font-extrabold text-[#F6D365]">
-                تم التفعيل بنجاح ✅
+                تم السماح ✅ بجميع أذونات المؤذن
               </h4>
               <p className="text-xs text-emerald-200">
-                مواقيت الصلاة لمكانك اتظبطت وجاهز للعمل!
+                جاري فتح قسم المؤذن الإلكتروني...
               </p>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-[#C9A227]/30 bg-[#0E3326] p-4 text-sm leading-relaxed text-[#FCE38A]/90">
-                {currentStep === 0 &&
-                  'نحتاج إلى تحديد موقعك الجغرافي الحالي عبر الـ GPS تلقائياً لحساب مواقيت الصلاة بدقة تامة في مدينتك.'}
-                {currentStep === 1 &&
-                  'السماح بإرسال إشعارات الأذان والإقامة في وقتها.'}
-                {currentStep === 2 &&
-                  'تفعيل إذن المنبه الدقيق (Exact Alarm) لضمان انطلاق الأذان في نفس الثانية بدون تأخير.'}
-                {currentStep === 3 &&
-                  'اختيار "عدم التحسين" للبطارية لضمان عدم إيقاف خدمة الأذان عند قفل الشاشة.'}
-                {currentStep === 4 &&
-                  'تفعيل التشغيل المستمر في الخلفية ليعمل الأذان حتى لو أغلقت التطبيق.'}
-                {currentStep === 5 &&
-                  'تفعيل الاهتزاز والتنبيه الصوتي الحقيقي.'}
+              <div className="space-y-2 rounded-2xl border border-[#C9A227]/30 bg-[#0E3326] p-4 text-sm leading-relaxed text-[#FCE38A]/90">
+                <p>{activeStep.descAr}</p>
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-black/40 px-3 py-1 text-xs font-extrabold">
+                  {activeStepGranted ? (
+                    <span className="text-emerald-300">تم السماح ✅</span>
+                  ) : snap[activeStep.key]?.status === 'denied' ? (
+                    <span className="text-amber-300">مطلوب التفعيل من إعدادات الجهاز</span>
+                  ) : (
+                    <span className="text-[#FCE38A]">في انتظار التفعيل</span>
+                  )}
+                </div>
               </div>
 
               {errorMsg && (
@@ -242,51 +399,55 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                 </div>
               )}
 
-              <div className="space-y-3 pt-2">
-                {currentStep === 0 ? (
+              <div className="space-y-2.5">
+                {activeStepGranted ? (
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void handleRequestLocation()}
-                    className="w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C9A227] to-[#DFB93F] py-3.5 text-sm font-extrabold text-[#051811] shadow-lg transition active:scale-95 disabled:opacity-50"
+                    onClick={() => void refreshLiveStatus()}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-extrabold text-black active:scale-95"
                   >
-                    {busy ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                        <span>جاري تحديد الموقع تلقائياً...</span>
-                      </>
-                    ) : (
-                      <>
-                        <MapPin className="h-4 w-4" />
-                        <span>تحديد الموقع تلقائيًا الآن</span>
-                      </>
-                    )}
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>تم السماح ✅ — متابعة</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleNextStep()}
-                    className="w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C9A227] to-[#DFB93F] py-3.5 text-sm font-extrabold text-[#051811] shadow-lg transition active:scale-95 disabled:opacity-50"
+                    onClick={() => void handleActivateStep()}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C9A227] to-[#DFB93F] py-3.5 text-sm font-extrabold text-[#051811] shadow-lg transition active:scale-95 disabled:opacity-50"
                   >
                     {busy ? (
                       <>
                         <RefreshCw className="h-4 w-4 animate-spin" />
-                        <span>جاري التفعيل...</span>
+                        <span>جاري الفتح والتحقق...</span>
                       </>
                     ) : (
-                      <span>تفعيل والانتقال للإذن التالي</span>
+                      <span>
+                        {activeStep.key === 'location'
+                          ? 'تحديد الموقع بالـ GPS الآن'
+                          : 'تفعيل الإذن من النظام'}
+                      </span>
                     )}
                   </button>
                 )}
 
-                {currentStep === 0 && (
+                {activeStep.key === 'location' && (
                   <button
                     type="button"
-                    onClick={() => openNativeLocationSettings()}
+                    onClick={() => void openNativeLocationSettings()}
                     className="w-full rounded-xl border border-[#C9A227]/40 bg-[#061811] py-2.5 text-xs font-bold text-[#F6D365]"
                   >
                     فتح إعدادات الموقع (GPS) في الجهاز
+                  </button>
+                )}
+
+                {onCancel && (
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    className="w-full rounded-xl border border-white/15 bg-black/30 py-2.5 text-xs font-bold text-zinc-300"
+                  >
+                    العودة للصفحة الرئيسية
                   </button>
                 )}
               </div>

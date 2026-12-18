@@ -38,7 +38,7 @@ public class PrayerService extends Service {
             }
             appCtx.stopService(new Intent(appCtx, PrayerService.class));
             NativeAdhanSchedulerPlugin.recalculateAndScheduleNative(appCtx);
-            AdhanRescheduleWorker.ensurePeriodicWatchdog(appCtx);
+            NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(appCtx);
         } catch (Exception ignored) {
             // Never crash on background restrictions
         }
@@ -82,7 +82,7 @@ public class PrayerService extends Service {
         }
 
         try {
-            AdhanRescheduleWorker.ensurePeriodicWatchdog(getApplicationContext());
+            NativeAdhanSchedulerPlugin.scheduleMidnightResetAlarm(getApplicationContext());
         } catch (Exception ignored) {
         }
 

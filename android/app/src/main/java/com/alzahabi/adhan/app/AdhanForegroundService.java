@@ -65,6 +65,9 @@ public class AdhanForegroundService extends Service {
         String prayerKey = intent != null ? intent.getStringExtra("prayerKey") : "";
         String tag = intent != null ? intent.getStringExtra("tag") : "";
         float volume = intent != null ? intent.getFloatExtra("volume", 1.0f) : 1.0f;
+        boolean isPreview = intent != null && (intent.getBooleanExtra("isPreview", false) || "test-adhan".equals(type));
+        int reqCode = intent != null ? intent.getIntExtra("reqCode", 10) : 10;
+        long timestampMs = intent != null ? intent.getLongExtra("timestamp", System.currentTimeMillis()) : System.currentTimeMillis();
 
         if (title == null || title.isEmpty()) title = "الإسلامي الذهبي";
         if (body == null || body.isEmpty()) body = "الإسلامي الذهبي — حان موعد التنبيه";
@@ -100,7 +103,9 @@ public class AdhanForegroundService extends Service {
         fullScreenTarget.putExtra("tag", tag != null ? tag : "");
         fullScreenTarget.putExtra("body", body);
         fullScreenTarget.putExtra("volume", volume);
-        PendingIntent contentPi = PendingIntent.getActivity(this, 10, fullScreenTarget, piFlags);
+        fullScreenTarget.putExtra("isPreview", isPreview);
+        fullScreenTarget.putExtra("timestamp", timestampMs);
+        PendingIntent contentPi = PendingIntent.getActivity(this, reqCode > 0 ? reqCode : 10, fullScreenTarget, piFlags);
 
         Intent stopIntent = new Intent(this, AdhanForegroundService.class);
         stopIntent.setAction(ACTION_STOP);

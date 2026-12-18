@@ -536,6 +536,7 @@ const AdhanLibraryMediaModal: React.FC<
     };
     const onEnded = () => {
       if (
+        !isPreview &&
         activeMode === 'adhan' &&
         !playingDuaRef.current &&
         postAdhanDuaEnabled &&
@@ -783,8 +784,9 @@ const AdhanLibraryMediaModal: React.FC<
   };
 
   const formatSec = (s: number) => {
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
+    const safe = Math.max(0, Math.floor(Number.isFinite(s) ? s : 0));
+    const m = Math.floor(safe / 60);
+    const rem = safe % 60;
     return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 

@@ -76,7 +76,7 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
     if (prayerKey) {
       return getPreAdhanAudioUrl(voice.id, prayerKey);
     }
-    return voice.url || '/audio/pre-adhan/alafasy-general.mp3';
+    return voice.url || '/audio/pre-adhan/alafasy-nisa-103.mp3';
   }, [voice.id, voice.url, prayerKey]);
 
   useEffect(() => {
@@ -110,7 +110,7 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
       setProgress(1);
     };
     const onError = () => {
-      const fb = voice.fallbackUrl || '/audio/pre-adhan/alafasy-general.mp3';
+      const fb = voice.fallbackUrl || '/audio/pre-adhan/alafasy-nisa-103.mp3';
       if (audio.src && !audio.src.endsWith(fb)) {
         void resolveOfflinePlayableUrl(fb).then((resolved) => {
           if (cancelled) return;
@@ -189,8 +189,9 @@ export const PreAdhanAlertScreen: React.FC<PreAdhanAlertScreenProps> = ({
   };
 
   const formatMmSs = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
+    const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+    const m = Math.floor(safe / 60);
+    const s = safe % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 

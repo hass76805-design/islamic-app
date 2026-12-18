@@ -1058,20 +1058,8 @@ export function getPreAdhanAudioUrl(
   return resolved.url || resolved.fallbackUrl || '/audio/pre-adhan/alafasy-nisa-103.mp3';
 }
 
-// ==================== 5 QIYAM AL-LAYL VOICES (REAL QIYAM RECITATIONS & DUAS) ====================
+// ==================== QIYAM AL-LAYL VERIFIED OFFLINE VOICE ====================
 export const QIYAM_VOICES_5: AdhanVoice[] = [
-  {
-    id: 'qiyam-muzzammil-alafasy',
-    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'تلاوة قيام الليل — متاح أوفلاين ✓',
-    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي (يا أيها المزمل قم الليل)',
-    url: '/audio/qiyam-alafasy-muzzammil.mp3',
-    fallbackUrl: '/audio/qiyam-alafasy-muzzammil.mp3',
-    isOfflineBundled: true,
-    estimatedMb: 3.8,
-    category: 'qiyam',
-  },
   {
     id: 'qiyam-qunut-hisn',
     nameAr: 'دعاء القنوت والتهجد — حصن المسلم',
@@ -1082,39 +1070,6 @@ export const QIYAM_VOICES_5: AdhanVoice[] = [
     fallbackUrl: '/audio/qiyam-qunut-hisn.mp3',
     isOfflineBundled: true,
     estimatedMb: 0.9,
-    category: 'qiyam',
-  },
-  {
-    id: 'qiyam-alafasy',
-    nameAr: 'سورة المزمل (قيام الليل) — مشاري العفاسي (سحابي)',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
-    descAr: 'سورة المزمل كاملة بصوت الشيخ مشاري العفاسي',
-    url: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1/073.mp3',
-    isOfflineBundled: false,
-    estimatedMb: 3.7,
-    category: 'qiyam',
-  },
-  {
-    id: 'qiyam-dosari',
-    nameAr: 'سورة المزمل (قيام الليل) — ياسر الدوسري',
-    muezzinAr: 'الشيخ ياسر الدوسري',
-    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
-    descAr: 'سورة المزمل كاملة بصوت الشيخ ياسر الدوسري إمام الحرم المكي',
-    url: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/073.mp3',
-    isOfflineBundled: false,
-    estimatedMb: 3.4,
-    category: 'qiyam',
-  },
-  {
-    id: 'qiyam-muaiqly',
-    nameAr: 'سورة المزمل (قيام الليل) — ماهر المعيقلي',
-    muezzinAr: 'الشيخ ماهر المعيقلي',
-    locationAr: 'تلاوة قيام الليل — متاح للتحميل',
-    descAr: 'سورة المزمل كاملة بصوت الشيخ ماهر المعيقلي إمام الحرم المكي',
-    url: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r3/073.mp3',
-    isOfflineBundled: false,
-    estimatedMb: 3.6,
     category: 'qiyam',
   },
 ];
@@ -1284,13 +1239,7 @@ export function resolvePostAdhanDuaVoiceById(id?: string | null): AdhanVoice {
 export const EID_TAKBEERAT_AUDIO = EID_TAKBEERAT_VOICES_3[0];
 export const FAJR_TAWASIH_AUDIO = TAWASIH_NAQSHABANDI[0];
 
-export const POST_PRAYER_AZKAR_AUDIO_URLS = [
-  'https://www.hisnmuslim.com/audio/ar/66.mp3',
-  'https://www.hisnmuslim.com/audio/ar/67.mp3',
-  'https://www.hisnmuslim.com/audio/ar/68.mp3',
-  'https://www.hisnmuslim.com/audio/ar/69.mp3',
-  'https://www.hisnmuslim.com/audio/ar/71.mp3',
-];
+export const POST_PRAYER_AZKAR_AUDIO_URLS: string[] = [];
 
 export const IQAMAH_AUDIO: AdhanVoice = IQAMAH_VOICES_10[0];
 

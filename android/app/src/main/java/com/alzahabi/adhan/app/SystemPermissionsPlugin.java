@@ -31,7 +31,8 @@ import com.getcapacitor.annotation.PermissionCallback;
     name = "SystemPermissions",
     permissions = {
         @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
-        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION })
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+        @Permission(alias = "phoneState", strings = { Manifest.permission.READ_PHONE_STATE })
     }
 )
 public class SystemPermissionsPlugin extends Plugin {
@@ -39,6 +40,7 @@ public class SystemPermissionsPlugin extends Plugin {
     private static final String PREFS_PERM = "alzahabi_perm_state_prefs";
     private static final String KEY_ASKED_NOTIF = "asked_notifications";
     private static final String KEY_ASKED_LOC = "asked_fine_location";
+    private static final String KEY_ASKED_PHONE = "asked_phone_state";
     private static final String LEGACY_KEY_WIZARD_DONE = "first_run_wizard_done_v2";
     private static final String LEGACY_KEY_PERMISSIONS_DONE = "permissions_done";
 
@@ -142,7 +144,7 @@ public class SystemPermissionsPlugin extends Plugin {
             locStatus = anyLocationGranted ? "granted" : resolveRuntimePermStatus(ctx, Manifest.permission.ACCESS_FINE_LOCATION, KEY_ASKED_LOC, false);
         } catch (Exception ignored) { locStatus = "denied"; }
 
-        // 3. Exact Alarm - FIXED: default false, denied not prompt
+        // 3. Exact Alarm
         boolean exactAlarmGranted = false;
         boolean exactAlarmSettingsSupported = true;
         try {
@@ -156,7 +158,7 @@ public class SystemPermissionsPlugin extends Plugin {
             }
         } catch (Exception ignored) { exactAlarmGranted = false; exactAlarmSettingsSupported = false; }
 
-        // 4. Background Activity - FIXED: don't use FOREGROUND_SERVICE permission, use isBackgroundRestricted only
+        // 4. Background Activity
         boolean backgroundRestricted = false;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -166,7 +168,7 @@ public class SystemPermissionsPlugin extends Plugin {
         } catch (Exception ignored) { backgroundRestricted = true; }
         boolean backgroundActivityGranted = !backgroundRestricted;
 
-        // 5. Battery - FIXED: default false
+        // 5. Battery
         boolean batteryGranted = false;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -188,14 +190,14 @@ public class SystemPermissionsPlugin extends Plugin {
         } catch (Exception ignored) { bootReceiverEnabled = false; }
         boolean bootCompletedGranted = bootPermGranted && bootReceiverEnabled && !backgroundRestricted;
 
-        // 7. Overlay - FIXED: default false
+        // 7. Overlay
         boolean overlayGranted = false;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) overlayGranted = Settings.canDrawOverlays(ctx);
             else overlayGranted = true;
         } catch (Exception ignored) { overlayGranted = false; }
 
-        // 8. DND - FIXED: default false
+        // 8. DND
         boolean dndGranted = false;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -213,6 +215,14 @@ public class SystemPermissionsPlugin extends Plugin {
             } else canUseFullScreenIntent = true;
         } catch (Exception ignored) { canUseFullScreenIntent = false; }
 
+        // 10. Phone State (prevent Adhan interrupting active calls)
+        boolean phoneStateGranted = false;
+        String phoneStatus = "prompt";
+        try {
+            phoneStateGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+            phoneStatus = phoneStateGranted ? "granted" : resolveRuntimePermStatus(ctx, Manifest.permission.READ_PHONE_STATE, KEY_ASKED_PHONE, false);
+        } catch (Exception ignored) { phoneStateGranted = false; phoneStatus = "denied"; }
+
         JSObject ret = new JSObject();
         ret.put("notifications", notifStatus);
         ret.put("location", locStatus);
@@ -224,6 +234,9 @@ public class SystemPermissionsPlugin extends Plugin {
         ret.put("bootCompleted", bootCompletedGranted ? "granted" : "denied");
         ret.put("overlay", overlayGranted ? "granted" : "denied");
         ret.put("doNotDisturb", dndGranted ? "granted" : "denied");
+        ret.put("fullScreenIntent", canUseFullScreenIntent ? "granted" : "denied");
+        ret.put("phoneState", phoneStatus);
+        ret.put("phoneStateGranted", phoneStateGranted);
         ret.put("canScheduleExactAlarms", exactAlarmGranted);
         ret.put("exactAlarmSupported", exactAlarmSettingsSupported);
         ret.put("isIgnoringBatteryOptimizations", batteryGranted);
@@ -285,6 +298,28 @@ public class SystemPermissionsPlugin extends Plugin {
             Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
             launchSettingsIntentSafe(call, intent, fallback);
         } catch (Exception e) { call.resolve(buildSnapshot()); }
+    }
+
+    @PluginMethod public void requestPhoneStatePermission(PluginCall call) {
+        Context ctx = getContext();
+        boolean granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+        if (granted) { call.resolve(buildSnapshot()); return; }
+        Activity act = getActivity();
+        if (wasAskedBefore(ctx, KEY_ASKED_PHONE) && act != null && !ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.READ_PHONE_STATE)) {
+            openPhoneSettings(call);
+            return;
+        }
+        markAsked(ctx, KEY_ASKED_PHONE);
+        requestPermissionForAlias("phoneState", call, "onPhoneStatePermissionResult");
+    }
+
+    @PermissionCallback private void onPhoneStatePermissionResult(PluginCall call) { if (call != null) call.resolve(buildSnapshot()); }
+
+    @PluginMethod public void openPhoneSettings(PluginCall call) {
+        Context ctx = getContext();
+        String pkg = ctx.getPackageName();
+        Intent appDetailsIntent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        launchSettingsIntentSafe(call, appDetailsIntent, null);
     }
 
     @PluginMethod public void openBackgroundSettings(PluginCall call) {
@@ -382,4 +417,4 @@ public class SystemPermissionsPlugin extends Plugin {
     }
 
     @ActivityCallback private void onSystemSettingsResult(PluginCall call, ActivityResult result) { if (call != null) call.resolve(buildSnapshot()); }
-            }
+}

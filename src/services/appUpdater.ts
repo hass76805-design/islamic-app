@@ -1,54 +1,27 @@
 import {Capacitor, registerPlugin} from '@capacitor/core';
+import {
+  AppVersionInfo,
+  NetworkTransportKind,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+} from '../types/update';
 import {detectRuntimePlatform} from '../utils/nativeBridge';
+
+export type {
+  AppVersionInfo,
+  DownloadStatusKind,
+  NetworkTransportKind,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+} from '../types/update';
 
 export const CURRENT_WEB_VERSION_CODE = 5;
 export const CURRENT_WEB_VERSION_NAME = '1.4';
 export const APP_PACKAGE_ID = 'com.alzahabi.adhan.app';
 
-export interface AppVersionInfo {
-  versionCode: number;
-  versionName: string;
-  packageName: string;
-  canInstallPackages: boolean;
-  defaultUpdateUrl: string;
-}
-
-export interface UpdateCheckResult {
-  configured: boolean;
-  updateAvailable: boolean;
-  currentVersionCode: number;
-  currentVersionName: string;
-  latestVersionCode: number;
-  latestVersionName: string;
-  apkUrl: string;
-  changelog: string;
-  sourceUrl?: string;
-  canInstallPackages?: boolean;
-  throttled?: boolean;
-}
-
-export type DownloadStatusKind =
-  | 'idle'
-  | 'pending'
-  | 'running'
-  | 'paused'
-  | 'successful'
-  | 'failed'
-  | 'needs_permission';
-
-export interface UpdateDownloadProgress {
-  downloadId: number;
-  status: DownloadStatusKind;
-  progress: number;
-  downloadedBytes: number;
-  totalBytes: number;
-  reason?: number;
-  canInstallPackages?: boolean;
-  needsInstallPermission?: boolean;
-}
-
 interface AppUpdaterNativePlugin {
   getAppVersionInfo(): Promise<AppVersionInfo>;
+  getNetworkStatus?(): Promise<{networkTransport: NetworkTransportKind}>;
   setUpdateFeedUrl(opts: {updateUrl: string}): Promise<{
     saved: boolean;
     defaultUpdateUrl: string;
@@ -76,9 +49,6 @@ interface AppUpdaterNativePlugin {
 const AppUpdaterNative = registerPlugin<AppUpdaterNativePlugin>('AppUpdater');
 
 const CUSTOM_UPDATE_URL_KEY = 'alzahabi_custom_update_json_url_v1';
-const DISMISSED_KEY = 'alzahabi_dismissed_update_code_v1';
-const LAST_CHECK_KEY = 'alzahabi_last_update_check_v1';
-const CHECK_THROTTLE_MS = 24 * 60 * 60 * 1000; // 24 ساعة
 
 function getConfiguredUpdateUrls(explicitUrl?: string): string[] {
   const urls: string[] = [];
@@ -107,17 +77,33 @@ function isAndroidNativeUpdaterReady(): boolean {
   );
 }
 
-function getDismissedCode(): number {
-  try {
-    return Number(window.localStorage.getItem(DISMISSED_KEY) || -1);
-  } catch { return -1; }
+export async function dismissAppUpdate(versionCode: number): Promise<void> {
+  // Session-only dismissal handled in App.tsx state; still call native stub for compatibility.
+  if (isAndroidNativeUpdaterReady()) {
+    try {
+      await AppUpdaterNative.dismissUpdate({versionCode});
+    } catch {}
+  }
 }
 
-export async function dismissAppUpdate(versionCode: number): Promise<void> {
-  try { window.localStorage.setItem(DISMISSED_KEY, String(versionCode)); } catch {}
+export async function getNetworkTransport(): Promise<NetworkTransportKind> {
   if (isAndroidNativeUpdaterReady()) {
-    try { await AppUpdaterNative.dismissUpdate({versionCode}); } catch {}
+    try {
+      const res = await AppUpdaterNative.getNetworkStatus?.();
+      if (res?.networkTransport) return res.networkTransport;
+    } catch {}
   }
+  if (typeof navigator !== 'undefined') {
+    const conn = (
+      navigator as unknown as {
+        connection?: {type?: string; effectiveType?: string};
+      }
+    ).connection;
+    if (navigator.onLine === false) return 'none';
+    if (conn?.type === 'wifi' || conn?.type === 'ethernet') return 'wifi';
+    if (conn?.type === 'cellular') return 'cellular';
+  }
+  return 'unknown';
 }
 
 export async function getAppVersionInfo(): Promise<AppVersionInfo> {
@@ -135,6 +121,8 @@ export async function getAppVersionInfo(): Promise<AppVersionInfo> {
     packageName: APP_PACKAGE_ID,
     canInstallPackages: true,
     defaultUpdateUrl: urls[0] || '/update.json',
+    networkTransport: await getNetworkTransport(),
+    justUpdated: false,
   };
 }
 
@@ -168,23 +156,7 @@ export async function checkForAppUpdate(opts?: {
   updateUrl?: string;
   force?: boolean;
 }): Promise<UpdateCheckResult> {
-  const force = Boolean(opts?.force);
-  // FIX: throttle web - مرة واحدة في اليوم بس لو مش force
-  if (!force && typeof window !== 'undefined') {
-    try {
-      const last = Number(window.localStorage.getItem(LAST_CHECK_KEY) || 0);
-      if (last > 0 && Date.now() - last < CHECK_THROTTLE_MS) {
-        return {
-          configured: true, updateAvailable: false, throttled: true,
-          currentVersionCode: CURRENT_WEB_VERSION_CODE,
-          currentVersionName: CURRENT_WEB_VERSION_NAME,
-          latestVersionCode: CURRENT_WEB_VERSION_CODE,
-          latestVersionName: CURRENT_WEB_VERSION_NAME,
-          apkUrl: '', changelog: '', canInstallPackages: true,
-        };
-      }
-    } catch {}
-  }
+  const force = Boolean(opts?.force ?? true);
 
   if (isAndroidNativeUpdaterReady()) {
     const nativeRes = await AppUpdaterNative.checkForUpdate({
@@ -194,13 +166,13 @@ export async function checkForAppUpdate(opts?: {
     const currentCode = Number(nativeRes.currentVersionCode || 0);
     const latestCode = Number(nativeRes.latestVersionCode || 0);
     const apkUrl = String(nativeRes.apkUrl || '').trim();
-    const dismissed = getDismissedCode();
     return {
       ...nativeRes,
       currentVersionCode: currentCode,
       latestVersionCode: latestCode,
       apkUrl,
-      updateAvailable: latestCode > currentCode && Boolean(apkUrl) && latestCode !== dismissed,
+      updateAvailable: latestCode > currentCode && Boolean(apkUrl),
+      networkTransport: nativeRes.networkTransport || (await getNetworkTransport()),
     };
   }
 
@@ -209,6 +181,8 @@ export async function checkForAppUpdate(opts?: {
   if (candidates.length === 0) {
     candidates.push('/update.json');
   }
+
+  const transport = await getNetworkTransport();
 
   for (const baseUrl of candidates) {
     try {
@@ -224,14 +198,11 @@ export async function checkForAppUpdate(opts?: {
         changelog?: string;
       };
       if (typeof json.latestVersionCode !== 'number') continue;
-      try { window.localStorage.setItem(LAST_CHECK_KEY, String(Date.now())); } catch {}
       const apkUrl = String(json.apkUrl || '').trim();
-      const dismissed = getDismissedCode();
       return {
         configured: true,
         updateAvailable:
-          json.latestVersionCode > CURRENT_WEB_VERSION_CODE &&
-          Boolean(apkUrl) && json.latestVersionCode !== dismissed,
+          json.latestVersionCode > CURRENT_WEB_VERSION_CODE && Boolean(apkUrl),
         currentVersionCode: CURRENT_WEB_VERSION_CODE,
         currentVersionName: CURRENT_WEB_VERSION_NAME,
         latestVersionCode: json.latestVersionCode,
@@ -242,6 +213,7 @@ export async function checkForAppUpdate(opts?: {
         changelog: String(json.changelog || ''),
         sourceUrl: baseUrl,
         canInstallPackages: true,
+        networkTransport: transport,
       };
     } catch {
       // try next candidate
@@ -258,6 +230,7 @@ export async function checkForAppUpdate(opts?: {
     apkUrl: '',
     changelog: '',
     canInstallPackages: true,
+    networkTransport: transport,
   };
 }
 
@@ -343,4 +316,4 @@ export function subscribeUpdateDownloadProgress(
     disposed = true;
     if (handle) void handle.remove().catch(() => {});
   };
-        }
+}
