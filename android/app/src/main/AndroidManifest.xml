@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- REAL ANDROID SYSTEM PERMISSIONS FOR EXACT ADHAN, LOCATION, OVERLAY, LOCKSCREEN & BACKGROUND SERVICE -->
+    <!-- Required permissions for exact Electronic Muezzin Adhan over lock screen -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -9,18 +9,15 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature
@@ -42,8 +39,6 @@
             android:exported="true"
             android:label="الإسلامي الذهبي"
             android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:theme="@style/AppTheme.NoActionBarLaunch">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -51,11 +46,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Single full-screen Activity shown over the lock screen for all 4 alarm types -->
         <activity
-            android:name=".AdhanFullScreenActivity"
+            android:name=".AzanActivity"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:label="المؤذن الإلكتروني — الأذان"
+            android:label="الإسلامي الذهبي — الأذان"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
             android:showOnLockScreen="true"
@@ -73,8 +69,9 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Re-schedules all alarms after reboot or time/timezone/permission change -->
         <receiver
-            android:name=".AdhanBootReceiver"
+            android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -86,12 +83,12 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
-                <action android:name="com.alzahabi.adhan.app.RESTART_PRAYER_SERVICE" />
             </intent-filter>
         </receiver>
 
+        <!-- Lightweight receiver: receives AlarmManager signal, starts AzanService, exits immediately -->
         <receiver
-            android:name=".AdhanAlarmReceiver"
+            android:name=".AzanReceiver"
             android:enabled="true"
             android:exported="false">
             <intent-filter>
@@ -101,15 +98,9 @@
             </intent-filter>
         </receiver>
 
+        <!-- ForegroundService for WakeLock (30s), MediaPlayer, and FullScreenIntent -->
         <service
-            android:name=".PrayerService"
-            android:enabled="true"
-            android:exported="false"
-            android:stopWithTask="false"
-            android:foregroundServiceType="mediaPlayback" />
-
-        <service
-            android:name=".AdhanForegroundService"
+            android:name=".AzanService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"

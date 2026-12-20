@@ -784,19 +784,18 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
     Capacitor.isPluginAvailable('NativeAdhanScheduler')
   ) {
     try {
-      await ensureBrandedNativeChannels();
-      const res = await NativeAdhanScheduler.scheduleTestAdhan({
-        delaySeconds,
+      await NativeAdhanScheduler.scheduleTestAdhan({
+        delaySeconds: 0,
         prayerName: opts.prayerName,
         voiceId: opts.voiceId,
         audioUrl: localAudioUrl,
         volume: opts.volume ?? 1.0,
         type: alertType,
       });
-      return res?.scheduledAt || scheduledAt;
     } catch {
-      // fall through to LocalNotifications
+      // never schedule a real alarm for previews
     }
+    return 0;
   }
 
   if (

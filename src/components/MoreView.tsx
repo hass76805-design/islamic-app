@@ -420,8 +420,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   onClick={() => onReRequestPermissions?.()}
                   className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#C9A227] bg-black px-4 text-xs font-extrabold text-[#FCE38A] active:scale-[0.98]"
                 >
-                  <RefreshCw className="h-4 w-4" />
-                  <span>إعادة طلب الأذونات</span>
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>أذونات الأذان</span>
                 </button>
 
                 <button

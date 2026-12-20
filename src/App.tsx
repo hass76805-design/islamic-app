@@ -15,7 +15,10 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import {AdhanPermissionGate} from './components/AdhanPermissionGate';
+import {
+  AdhanPermissionGate,
+  areCore4AdhanPermissionsGranted,
+} from './components/AdhanPermissionGate';
 import {AdhanLiveModal} from './components/AdhanLiveModal';
 import {AdhanMuezzinView} from './components/AdhanMuezzinView';
 import {AppUpdateDialog} from './components/AppUpdateDialog';
@@ -146,7 +149,6 @@ import {
   openNativeOrBrowserSettings,
   RealPermissionSnapshot,
   requestAdhanCorePermissions,
-  requestSingleFirstRunNotificationPermissionOnce,
   setSessionAudioUnlocked,
   subscribePermissionChanges,
 } from './utils/permissions';
@@ -472,12 +474,15 @@ function AppContent({
   }, [syncAllRealPermissions]);
 
   useEffect(() => {
-    if (showSplash || firstRunNotifPromptedRef.current) return;
+    if (showSplash || !adhanPermChecked || firstRunNotifPromptedRef.current) return;
     firstRunNotifPromptedRef.current = true;
-    void requestSingleFirstRunNotificationPermissionOnce().then(() => {
-      void syncAllRealPermissions();
-    });
-  }, [showSplash, syncAllRealPermissions]);
+    if (
+      isNativeCapacitorAndroid() &&
+      !areCore4AdhanPermissionsGranted(adhanPermSnapshot)
+    ) {
+      setAdhanGateOpen(true);
+    }
+  }, [showSplash, adhanPermChecked, adhanPermSnapshot]);
 
   useEffect(() => {
     if (activeTab === 'adhan') {

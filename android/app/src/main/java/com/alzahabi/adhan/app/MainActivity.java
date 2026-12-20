@@ -6,11 +6,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    private static final String TAG = "MainActivity";
     private static final String APP_PREFS = "alzahabi_app_prefs";
     private static final String KEY_IS_FIRST_RUN = "isFirstRun";
 
@@ -21,7 +23,8 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(NativeAdhanSchedulerPlugin.class);
             registerPlugin(AppUpdaterPlugin.class);
             registerPlugin(com.islami.MainActivity.IslamiSettingsPlugin.class);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "Plugin registration failed", t);
         }
 
         super.onCreate(savedInstanceState);
@@ -31,26 +34,37 @@ public class MainActivity extends BridgeActivity {
             if (prefs.getBoolean(KEY_IS_FIRST_RUN, true)) {
                 prefs.edit().putBoolean(KEY_IS_FIRST_RUN, false).apply();
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "First run flag update failed", t);
         }
 
-        try {
-            PrayerService.startSafely(this);
-        } catch (Throwable ignored) {
-        }
+        scheduleAlarmsAsync();
 
         try {
             handleFullScreenAdhanIntent(getIntent());
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "handleFullScreenAdhanIntent failed", t);
         }
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        scheduleAlarmsAsync();
+    }
+
+    private void scheduleAlarmsAsync() {
         try {
-            PrayerService.startSafely(this);
-        } catch (Throwable ignored) {
+            final Context appCtx = getApplicationContext();
+            AlarmScheduler.runAsync(() -> {
+                try {
+                    AlarmScheduler.recalculateAndRescheduleAll(appCtx, false);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Async alarm reschedule failed", t);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "scheduleAlarmsAsync failed", t);
         }
     }
 
@@ -60,7 +74,8 @@ public class MainActivity extends BridgeActivity {
             super.onNewIntent(intent);
             setIntent(intent);
             handleFullScreenAdhanIntent(intent);
-        } catch (Exception ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "onNewIntent failed", t);
         }
     }
 
@@ -83,7 +98,8 @@ public class MainActivity extends BridgeActivity {
                     | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             );
             NativeAdhanSchedulerPlugin.dispatchFullScreenTrigger(getBridge(), intent);
-        } catch (Exception ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "handleFullScreenAdhanIntent window error", t);
         }
     }
 }

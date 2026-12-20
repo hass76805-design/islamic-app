@@ -88,7 +88,7 @@ public final class PrayerTimeNativeCalculator {
             String[] prayerKeys = {"fajr", "dhuhr", "asr", "maghrib", "isha"};
             String[] prayerNamesAr = {"الفجر", "الظهر", "العصر", "المغرب", "العشاء"};
 
-            for (int dayOffset = 0; dayOffset < 7; dayOffset++) {
+            for (int dayOffset = 0; dayOffset < 30; dayOffset++) {
                 Calendar dayCal = (Calendar) baseCal.clone();
                 dayCal.add(Calendar.DAY_OF_MONTH, dayOffset);
                 String dayKey = keyFmt.format(dayCal.getTime());

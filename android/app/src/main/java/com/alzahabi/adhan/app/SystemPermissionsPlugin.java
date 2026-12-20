@@ -68,32 +68,31 @@ public class SystemPermissionsPlugin extends Plugin {
     public void getFirstRunWizardCompleted(PluginCall call) {
         clearLegacyPermissionDoneFlags();
         JSObject snap = buildSnapshot();
-        boolean allSixGranted =
+        boolean allFourGranted =
             "granted".equals(snap.getString("notifications", ""))
-                && "granted".equals(snap.getString("location", ""))
                 && "granted".equals(snap.getString("exactAlarm", ""))
-                && "granted".equals(snap.getString("battery", ""))
-                && "granted".equals(snap.getString("overlay", ""))
-                && "granted".equals(snap.getString("backgroundActivity", ""));
+                && "granted".equals(snap.getString("fullScreenIntent", ""))
+                && "granted".equals(snap.getString("battery", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", allSixGranted);
+        ret.put("completed", allFourGranted);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void setFirstRunWizardCompleted(PluginCall call) {
         clearLegacyPermissionDoneFlags();
-        try { PrayerService.startSafely(getContext()); } catch (Exception ignored) {}
+        try {
+            final Context appCtx = getContext().getApplicationContext();
+            AlarmScheduler.runAsync(() -> AlarmScheduler.recalculateAndRescheduleAll(appCtx, false));
+        } catch (Exception ignored) {}
         JSObject snap = buildSnapshot();
-        boolean allSixGranted =
+        boolean allFourGranted =
             "granted".equals(snap.getString("notifications", ""))
-                && "granted".equals(snap.getString("location", ""))
                 && "granted".equals(snap.getString("exactAlarm", ""))
-                && "granted".equals(snap.getString("battery", ""))
-                && "granted".equals(snap.getString("overlay", ""))
-                && "granted".equals(snap.getString("backgroundActivity", ""));
+                && "granted".equals(snap.getString("fullScreenIntent", ""))
+                && "granted".equals(snap.getString("battery", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", allSixGranted);
+        ret.put("completed", allFourGranted);
         call.resolve(ret);
     }
 
@@ -184,7 +183,7 @@ public class SystemPermissionsPlugin extends Plugin {
         boolean bootReceiverEnabled = true;
         try {
             bootPermGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_BOOT_COMPLETED) == PackageManager.PERMISSION_GRANTED;
-            ComponentName receiver = new ComponentName(ctx, AdhanBootReceiver.class);
+            ComponentName receiver = new ComponentName(ctx, BootReceiver.class);
             int componentState = ctx.getPackageManager().getComponentEnabledSetting(receiver);
             bootReceiverEnabled = componentState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
         } catch (Exception ignored) { bootReceiverEnabled = false; }
@@ -243,6 +242,17 @@ public class SystemPermissionsPlugin extends Plugin {
         ret.put("isBackgroundRestricted", backgroundRestricted);
         ret.put("isBootReceiverEnabled", bootReceiverEnabled);
         ret.put("fineLocationGranted", fineLocationGranted);
+        // Persist the 4 core permission states in SharedPreferences
+        try {
+            ctx.getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
+                .edit()
+                .putString("perm_notifications", notifStatus)
+                .putString("perm_exactAlarm", exactAlarmGranted ? "granted" : "denied")
+                .putString("perm_fullScreenIntent", canUseFullScreenIntent ? "granted" : "denied")
+                .putString("perm_battery", batteryGranted ? "granted" : "denied")
+                .apply();
+        } catch (Exception ignored) {}
+
         ret.put("canDrawOverlays", overlayGranted);
         ret.put("canUseFullScreenIntent", canUseFullScreenIntent);
         return ret;
@@ -323,14 +333,14 @@ public class SystemPermissionsPlugin extends Plugin {
     }
 
     @PluginMethod public void openBackgroundSettings(PluginCall call) {
-        Context ctx = getContext();
-        try { PrayerService.startSafely(ctx); } catch (Exception ignored) {}
+        Context ctx = getContext().getApplicationContext();
+        try { AlarmScheduler.runAsync(() -> AlarmScheduler.recalculateAndRescheduleAll(ctx, false)); } catch (Exception ignored) {}
         openOemBackgroundOrAppDetails(call);
     }
 
     @PluginMethod public void openBootAutostartSettings(PluginCall call) {
-        Context ctx = getContext();
-        try { PrayerService.startSafely(ctx); } catch (Exception ignored) {}
+        Context ctx = getContext().getApplicationContext();
+        try { AlarmScheduler.runAsync(() -> AlarmScheduler.recalculateAndRescheduleAll(ctx, false)); } catch (Exception ignored) {}
         openOemBackgroundOrAppDetails(call);
     }
 
