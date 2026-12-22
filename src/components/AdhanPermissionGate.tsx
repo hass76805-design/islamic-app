@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  PhoneCall,
+  Power,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   X,
 } from 'lucide-react';
 import {UserLocation} from '../types';
@@ -16,12 +19,16 @@ import {
   INITIAL_REAL_PERMISSION_SNAPSHOT,
   isNativeCapacitorAndroid,
   openNativeBatterySettings,
+  openNativeBootAutostartSettings,
   openNativeExactAlarmSettings,
   openNativeFullScreenIntentSettings,
   openNativeNotificationSettings,
+  openNativeOverlaySettings,
+  openNativePhoneSettings,
   readRealPermissionsSnapshot,
   RealPermissionSnapshot,
   requestRealNotificationPermission,
+  requestRealPhoneStatePermission,
   subscribePermissionChanges,
 } from '../utils/permissions';
 
@@ -31,75 +38,98 @@ interface AdhanPermissionGateProps {
   onCancel?: () => void;
 }
 
-export type CoreAdhanPermKey =
-  | 'notifications'
+export type AdhanGatePermKey =
   | 'exactAlarm'
+  | 'overlay'
   | 'fullScreenIntent'
-  | 'battery';
+  | 'battery'
+  | 'phoneState'
+  | 'bootCompleted'
+  | 'notifications';
 
-interface CorePermItem {
-  key: CoreAdhanPermKey;
+interface GatePermItem {
+  key: AdhanGatePermKey;
   titleAr: string;
   descAr: string;
+  required: boolean;
   icon: React.ReactNode;
 }
 
-const CORE_PERMISSION_ITEMS: CorePermItem[] = [
-  {
-    key: 'notifications',
-    titleAr: 'إذن الإشعارات',
-    descAr: 'لعرض إشعار الأذان وإبقاء الخدمة تعمل أثناء رفع الأذان.',
-    icon: <BellRing className="h-5 w-5" />,
-  },
+const ADHAN_GATE_ITEMS: GatePermItem[] = [
   {
     key: 'exactAlarm',
-    titleAr: 'إذن الأذان الدقيق',
-    descAr: 'لتشغيل الأذان في معاده بالثانية بدون تأخير من أندرويد.',
+    titleAr: 'المنبه الدقيق (Exact Alarm)',
+    descAr: 'لتشغيل الأذان والتنبيه والإقامة في موعدهم بالثانية بدون تأخير من أندرويد.',
+    required: true,
     icon: <Clock className="h-5 w-5" />,
   },
   {
+    key: 'overlay',
+    titleAr: 'الظهور فوق التطبيقات (Overlay)',
+    descAr: 'لإظهار شاشة الأذان والتنبيه فوق التطبيقات الأخرى عند دخول وقت الصلاة.',
+    required: true,
+    icon: <Smartphone className="h-5 w-5" />,
+  },
+  {
     key: 'fullScreenIntent',
-    titleAr: 'إذن الظهور فوق القفل',
-    descAr: 'لفتح شاشة الأذان كاملة فوق شاشة القفل حتى والتليفون مقفول.',
+    titleAr: 'الشاشة الكاملة فوق القفل (Full Screen Intent)',
+    descAr: 'لفتح شاشة الأذان والتنبيه كاملة فوق قفل الشاشة والموبايل مقفول.',
+    required: true,
     icon: <Layers className="h-5 w-5" />,
   },
   {
     key: 'battery',
-    titleAr: 'إذن التشغيل في الخلفية',
-    descAr: 'لإلغاء تحسين البطارية حتى لا يوقف النظام الأذان تلقائياً.',
+    titleAr: 'تجاهل توفير البطارية (Battery Optimization)',
+    descAr: 'لمنع النظام من إيقاف الأذان أو تأخيره عندما يكون الموبايل مقفولاً.',
+    required: true,
     icon: <BatteryCharging className="h-5 w-5" />,
+  },
+  {
+    key: 'phoneState',
+    titleAr: 'حالة المكالمات (Phone State)',
+    descAr: 'لإيقاف الأذان تلقائياً أثناء المكالمات وعدم تكراره بعدها.',
+    required: true,
+    icon: <PhoneCall className="h-5 w-5" />,
+  },
+  {
+    key: 'bootCompleted',
+    titleAr: 'التشغيل مع فتح الموبايل (Boot Completed)',
+    descAr: 'لإعادة جدولة جميع مواقيت الصلاة تلقائياً بعد إعادة تشغيل الموبايل.',
+    required: true,
+    icon: <Power className="h-5 w-5" />,
+  },
+  {
+    key: 'notifications',
+    titleAr: 'إذن الإشعارات (اختياري)',
+    descAr: 'لعرض إشعارات الدعاء بعد الأذان والتنبيهات. لو رفضته، باقي التطبيق يفضل شغال عادي.',
+    required: false,
+    icon: <BellRing className="h-5 w-5" />,
   },
 ];
 
 const DENIAL_WARNING_TEXT = 'لو مديتش الإذن ده - الأذان مش هييجي والتليفون مقفول';
-const STORAGE_PREFIX = 'alzahabi_core_perm_';
 
-function saveCorePermState(key: CoreAdhanPermKey, granted: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, granted ? 'granted' : 'denied');
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function isCoreEntryGranted(
+function isEntryGranted(
   snap: RealPermissionSnapshot,
-  key: CoreAdhanPermKey,
+  key: AdhanGatePermKey,
 ): boolean {
   const entry = snap[key];
   if (!entry) return false;
   return Boolean(entry.granted) || entry.status === 'unsupported';
 }
 
+/**
+ * Checks whether all mandatory Android Adhan permissions are REALLY granted by the OS.
+ * Notifications is intentionally excluded so denying it never blocks the app.
+ */
 export function areCore4AdhanPermissionsGranted(
   snap: RealPermissionSnapshot,
 ): boolean {
   if (!isNativeCapacitorAndroid()) {
-    return isCoreEntryGranted(snap, 'notifications');
+    return true;
   }
-  return CORE_PERMISSION_ITEMS.every((item) =>
-    isCoreEntryGranted(snap, item.key),
+  return ADHAN_GATE_ITEMS.filter((item) => item.required).every((item) =>
+    isEntryGranted(snap, item.key),
   );
 }
 
@@ -110,39 +140,23 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
   const [snap, setSnap] = useState<RealPermissionSnapshot>(
     INITIAL_REAL_PERMISSION_SNAPSHOT,
   );
-  const [busyKey, setBusyKey] = useState<CoreAdhanPermKey | null>(null);
-  const [deniedKeys, setDeniedKeys] = useState<Record<CoreAdhanPermKey, boolean>>({
-    notifications: false,
-    exactAlarm: false,
-    fullScreenIntent: false,
-    battery: false,
-  });
+  const [busyKey, setBusyKey] = useState<AdhanGatePermKey | null>(null);
+  const [deniedKeys, setDeniedKeys] = useState<Partial<Record<AdhanGatePermKey, boolean>>>({});
 
   const refreshLiveStatus = useCallback(async () => {
     const fresh = await readRealPermissionsSnapshot();
     setSnap(fresh);
 
-    const nextDenied: Record<CoreAdhanPermKey, boolean> = {
-      notifications: false,
-      exactAlarm: false,
-      fullScreenIntent: false,
-      battery: false,
-    };
-    for (const item of CORE_PERMISSION_ITEMS) {
-      const granted = isCoreEntryGranted(fresh, item.key);
-      saveCorePermState(item.key, granted);
+    const nextDenied: Partial<Record<AdhanGatePermKey, boolean>> = {};
+    for (const item of ADHAN_GATE_ITEMS) {
+      const granted = isEntryGranted(fresh, item.key);
       if (granted) {
         nextDenied[item.key] = false;
       } else if (fresh[item.key]?.status === 'denied') {
         nextDenied[item.key] = true;
       }
     }
-    setDeniedKeys((prev) => ({
-      notifications: nextDenied.notifications || (prev.notifications && !isCoreEntryGranted(fresh, 'notifications')),
-      exactAlarm: nextDenied.exactAlarm || (prev.exactAlarm && !isCoreEntryGranted(fresh, 'exactAlarm')),
-      fullScreenIntent: nextDenied.fullScreenIntent || (prev.fullScreenIntent && !isCoreEntryGranted(fresh, 'fullScreenIntent')),
-      battery: nextDenied.battery || (prev.battery && !isCoreEntryGranted(fresh, 'battery')),
-    }));
+    setDeniedKeys((prev) => ({...prev, ...nextDenied}));
 
     if (areCore4AdhanPermissionsGranted(fresh)) {
       void ensureNativePrayerService().catch(() => {});
@@ -159,7 +173,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
     };
   }, [refreshLiveStatus]);
 
-  const handleRequestSingle = async (key: CoreAdhanPermKey) => {
+  const handleRequestSingle = async (key: AdhanGatePermKey) => {
     setBusyKey(key);
     try {
       if (key === 'notifications') {
@@ -171,18 +185,31 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
         }
       } else if (key === 'exactAlarm') {
         await openNativeExactAlarmSettings();
+      } else if (key === 'overlay') {
+        await openNativeOverlaySettings();
       } else if (key === 'fullScreenIntent') {
         await openNativeFullScreenIntentSettings();
       } else if (key === 'battery') {
         await openNativeBatterySettings();
+      } else if (key === 'phoneState') {
+        const current = await readRealPermissionsSnapshot();
+        if (current.phoneState.status === 'denied' && isNativeCapacitorAndroid()) {
+          await openNativePhoneSettings();
+        } else {
+          const res = await requestRealPhoneStatePermission();
+          if (res === 'denied') {
+            await openNativePhoneSettings();
+          }
+        }
+      } else if (key === 'bootCompleted') {
+        await openNativeBootAutostartSettings();
       }
     } catch {
-      // handled below via live status check
+      // live snapshot below reflects real OS status
     } finally {
       const after = await readRealPermissionsSnapshot();
       setSnap(after);
-      const grantedNow = isCoreEntryGranted(after, key);
-      saveCorePermState(key, grantedNow);
+      const grantedNow = isEntryGranted(after, key);
       setDeniedKeys((prev) => ({
         ...prev,
         [key]: !grantedNow,
@@ -190,12 +217,14 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
       setBusyKey(null);
       if (areCore4AdhanPermissionsGranted(after)) {
         void ensureNativePrayerService().catch(() => {});
+        onCompleted();
       }
     }
   };
 
-  const grantedCount = CORE_PERMISSION_ITEMS.filter((item) =>
-    isCoreEntryGranted(snap, item.key),
+  const requiredItems = ADHAN_GATE_ITEMS.filter((i) => i.required);
+  const grantedRequiredCount = requiredItems.filter((item) =>
+    isEntryGranted(snap, item.key),
   ).length;
   const allGranted = areCore4AdhanPermissionsGranted(snap);
 
@@ -219,7 +248,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                 أذونات الأذان
               </h3>
               <p className="text-[11px] font-semibold text-[#D6CEB8]/85">
-                فعّل كل إذن لوحده ({grantedCount} من 4) لضمان الأذان والتليفون مقفول
+                فعّل الأذونات الأساسية ({grantedRequiredCount} من {requiredItems.length}) للدخول لقسم الأذان
               </p>
             </div>
           </div>
@@ -236,11 +265,11 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
           )}
         </div>
 
-        {/* 4 Separate Permission Cards */}
-        <div className="space-y-3 overflow-y-auto p-4">
-          {CORE_PERMISSION_ITEMS.map((item) => {
-            const granted = isCoreEntryGranted(snap, item.key);
-            const showDenied = !granted && deniedKeys[item.key];
+        {/* Real OS Status Cards */}
+        <div className="space-y-2.5 overflow-y-auto p-4">
+          {ADHAN_GATE_ITEMS.map((item) => {
+            const granted = isEntryGranted(snap, item.key);
+            const showDenied = item.required && !granted && Boolean(deniedKeys[item.key]);
             const isBusy = busyKey === item.key;
 
             return (
@@ -274,14 +303,18 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                       </p>
                     </div>
                   </div>
-                  {granted && (
-                    <span className="shrink-0 rounded-lg bg-emerald-500/20 px-2 py-1 text-[10px] font-extrabold text-emerald-300">
-                      مسموح ✅
-                    </span>
-                  )}
+                  <span
+                    className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-extrabold ${
+                      granted
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-black/35 text-amber-300'
+                    }`}
+                  >
+                    {granted ? 'مفعل ✓' : 'غير مفعل'}
+                  </span>
                 </div>
 
-                {!granted && showDenied && (
+                {showDenied && (
                   <div className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-rose-500/40 bg-black/35 px-2.5 py-2 text-[11px] font-bold text-rose-200">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
                     <span>{DENIAL_WARNING_TEXT}</span>
@@ -303,7 +336,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                     ) : showDenied ? (
                       <span>حاول تاني</span>
                     ) : (
-                      <span>{item.titleAr}</span>
+                      <span>تفعيل من إعدادات النظام</span>
                     )}
                   </button>
                 )}
@@ -321,7 +354,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3 text-sm font-extrabold text-[#04150E] shadow-lg active:scale-[0.98]"
             >
               <CheckCircle2 className="h-4 w-4" />
-              <span>تم تفعيل جميع الأذونات — متابعة</span>
+              <span>دخول قسم الأذان الآن</span>
             </button>
           ) : (
             <div className="flex gap-2">
@@ -331,7 +364,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0E3326] py-2.5 text-xs font-extrabold text-[#FCE38A] active:scale-[0.98]"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>تحديث الحالة</span>
+                <span>تحديث الحالة من النظام</span>
               </button>
               {onCancel && (
                 <button
@@ -339,7 +372,7 @@ export const AdhanPermissionGate: React.FC<AdhanPermissionGateProps> = ({
                   onClick={onCancel}
                   className="rounded-xl border border-white/15 bg-black/35 px-4 py-2.5 text-xs font-bold text-zinc-300 active:scale-[0.98]"
                 >
-                  لاحقاً
+                  رجوع
                 </button>
               )}
             </div>

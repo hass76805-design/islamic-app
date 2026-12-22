@@ -82,6 +82,19 @@ public final class AppAudioManager {
         int contentType,
         Runnable onFinished
     ) {
+        play(context, "adhan", audioUrl, voiceId, volume, audioUsage, contentType, onFinished);
+    }
+
+    public synchronized void play(
+        Context context,
+        String alertType,
+        String audioUrl,
+        String voiceId,
+        float volume,
+        int audioUsage,
+        int contentType,
+        Runnable onFinished
+    ) {
         if (context == null) {
             if (onFinished != null) onFinished.run();
             return;
@@ -92,6 +105,7 @@ public final class AppAudioManager {
 
         Context appCtx = context.getApplicationContext();
         float clampedVol = Math.max(0.0f, Math.min(1.0f, volume));
+        String safeType = (alertType != null && !alertType.isEmpty()) ? alertType : "adhan";
 
         try {
             requestFocus(appCtx, audioUsage, contentType);
@@ -103,7 +117,7 @@ public final class AppAudioManager {
                 .build();
             mp.setAudioAttributes(attrs);
 
-            boolean sourceSet = bindAudioSource(appCtx, mp, audioUrl, voiceId);
+            boolean sourceSet = bindAudioSource(appCtx, mp, safeType, audioUrl, voiceId);
             if (!sourceSet) {
                 try {
                     mp.release();
@@ -174,19 +188,36 @@ public final class AppAudioManager {
         }
     }
 
+    private boolean tryOpenAsset(Context ctx, MediaPlayer mp, String assetPath) {
+        if (assetPath == null || assetPath.isEmpty()) return false;
+        String clean = assetPath.startsWith("/") ? assetPath.substring(1) : assetPath;
+        try {
+            AssetFileDescriptor afd = ctx.getAssets().openFd("public/" + clean);
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private boolean bindAudioSource(
         Context ctx,
         MediaPlayer mp,
+        String alertType,
         String audioUrl,
         String voiceId
     ) {
         try {
-            File downloadedFile = NativeAdhanSchedulerPlugin.getLocalDownloadedVoiceFile(ctx, voiceId);
-            if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 4096) {
-                try {
-                    mp.setDataSource(downloadedFile.getAbsolutePath());
-                    return true;
-                } catch (Exception ignored) {
+            // Only use downloaded adhan voices when alertType is actually "adhan"
+            if ("adhan".equals(alertType)) {
+                File downloadedFile = NativeAdhanSchedulerPlugin.getLocalDownloadedVoiceFile(ctx, voiceId);
+                if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 4096) {
+                    try {
+                        mp.setDataSource(downloadedFile.getAbsolutePath());
+                        return true;
+                    } catch (Exception ignored) {
+                    }
                 }
             }
 
@@ -198,28 +229,63 @@ public final class AppAudioManager {
                 }
             }
 
-            String effectiveLocal = (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http"))
-                ? audioUrl
-                : "/adhan-sounds/makkah.mp3";
-            String cleanPath = effectiveLocal.startsWith("/") ? effectiveLocal.substring(1) : effectiveLocal;
-
-            try {
-                AssetFileDescriptor afd = ctx.getAssets().openFd("public/" + cleanPath);
-                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                afd.close();
-                return true;
-            } catch (Exception ignored) {
-            }
-
-            if (!"adhan-sounds/makkah.mp3".equals(cleanPath)) {
-                try {
-                    AssetFileDescriptor afd = ctx.getAssets().openFd("public/adhan-sounds/makkah.mp3");
-                    mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                    afd.close();
-                    return true;
-                } catch (Exception ignored) {
+            if (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http")) {
+                // Strict guard: never allow non-adhan types to play an adhan sound path
+                boolean isAdhanPath = audioUrl.contains("adhan-sounds/") || audioUrl.contains("/adhan-");
+                if ("adhan".equals(alertType) || !isAdhanPath) {
+                    if (tryOpenAsset(ctx, mp, audioUrl)) {
+                        return true;
+                    }
                 }
             }
+
+            // Strictly isolated fallbacks per alertType (Pre-Adhan NEVER falls back to Adhan!)
+            if ("pre-adhan".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/pre-adhan/alafasy-nisa-103.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/pre-adhan/illa-salati.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/pre-istighfar.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("iqamah".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/iqamah-makkah.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/iqamah-madinah.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("post-adhan-dua".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/post-adhan-dua.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("qiyam".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/qiyam-qunut-hisn.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/qiyam-alafasy-muzzammil.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            // Adhan ONLY fallback path
+            if (tryOpenAsset(ctx, mp, "adhan-sounds/makkah.mp3")) return true;
 
             int rawAdhanId = ctx.getResources().getIdentifier("adhan", "raw", ctx.getPackageName());
             if (rawAdhanId != 0) {

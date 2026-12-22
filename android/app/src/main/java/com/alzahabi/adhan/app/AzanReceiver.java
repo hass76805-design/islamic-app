@@ -93,16 +93,20 @@ public class AzanReceiver extends BroadcastReceiver {
                 return;
             }
 
-            // Never interrupt an active phone call
-            if (AlarmScheduler.isPhoneCallActive(context)) {
-                Log.i(TAG, "Skipping alarm because a phone call is active");
-                return;
-            }
-
             boolean isSnooze = intent.getBooleanExtra("isSnooze", false);
             String dateKey = intent.getStringExtra("dateKey");
             String prayerKey = intent.getStringExtra("prayerKey");
             String shownKey = AlarmScheduler.buildShownKey(dateKey, type, prayerKey);
+
+            // Never interrupt an active phone call — and mark shown so it does NOT replay after call ends
+            if (AlarmScheduler.isPhoneCallActive(context)) {
+                Log.i(TAG, "Skipping alarm because a phone call is active (no replay after call)");
+                if (!isSnooze && dateKey != null && !dateKey.isEmpty()) {
+                    AlarmScheduler.markAlertShown(context, shownKey);
+                }
+                scheduleNextOccurrenceAsync(context);
+                return;
+            }
 
             if (!isSnooze && dateKey != null && !dateKey.isEmpty()) {
                 if (AlarmScheduler.wasAlertShown(context, shownKey)) {
@@ -130,8 +134,29 @@ public class AzanReceiver extends BroadcastReceiver {
             serviceIntent.putExtra("isSnooze", isSnooze);
 
             ContextCompat.startForegroundService(context, serviceIntent);
+
+            // Auto-schedule tomorrow's occurrence for this fixed ID without needing to open the app
+            scheduleNextOccurrenceAsync(context);
         } catch (Throwable t) {
             Log.e(TAG, "onReceive crashed safely", t);
+        }
+    }
+
+    private void scheduleNextOccurrenceAsync(Context context) {
+        try {
+            final PendingResult pr = goAsync();
+            final Context appCtx = context.getApplicationContext();
+            AlarmScheduler.runAsync(() -> {
+                try {
+                    AlarmScheduler.recalculateAndRescheduleAll(appCtx, false);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Auto-reschedule next day failed", t);
+                } finally {
+                    try { pr.finish(); } catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "scheduleNextOccurrenceAsync failed", t);
         }
     }
 

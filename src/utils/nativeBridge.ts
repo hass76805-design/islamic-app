@@ -89,7 +89,8 @@ interface NativeAdhanSchedulerPlugin {
     audioUrl: string;
     volume?: number;
     type?: string;
-  }): Promise<{scheduledAt: number}>;
+    launchNativePreview?: boolean;
+  }): Promise<{scheduledAt: number; previewOnly?: boolean}>;
   downloadVoiceToLocal?(opts: {
     voiceId: string;
     url: string;
@@ -98,9 +99,20 @@ interface NativeAdhanSchedulerPlugin {
     voiceId: string;
   }): Promise<{deleted: boolean}>;
   consumePendingFullScreenAdhan(): Promise<NativeFullScreenAdhanPayload>;
+  consumePendingPostPrayerDua?(): Promise<{
+    openPostPrayerDua: boolean;
+    prayerName?: string;
+  }>;
   addListener(
     eventName: 'nativeFullScreenAdhan',
     listenerFunc: (payload: NativeFullScreenAdhanPayload) => void,
+  ): Promise<{remove: () => Promise<void>}>;
+  addListener(
+    eventName: 'openPostPrayerDua',
+    listenerFunc: (payload: {
+      openPostPrayerDua: boolean;
+      prayerName?: string;
+    }) => void,
   ): Promise<{remove: () => Promise<void>}>;
 }
 
@@ -367,12 +379,12 @@ export async function syncAlertsToNativePlatform(
           }
 
           // Never show top visual notifications for Salawat (audio-only requirement),
-          // and on Android avoid duplicating alarms already handled by NativeAdhanScheduler.
+          // and on Android NEVER duplicate prayer alarms — NativeAdhanScheduler / AlarmManager owns them exclusively.
           const nonSalawatAlerts = futureAlerts.filter(
             (item) => item.type !== 'salawat',
           );
           const alertsForLocalNotif =
-            platform === 'capacitor-android' && androidNativeScheduled > 0
+            platform === 'capacitor-android'
               ? nonSalawatAlerts.filter(
                   (item) =>
                     item.type !== 'adhan' &&
@@ -931,6 +943,80 @@ export function subscribeNativeFullScreenAdhan(
     disposed = true;
     if (handle) void handle.remove().catch(() => {});
   };
+}
+
+export async function consumePendingPostPrayerDua(): Promise<{
+  openPostPrayerDua: boolean;
+  prayerName?: string;
+} | null> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return null;
+  }
+  try {
+    const res = await NativeAdhanScheduler.consumePendingPostPrayerDua?.();
+    return res?.openPostPrayerDua ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeOpenPostPrayerDua(
+  onOpen: (payload: {openPostPrayerDua: boolean; prayerName?: string}) => void,
+): () => void {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return () => {};
+  }
+  let disposed = false;
+  let handle: {remove: () => Promise<void>} | null = null;
+
+  void NativeAdhanScheduler.addListener('openPostPrayerDua', (payload) => {
+    if (payload?.openPostPrayerDua) {
+      onOpen(payload);
+    }
+  })
+    .then((h) => {
+      if (disposed) void h.remove();
+      else handle = h;
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (handle) void handle.remove().catch(() => {});
+  };
+}
+
+export async function launchNativeAlertPreview(opts: {
+  type: 'pre-adhan' | 'adhan' | 'iqamah' | 'post-adhan-dua' | 'qiyam';
+  prayerName: string;
+  voiceId?: string;
+  audioUrl?: string;
+}): Promise<boolean> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return false;
+  }
+  try {
+    await NativeAdhanScheduler.scheduleTestAdhan({
+      delaySeconds: 0,
+      prayerName: opts.prayerName,
+      voiceId: opts.voiceId || '',
+      audioUrl: opts.audioUrl || '',
+      type: opts.type,
+      launchNativePreview: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function exportAllLocalStorageBackup(): string {

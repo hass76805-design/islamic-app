@@ -101,7 +101,7 @@ export const PostPrayerDuaScreen: React.FC<PostPrayerDuaScreenProps> = ({
       <main className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
         <div className="rounded-3xl border border-[#C9A227]/55 bg-[#0B2219]/80 p-4">
           <p className="text-xs font-extrabold text-[#C9A227]">
-            {POST_ADHAN_DUA.titleAr}
+            {POST_ADHAN_DUA.titleAr} — دعاء الشيخ الشعراوي
           </p>
           <p className="font-quran mt-2 text-base leading-loose text-[#FCE38A]">
             {POST_ADHAN_DUA.textAr}

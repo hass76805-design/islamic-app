@@ -80,7 +80,19 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handleFullScreenAdhanIntent(Intent intent) {
-        if (intent == null || !intent.getBooleanExtra("triggerFullScreenAdhan", false)) {
+        if (intent == null) {
+            return;
+        }
+        if (intent.getBooleanExtra("openPostPrayerDua", false)) {
+            try {
+                NativeAdhanSchedulerPlugin.dispatchOpenPostPrayerDua(intent);
+                intent.removeExtra("openPostPrayerDua");
+            } catch (Throwable t) {
+                Log.e(TAG, "dispatchOpenPostPrayerDua failed", t);
+            }
+            return;
+        }
+        if (!intent.getBooleanExtra("triggerFullScreenAdhan", false)) {
             return;
         }
         try {

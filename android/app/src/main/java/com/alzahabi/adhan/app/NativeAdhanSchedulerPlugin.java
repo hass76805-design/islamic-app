@@ -88,22 +88,52 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    private static JSObject pendingOpenDuaPayload;
+
+    public static void dispatchOpenPostPrayerDua(Intent intent) {
+        try {
+            JSObject payload = new JSObject();
+            payload.put("openPostPrayerDua", true);
+            payload.put("prayerName", safeStr(intent != null ? intent.getStringExtra("prayerName") : "", "الصلاة"));
+            pendingOpenDuaPayload = payload;
+            if (activeInstance != null) {
+                activeInstance.notifyListeners("openPostPrayerDua", payload, true);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "dispatchOpenPostPrayerDua failed", t);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingPostPrayerDua(PluginCall call) {
+        JSObject ret = pendingOpenDuaPayload;
+        pendingOpenDuaPayload = null;
+        if (ret == null) {
+            ret = new JSObject();
+            ret.put("openPostPrayerDua", false);
+        }
+        call.resolve(ret);
+    }
+
     /**
-     * Preview isolation: opens preview strictly via AzanActivity (isPreview=true)
+     * Preview isolation: opens each alert type in its OWN separate Activity (isPreview=true)
      * and NEVER schedules a real AlarmManager alarm.
      */
     @PluginMethod
     public void scheduleTestAdhan(PluginCall call) {
         try {
             String type = safeStr(call.getString("type", "adhan"), "adhan");
-            if (!"pre-adhan".equals(type) && !"iqamah".equals(type) && !"qiyam".equals(type)) {
-                type = "adhan";
-            }
             boolean launchNativePreview = Boolean.TRUE.equals(call.getBoolean("launchNativePreview", false));
             if (launchNativePreview) {
                 Context ctx = getContext();
                 if (ctx != null) {
-                    Intent previewIntent = new Intent(ctx, AzanActivity.class);
+                    Class<?> targetActivity;
+                    if ("pre-adhan".equals(type)) targetActivity = PreAdhanActivity.class;
+                    else if ("iqamah".equals(type)) targetActivity = IqamahActivity.class;
+                    else if ("post-adhan-dua".equals(type) || "dua".equals(type)) targetActivity = PostAdhanDuaActivity.class;
+                    else targetActivity = AzanActivity.class;
+
+                    Intent previewIntent = new Intent(ctx, targetActivity);
                     previewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     previewIntent.putExtra("type", type);
                     previewIntent.putExtra("prayerName", safeStr(call.getString("prayerName", "العصر"), "العصر"));
@@ -427,7 +457,11 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             Log.e(TAG, "stopService failed", t);
         }
         try {
-            ctx.sendBroadcast(new Intent(AzanActivity.ACTION_CLOSE).setPackage(ctx.getPackageName()));
+            String pkg = ctx.getPackageName();
+            ctx.sendBroadcast(new Intent(AzanActivity.ACTION_CLOSE).setPackage(pkg));
+            ctx.sendBroadcast(new Intent(PreAdhanActivity.ACTION_CLOSE).setPackage(pkg));
+            ctx.sendBroadcast(new Intent(IqamahActivity.ACTION_CLOSE).setPackage(pkg));
+            ctx.sendBroadcast(new Intent(PostAdhanDuaActivity.ACTION_CLOSE).setPackage(pkg));
         } catch (Throwable t) {
             Log.e(TAG, "broadcast close failed", t);
         }

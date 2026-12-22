@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sunrise,
   Trash2,
   Volume2,
@@ -1379,10 +1380,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
           <section className="rounded-2xl border border-[#C9A227]/45 bg-[#102E23]/90 p-3">
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-xs font-extrabold text-[#F6D365]">
-                شاشات التنبيه المستقلة
+                شاشات التجربة المستقلة
               </h3>
               <span className="text-[10px] font-semibold text-[#D6CEB8]/75">
-                ٤ شاشات منفصلة
+                كل تجربة بشاشتها وصوتها
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -1399,7 +1400,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
                 <BellRing className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>قبل الأذان</span>
+                <span>تجربة التنبيه</span>
               </button>
               <button
                 type="button"
@@ -1422,7 +1423,22 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
                 <Clock className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>الإقامة الآن</span>
+                <span>تجربة الإقامة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setVideoPreview({
+                    prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
+                    prayerKey: nextPrayerInfo.key,
+                    voice: selectedDuaVoice,
+                    mode: 'dua',
+                  })
+                }
+                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#F6D365]" />
+                <span>تجربة الدعاء</span>
               </button>
               <button
                 type="button"
@@ -1433,10 +1449,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                     mode: 'qiyam',
                   })
                 }
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
+                className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
                 <Moon className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>قيام الليل</span>
+                <span>تجربة قيام الليل</span>
               </button>
             </div>
           </section>

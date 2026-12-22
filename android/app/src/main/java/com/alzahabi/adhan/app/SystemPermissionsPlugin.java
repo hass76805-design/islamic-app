@@ -64,17 +64,21 @@ public class SystemPermissionsPlugin extends Plugin {
         call.resolve(buildSnapshot());
     }
 
+    private boolean areCoreAlarmPermissionsGranted(JSObject snap) {
+        return "granted".equals(snap.getString("exactAlarm", ""))
+            && "granted".equals(snap.getString("overlay", ""))
+            && "granted".equals(snap.getString("fullScreenIntent", ""))
+            && "granted".equals(snap.getString("battery", ""))
+            && "granted".equals(snap.getString("phoneState", ""))
+            && "granted".equals(snap.getString("bootCompleted", ""));
+    }
+
     @PluginMethod
     public void getFirstRunWizardCompleted(PluginCall call) {
         clearLegacyPermissionDoneFlags();
         JSObject snap = buildSnapshot();
-        boolean allFourGranted =
-            "granted".equals(snap.getString("notifications", ""))
-                && "granted".equals(snap.getString("exactAlarm", ""))
-                && "granted".equals(snap.getString("fullScreenIntent", ""))
-                && "granted".equals(snap.getString("battery", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", allFourGranted);
+        ret.put("completed", areCoreAlarmPermissionsGranted(snap));
         call.resolve(ret);
     }
 
@@ -86,13 +90,8 @@ public class SystemPermissionsPlugin extends Plugin {
             AlarmScheduler.runAsync(() -> AlarmScheduler.recalculateAndRescheduleAll(appCtx, false));
         } catch (Exception ignored) {}
         JSObject snap = buildSnapshot();
-        boolean allFourGranted =
-            "granted".equals(snap.getString("notifications", ""))
-                && "granted".equals(snap.getString("exactAlarm", ""))
-                && "granted".equals(snap.getString("fullScreenIntent", ""))
-                && "granted".equals(snap.getString("battery", ""));
         JSObject ret = new JSObject();
-        ret.put("completed", allFourGranted);
+        ret.put("completed", areCoreAlarmPermissionsGranted(snap));
         call.resolve(ret);
     }
 

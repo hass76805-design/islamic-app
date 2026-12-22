@@ -17,13 +17,12 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 /**
- * ForegroundService for Electronic Muezzin alarms.
- * Strictly follows this execution order:
- *  1) Immediately show foreground notification titled "الإسلامي الذهبي شغال"
- *  2) Acquire PARTIAL_WAKE_LOCK for strictly 30 seconds
- *  3) Start MediaPlayer via AppAudioManager inside try-catch (missing audio continues safely)
- *  4) Post FullScreenIntent notification opening AzanActivity (fallback to normal notification if permission denied)
- *  5) On finish or Close, stop MediaPlayer, release WakeLock, stopForeground, and call stopSelf()
+ * ForegroundService for completely separated Electronic Muezzin alarms:
+ *  - pre-adhan      -> PreAdhanActivity + pre-adhan audio (NEVER Adhan audio/screen!)
+ *  - adhan          -> AzanActivity + adhan audio -> triggers Post-Adhan Dua notification immediately on finish
+ *  - iqamah         -> IqamahActivity + iqamah audio
+ *  - post-adhan-dua -> PostAdhanDuaActivity + Sheikh Al-Shaarawi dua notification -> opens all post-prayer duas page
+ *  - qiyam          -> AzanActivity (qiyam mode) + qiyam audio
  */
 public class AzanService extends Service {
 
@@ -34,9 +33,15 @@ public class AzanService extends Service {
 
     public static final int FOREGROUND_NOTIFICATION_ID = 7001;
     public static final int ALERT_NOTIFICATION_ID = 7002;
+    public static final int PRE_ADHAN_NOTIFICATION_ID = 7003;
+    public static final int IQAMAH_NOTIFICATION_ID = 7004;
+    public static final int DUA_NOTIFICATION_ID = 7005;
 
     private static final String CHANNEL_SERVICE_ID = "alzahabi_service_channel_v1";
-    private static final String CHANNEL_ALERT_ID = "alzahabi_alert_fullscreen_v1";
+    private static final String CHANNEL_ADHAN_ID = "alzahabi_adhan_channel_v1";
+    private static final String CHANNEL_PRE_ADHAN_ID = "alzahabi_pre_adhan_channel_v1";
+    private static final String CHANNEL_IQAMAH_ID = "alzahabi_iqamah_channel_v1";
+    private static final String CHANNEL_DUA_ID = "alzahabi_dua_channel_v1";
     private static final long WAKE_LOCK_TIMEOUT_MS = 30_000L;
 
     private PowerManager.WakeLock wakeLock;
@@ -68,7 +73,6 @@ public class AzanService extends Service {
         }
 
         try {
-            // 1) WakeLock for strictly 30 seconds
             acquireWakeLock30s();
 
             String type = safeString(intent.getStringExtra("type"), "adhan");
@@ -79,14 +83,14 @@ public class AzanService extends Service {
             String audioUrl = safeString(intent.getStringExtra("audioUrl"), "");
             float volume = intent.getFloatExtra("volume", 1.0f);
 
-            // 2) Play audio inside try-catch (missing audio must NOT stop notification or screen)
-            playAudioSafe(type, audioUrl, voiceId, volume);
+            // Play strictly separated audio by alertType
+            playAudioSafe(type, prayerName, audioUrl, voiceId, volume);
 
-            // 3) Open AzanActivity via FullScreenIntent (or fallback to normal notification)
-            if (!"post-adhan-dua".equals(type)) {
-                postFullScreenAlertNotification(intent, type, title, body, prayerName);
+            // Launch strictly separated full-screen Activity (or Post-Adhan Dua notification)
+            if ("post-adhan-dua".equals(type)) {
+                postPostAdhanDuaNotification(prayerName);
             } else {
-                postNormalNotification(title, body);
+                postFullScreenAlertNotification(intent, type, title, body, prayerName);
             }
         } catch (Throwable t) {
             Log.e(TAG, "onStartCommand alarm execution error", t);
@@ -98,11 +102,7 @@ public class AzanService extends Service {
 
     @Override
     public void onDestroy() {
-        try {
-            releaseWakeLock();
-        } catch (Throwable t) {
-            Log.e(TAG, "onDestroy error", t);
-        }
+        releaseWakeLock();
         super.onDestroy();
     }
 
@@ -141,9 +141,7 @@ public class AzanService extends Service {
 
     private void releaseWakeLock() {
         try {
-            if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
-            }
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         } catch (Throwable t) {
             Log.e(TAG, "releaseWakeLock failed", t);
         } finally {
@@ -151,19 +149,19 @@ public class AzanService extends Service {
         }
     }
 
-    private void playAudioSafe(String type, String audioUrl, String voiceId, float volume) {
+    private void playAudioSafe(String type, String prayerName, String audioUrl, String voiceId, float volume) {
         try {
             if (AlarmScheduler.isPhoneCallActive(this)) {
-                Log.i(TAG, "Skipping audio during active phone call");
+                Log.i(TAG, "Skipping audio during active phone call (no replay after call)");
                 return;
             }
 
             String effectiveUrl = audioUrl;
             if (effectiveUrl == null || effectiveUrl.trim().isEmpty()) {
-                if ("iqamah".equals(type)) effectiveUrl = "/audio/iqamah-makkah.mp3";
-                else if ("qiyam".equals(type)) effectiveUrl = "/audio/qiyam-qunut-hisn.mp3";
-                else if ("pre-adhan".equals(type)) effectiveUrl = "/audio/pre-adhan/alafasy-nisa-103.mp3";
+                if ("pre-adhan".equals(type)) effectiveUrl = "/audio/pre-adhan/alafasy-nisa-103.mp3";
+                else if ("iqamah".equals(type)) effectiveUrl = "/audio/iqamah-makkah.mp3";
                 else if ("post-adhan-dua".equals(type)) effectiveUrl = "/audio/post-adhan-dua.mp3";
+                else if ("qiyam".equals(type)) effectiveUrl = "/audio/qiyam-qunut-hisn.mp3";
                 else effectiveUrl = "/adhan-sounds/makkah.mp3";
             }
 
@@ -173,6 +171,7 @@ public class AzanService extends Service {
 
             AppAudioManager.getInstance().play(
                 this,
+                type,
                 effectiveUrl,
                 voiceId,
                 volume,
@@ -180,6 +179,10 @@ public class AzanService extends Service {
                 AudioAttributes.CONTENT_TYPE_SPEECH,
                 () -> {
                     try {
+                        // Immediately show Sheikh Al-Shaarawi post-adhan dua notification right after Adhan finishes
+                        if ("adhan".equals(type)) {
+                            postPostAdhanDuaNotification(prayerName);
+                        }
                         releaseWakeLock();
                         stopForegroundCompat();
                         stopSelf();
@@ -204,7 +207,25 @@ public class AzanService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            Intent activityIntent = new Intent(this, AzanActivity.class);
+            Class<?> targetActivity;
+            String channelId;
+            int notifId;
+
+            if ("pre-adhan".equals(type)) {
+                targetActivity = PreAdhanActivity.class;
+                channelId = CHANNEL_PRE_ADHAN_ID;
+                notifId = PRE_ADHAN_NOTIFICATION_ID;
+            } else if ("iqamah".equals(type)) {
+                targetActivity = IqamahActivity.class;
+                channelId = CHANNEL_IQAMAH_ID;
+                notifId = IQAMAH_NOTIFICATION_ID;
+            } else {
+                targetActivity = AzanActivity.class;
+                channelId = CHANNEL_ADHAN_ID;
+                notifId = ALERT_NOTIFICATION_ID;
+            }
+
+            Intent activityIntent = new Intent(this, targetActivity);
             activityIntent.addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -225,18 +246,13 @@ public class AzanService extends Service {
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-            PendingIntent fullScreenPi = PendingIntent.getActivity(
-                this,
-                ALERT_NOTIFICATION_ID,
-                activityIntent,
-                piFlags
-            );
+            PendingIntent fullScreenPi = PendingIntent.getActivity(this, notifId, activityIntent, piFlags);
 
             Intent stopIntent = new Intent(this, AzanService.class);
             stopIntent.setAction(ACTION_STOP);
-            PendingIntent stopPi = PendingIntent.getService(this, ALERT_NOTIFICATION_ID + 10, stopIntent, piFlags);
+            PendingIntent stopPi = PendingIntent.getService(this, notifId + 100, stopIntent, piFlags);
 
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ALERT_ID)
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(resolveSmallIcon())
                 .setContentTitle(title)
                 .setContentText(body)
@@ -253,47 +269,52 @@ public class AzanService extends Service {
                 try {
                     canFullScreen = nm.canUseFullScreenIntent();
                 } catch (Throwable t) {
-                    Log.e(TAG, "canUseFullScreenIntent check failed", t);
                     canFullScreen = false;
                 }
             }
 
             if (canFullScreen) {
                 builder.setFullScreenIntent(fullScreenPi, true);
-            } else {
-                Log.w(TAG, "USE_FULL_SCREEN_INTENT not granted — posting normal high-priority notification");
             }
 
-            nm.notify(ALERT_NOTIFICATION_ID, builder.build());
+            nm.notify(notifId, builder.build());
         } catch (Throwable t) {
-            Log.e(TAG, "postFullScreenAlertNotification failed; trying normal notification", t);
-            postNormalNotification(title, body);
+            Log.e(TAG, "postFullScreenAlertNotification failed", t);
         }
     }
 
-    private void postNormalNotification(String title, String body) {
+    /**
+     * Posts the Post-Adhan Dua notification (Sheikh Al-Shaarawi — after Adhan/Iqamah).
+     * Tapping it opens MainActivity directly on the "جميع الأدعية بعد الصلاة" page.
+     */
+    private void postPostAdhanDuaNotification(String prayerName) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            Intent openIntent = new Intent(this, MainActivity.class);
-            openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            Intent openAllDuasIntent = new Intent(this, MainActivity.class);
+            openAllDuasIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            openAllDuasIntent.putExtra("openPostPrayerDua", true);
+            openAllDuasIntent.putExtra("prayerName", prayerName);
+
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-            PendingIntent contentPi = PendingIntent.getActivity(this, ALERT_NOTIFICATION_ID + 20, openIntent, piFlags);
+            PendingIntent contentPi = PendingIntent.getActivity(this, DUA_NOTIFICATION_ID, openAllDuasIntent, piFlags);
 
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ALERT_ID)
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_DUA_ID)
                 .setSmallIcon(resolveSmallIcon())
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle("دعاء بعد أذان " + prayerName + " — الشيخ الشعراوي")
+                .setContentText("اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لفتح جميع الأدعية بعد الصلاة")
+                .setStyle(new NotificationCompat.BigTextStyle()
+                    .bigText("اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة وابعثه مقامًا محمودًا الذي وعدته — اضغط لفتح صفحة جميع الأدعية بعد الصلاة."))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(contentPi);
 
-            nm.notify(ALERT_NOTIFICATION_ID, builder.build());
+            nm.notify(DUA_NOTIFICATION_ID, builder.build());
         } catch (Throwable t) {
-            Log.e(TAG, "postNormalNotification failed", t);
+            Log.e(TAG, "postPostAdhanDuaNotification failed", t);
         }
     }
 
@@ -321,25 +342,25 @@ public class AzanService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            NotificationChannel serviceChannel = new NotificationChannel(
-                CHANNEL_SERVICE_ID,
-                "الإسلامي الذهبي شغال",
-                NotificationManager.IMPORTANCE_LOW
-            );
+            NotificationChannel serviceChannel = new NotificationChannel(CHANNEL_SERVICE_ID, "الإسلامي الذهبي شغال", NotificationManager.IMPORTANCE_LOW);
             serviceChannel.setSound(null, null);
             serviceChannel.enableVibration(false);
             nm.createNotificationChannel(serviceChannel);
 
-            NotificationChannel alertChannel = new NotificationChannel(
-                CHANNEL_ALERT_ID,
-                "تنبيهات الأذان",
-                NotificationManager.IMPORTANCE_HIGH
-            );
-            alertChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            alertChannel.setBypassDnd(true);
-            alertChannel.setSound(null, null);
-            alertChannel.enableVibration(true);
-            nm.createNotificationChannel(alertChannel);
+            String[][] channels = new String[][] {
+                {CHANNEL_ADHAN_ID, "الأذان"},
+                {CHANNEL_PRE_ADHAN_ID, "التنبيه قبل الصلاة"},
+                {CHANNEL_IQAMAH_ID, "إقامة الصلاة"},
+                {CHANNEL_DUA_ID, "دعاء بعد الصلاة (الشيخ الشعراوي)"}
+            };
+            for (String[] ch : channels) {
+                NotificationChannel nc = new NotificationChannel(ch[0], ch[1], NotificationManager.IMPORTANCE_HIGH);
+                nc.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                nc.setBypassDnd(true);
+                nc.setSound(null, null);
+                nc.enableVibration(true);
+                nm.createNotificationChannel(nc);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "ensureChannels failed", t);
         }
@@ -351,31 +372,27 @@ public class AzanService extends Service {
             if (statIcon != 0) return statIcon;
             int mipmapIcon = getResources().getIdentifier("ic_launcher", "mipmap", getPackageName());
             if (mipmapIcon != 0) return mipmapIcon;
-        } catch (Throwable t) {
-            Log.e(TAG, "resolveSmallIcon failed", t);
-        }
+        } catch (Throwable ignored) {}
         return android.R.drawable.ic_lock_idle_alarm;
     }
 
     private void stopAndCleanup() {
-        try {
-            AppAudioManager.getInstance().stopAndRelease();
-        } catch (Throwable t) {
-            Log.e(TAG, "stop audio failed", t);
-        }
+        try { AppAudioManager.getInstance().stopAndRelease(); } catch (Throwable ignored) {}
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 nm.cancel(ALERT_NOTIFICATION_ID);
+                nm.cancel(PRE_ADHAN_NOTIFICATION_ID);
+                nm.cancel(IQAMAH_NOTIFICATION_ID);
             }
-        } catch (Throwable t) {
-            Log.e(TAG, "cancel alert notification failed", t);
-        }
+        } catch (Throwable ignored) {}
         try {
-            sendBroadcast(new Intent(AzanActivity.ACTION_CLOSE).setPackage(getPackageName()));
-        } catch (Throwable t) {
-            Log.e(TAG, "broadcast close failed", t);
-        }
+            String pkg = getPackageName();
+            sendBroadcast(new Intent(AzanActivity.ACTION_CLOSE).setPackage(pkg));
+            sendBroadcast(new Intent(PreAdhanActivity.ACTION_CLOSE).setPackage(pkg));
+            sendBroadcast(new Intent(IqamahActivity.ACTION_CLOSE).setPackage(pkg));
+            sendBroadcast(new Intent(PostAdhanDuaActivity.ACTION_CLOSE).setPackage(pkg));
+        } catch (Throwable ignored) {}
         releaseWakeLock();
         stopForegroundCompat();
         stopSelf();
@@ -383,21 +400,16 @@ public class AzanService extends Service {
 
     private void stopForegroundCompat() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE);
-            } else {
-                stopForeground(true);
-            }
-        } catch (Throwable t) {
-            Log.e(TAG, "stopForegroundCompat failed", t);
-        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);
+            else stopForeground(true);
+        } catch (Throwable ignored) {}
     }
 
     private static String buildDefaultTitle(String type, String prayerName) {
         if ("pre-adhan".equals(type)) return "اقترب موعد صلاة " + prayerName;
         if ("iqamah".equals(type)) return "حان وقت إقامة " + prayerName;
         if ("qiyam".equals(type)) return "قيام الليل";
-        if ("post-adhan-dua".equals(type)) return "دعاء بعد الأذان";
+        if ("post-adhan-dua".equals(type)) return "دعاء بعد أذان " + prayerName + " — الشيخ الشعراوي";
         return "أذان " + prayerName;
     }
 
@@ -405,6 +417,7 @@ public class AzanService extends Service {
         if ("pre-adhan".equals(type)) return "متبقي 10 دقائق على أذان " + prayerName;
         if ("iqamah".equals(type)) return "أقيموا الصلاة يرحمكم الله";
         if ("qiyam".equals(type)) return "أفضل الصلاة بعد الفريضة صلاة الليل";
+        if ("post-adhan-dua".equals(type)) return "اللهم رب هذه الدعوة التامة — اضغط لفتح جميع الأدعية بعد الصلاة";
         return "الله أكبر الله أكبر — حيّ على الصلاة";
     }
 

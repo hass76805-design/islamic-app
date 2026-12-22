@@ -71,7 +71,6 @@ import {
 
 import {
   CompactMissingPermissionItem,
-  CompactPermissionsBox,
 } from './CompactPermissionsBox';
 import {AdhanSixPermissionKey} from '../utils/permissions';
 
@@ -558,18 +557,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
     },
   ];
 
+  const missingNotifOnly = missingPermissions.find(
+    (p) => p.key === 'notifications',
+  );
+
   return (
     <div className="space-y-3">
-      <CompactPermissionsBox
-        missingPermissions={missingPermissions}
-        onActivatePermission={(key) => {
-          if (onActivatePermission) {
-            onActivatePermission(key);
-          } else {
-            onOpenMoreSubPage('permissions');
-          }
-        }}
-      />
+      {missingNotifOnly && onActivatePermission && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/45 bg-[#0B2219] px-3.5 py-2.5 text-white">
+          <div className="flex min-w-0 items-center gap-2">
+            <BellRing className="h-4 w-4 shrink-0 text-[#F6D365]" />
+            <span className="truncate text-xs font-bold text-[#FCE38A]">
+              فعّل الإشعارات لاستلام دعاء ما بعد الصلاة
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onActivatePermission('notifications')}
+            className="shrink-0 rounded-xl bg-[#C9A227] px-3 py-1.5 text-[11px] font-extrabold text-[#051811] active:scale-95"
+          >
+            سماح
+          </button>
+        </div>
+      )}
 
       {/* Native Android Hero Card: Clock + Countdown Ring + 6 Prayers Grid */}
       <section className="rounded-3xl border-2 border-[#C9A227] bg-white p-3.5 dark:bg-[#050505]">

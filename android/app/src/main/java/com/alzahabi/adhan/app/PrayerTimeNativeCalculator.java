@@ -144,7 +144,7 @@ public final class PrayerTimeNativeCalculator {
                             pre.put("prayerName", pNameAr);
                             pre.put("voiceId", preferredPreAdhan);
                             pre.put("timestamp", preTs);
-                            pre.put("audioUrl", "/audio/pre-adhan/alafasy-general.mp3");
+                            pre.put("audioUrl", "/audio/pre-adhan/alafasy-nisa-103.mp3");
                             pre.put("type", "pre-adhan");
                             pre.put("dateKey", dayKey);
                             pre.put("prayerKey", pKey);
@@ -158,8 +158,8 @@ public final class PrayerTimeNativeCalculator {
                         if (duaTs > nowMs + 1500L) {
                             JSONObject dua = new JSONObject();
                             dua.put("tag", "dua-" + dayKey + "-" + capKey);
-                            dua.put("title", "دعاء ما بعد أذان " + pNameAr);
-                            dua.put("body", "اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة");
+                            dua.put("title", "دعاء بعد أذان " + pNameAr + " — الشيخ الشعراوي");
+                            dua.put("body", "اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لعرض جميع الأدعية بعد الصلاة");
                             dua.put("prayerName", pNameAr);
                             dua.put("voiceId", preferredPostDua);
                             dua.put("timestamp", duaTs);

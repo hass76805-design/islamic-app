@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -46,12 +47,51 @@
             </intent-filter>
         </activity>
 
-        <!-- Single full-screen Activity shown over the lock screen for all 4 alarm types -->
+        <!-- Dedicated full-screen Activity for Adhan only -->
         <activity
             android:name=".AzanActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="الإسلامي الذهبي — الأذان"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:theme="@style/AppTheme.AdhanFullScreen"
+            android:turnScreenOn="true" />
+
+        <!-- Dedicated full-screen Activity for Pre-Adhan alert ONLY (never shares AzanActivity) -->
+        <activity
+            android:name=".PreAdhanActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="الإسلامي الذهبي — تنبيه قبل الصلاة"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:theme="@style/AppTheme.AdhanFullScreen"
+            android:turnScreenOn="true" />
+
+        <!-- Dedicated full-screen Activity for Iqamah ONLY -->
+        <activity
+            android:name=".IqamahActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="الإسلامي الذهبي — الإقامة"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:theme="@style/AppTheme.AdhanFullScreen"
+            android:turnScreenOn="true" />
+
+        <!-- Dedicated full-screen Activity for Post-Adhan Dua (Sheikh Al-Shaarawi) ONLY -->
+        <activity
+            android:name=".PostAdhanDuaActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="الإسلامي الذهبي — دعاء بعد الصلاة"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
             android:showOnLockScreen="true"

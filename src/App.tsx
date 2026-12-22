@@ -155,6 +155,7 @@ import {
 import {
   checkIsNativeAudioPlaying,
   consumePendingNativeFullScreenAdhan,
+  consumePendingPostPrayerDua,
   dismissNativePrayerReminder,
   getDesktopBridge,
   getSavedNativeLocationPrefs,
@@ -164,6 +165,7 @@ import {
   stopActiveNativeAdhan,
   subscribeNativeFullScreenAdhan,
   subscribeNativeLocalNotificationEvents,
+  subscribeOpenPostPrayerDua,
   syncAlertsToNativePlatform,
   syncNativePrayerConfig,
   triggerBrandedNativeNotification,
@@ -431,7 +433,6 @@ function AppContent({
     prayerNameAr?: string;
   } | null>(null);
   const [justUpdatedToast, setJustUpdatedToast] = useState<string | null>(null);
-  const firstRunNotifPromptedRef = useRef(false);
 
   const syncAllRealPermissions = useCallback(async () => {
     try {
@@ -473,16 +474,8 @@ function AppContent({
     };
   }, [syncAllRealPermissions]);
 
-  useEffect(() => {
-    if (showSplash || !adhanPermChecked || firstRunNotifPromptedRef.current) return;
-    firstRunNotifPromptedRef.current = true;
-    if (
-      isNativeCapacitorAndroid() &&
-      !areCore4AdhanPermissionsGranted(adhanPermSnapshot)
-    ) {
-      setAdhanGateOpen(true);
-    }
-  }, [showSplash, adhanPermChecked, adhanPermSnapshot]);
+  // Do NOT open mandatory permission gates on the Home page at startup.
+  // Mandatory Adhan permissions are shown ONLY when the user enters the Adhan section.
 
   useEffect(() => {
     if (activeTab === 'adhan') {
@@ -1755,6 +1748,15 @@ function AppContent({
       }
     });
 
+    const unsubOpenDua = subscribeOpenPostPrayerDua((payload) => {
+      setPostPrayerDuaOpen({prayerNameAr: payload.prayerName || undefined});
+    });
+    void consumePendingPostPrayerDua().then((pendingDua) => {
+      if (pendingDua?.openPostPrayerDua) {
+        setPostPrayerDuaOpen({prayerNameAr: pendingDua.prayerName || undefined});
+      }
+    });
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         setNow(new Date());
@@ -1774,6 +1776,7 @@ function AppContent({
       unsubDesktopAudio?.();
       unsubNativeNotif();
       unsubNativeFullScreen();
+      unsubOpenDua();
       if (hasSw) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
@@ -3056,6 +3059,14 @@ function AppContent({
   ]);
 
   const handleTabSelect = (tab: TabId) => {
+    if (
+      tab === 'adhan' &&
+      isNativeCapacitorAndroid() &&
+      !areCore4AdhanPermissionsGranted(adhanPermSnapshot)
+    ) {
+      setAdhanGateOpen(true);
+      return;
+    }
     navigateForward({
       activeTab: tab,
       moreSubPage: tab === 'settings' ? 'settings' : 'menu',
@@ -3158,7 +3169,11 @@ function AppContent({
                 void refreshLiveGpsLocation();
               }
               void syncAllRealPermissions();
-              handleTabSelect('adhan');
+              navigateForward({
+                activeTab: 'adhan',
+                moreSubPage: 'menu',
+                tag: 'tab-adhan',
+              });
             }}
             onCancel={() => setAdhanGateOpen(false)}
           />
@@ -3515,15 +3530,7 @@ function AppContent({
               missingPermissions={missingPermissionsList}
               onActivatePermission={(k) => void handleActivateSinglePermission(k)}
               onOpenAdhanPermissionsWizard={() => {
-                const areAllOk =
-                  areMilitaryAdhanPermissionsGranted(adhanPermSnapshot) &&
-                  isValidCoords(location.latitude, location.longitude) &&
-                  Boolean(location.isGps);
-                if (!areAllOk) {
-                  setAdhanGateOpen(true);
-                } else {
-                  handleTabSelect('adhan');
-                }
+                handleTabSelect('adhan');
               }}
             />
           )}
