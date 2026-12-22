@@ -94,6 +94,7 @@ public class AzanReceiver extends BroadcastReceiver {
             }
 
             boolean isSnooze = intent.getBooleanExtra("isSnooze", false);
+            boolean isRealTest = intent.getBooleanExtra("isRealTest", false);
             String dateKey = intent.getStringExtra("dateKey");
             String prayerKey = intent.getStringExtra("prayerKey");
             String shownKey = AlarmScheduler.buildShownKey(dateKey, type, prayerKey);
@@ -101,14 +102,16 @@ public class AzanReceiver extends BroadcastReceiver {
             // Never interrupt an active phone call — and mark shown so it does NOT replay after call ends
             if (AlarmScheduler.isPhoneCallActive(context)) {
                 Log.i(TAG, "Skipping alarm because a phone call is active (no replay after call)");
-                if (!isSnooze && dateKey != null && !dateKey.isEmpty()) {
+                if (!isSnooze && !isRealTest && dateKey != null && !dateKey.isEmpty()) {
                     AlarmScheduler.markAlertShown(context, shownKey);
                 }
-                scheduleNextOccurrenceAsync(context);
+                if (!isRealTest) {
+                    scheduleNextOccurrenceAsync(context);
+                }
                 return;
             }
 
-            if (!isSnooze && dateKey != null && !dateKey.isEmpty()) {
+            if (!isSnooze && !isRealTest && dateKey != null && !dateKey.isEmpty()) {
                 if (AlarmScheduler.wasAlertShown(context, shownKey)) {
                     Log.i(TAG, "Duplicate alarm prevented for key: " + shownKey);
                     return;
@@ -132,11 +135,14 @@ public class AzanReceiver extends BroadcastReceiver {
             serviceIntent.putExtra("timestamp", intent.getLongExtra("timestamp", System.currentTimeMillis()));
             serviceIntent.putExtra("volume", intent.getFloatExtra("volume", 1.0f));
             serviceIntent.putExtra("isSnooze", isSnooze);
+            serviceIntent.putExtra("isRealTest", isRealTest);
 
             ContextCompat.startForegroundService(context, serviceIntent);
 
             // Auto-schedule tomorrow's occurrence for this fixed ID without needing to open the app
-            scheduleNextOccurrenceAsync(context);
+            if (!isRealTest) {
+                scheduleNextOccurrenceAsync(context);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "onReceive crashed safely", t);
         }
@@ -165,7 +171,10 @@ public class AzanReceiver extends BroadcastReceiver {
             || "adhan".equals(type)
             || "iqamah".equals(type)
             || "qiyam".equals(type)
-            || "post-adhan-dua".equals(type);
+            || "post-adhan-dua".equals(type)
+            || "eid".equals(type)
+            || "iftar".equals(type)
+            || "tawasih".equals(type);
     }
 
     private static String safeString(String value, String fallback) {

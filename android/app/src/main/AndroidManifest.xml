@@ -99,6 +99,19 @@
             android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
+        <!-- Dedicated full-screen Activity for Qiyam al-Layl, Eid Takbeerat, Iftar Cannon, and Fajr Tawasih -->
+        <activity
+            android:name=".IslamicEventActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="الإسلامي الذهبي — تنبيه إسلامي"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:theme="@style/AppTheme.AdhanFullScreen"
+            android:turnScreenOn="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

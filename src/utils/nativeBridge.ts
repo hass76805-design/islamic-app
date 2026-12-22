@@ -91,6 +91,12 @@ interface NativeAdhanSchedulerPlugin {
     type?: string;
     launchNativePreview?: boolean;
   }): Promise<{scheduledAt: number; previewOnly?: boolean}>;
+  scheduleRealTestInOneMinute?(opts: {
+    type: string;
+    prayerName: string;
+    voiceId?: string;
+    audioUrl?: string;
+  }): Promise<{scheduledAt: number; type?: string; prayerName?: string}>;
   downloadVoiceToLocal?(opts: {
     voiceId: string;
     url: string;
@@ -992,8 +998,18 @@ export function subscribeOpenPostPrayerDua(
   };
 }
 
+export type UnifiedAlertEventType =
+  | 'pre-adhan'
+  | 'adhan'
+  | 'iqamah'
+  | 'post-adhan-dua'
+  | 'qiyam'
+  | 'eid'
+  | 'iftar'
+  | 'tawasih';
+
 export async function launchNativeAlertPreview(opts: {
-  type: 'pre-adhan' | 'adhan' | 'iqamah' | 'post-adhan-dua' | 'qiyam';
+  type: UnifiedAlertEventType;
   prayerName: string;
   voiceId?: string;
   audioUrl?: string;
@@ -1016,6 +1032,31 @@ export async function launchNativeAlertPreview(opts: {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function scheduleRealAlarmTestIn60s(opts: {
+  type: UnifiedAlertEventType;
+  prayerName: string;
+  voiceId?: string;
+  audioUrl?: string;
+}): Promise<number> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return 0;
+  }
+  try {
+    const res = await NativeAdhanScheduler.scheduleRealTestInOneMinute?.({
+      type: opts.type,
+      prayerName: opts.prayerName,
+      voiceId: opts.voiceId || '',
+      audioUrl: opts.audioUrl || '',
+    });
+    return res?.scheduledAt || 0;
+  } catch {
+    return 0;
   }
 }
 

@@ -61,7 +61,11 @@ import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {
+  detectRuntimePlatform,
+  launchNativeAlertPreview,
+  scheduleRealAlarmTestIn60s,
   stopActiveNativeAdhan,
+  UnifiedAlertEventType,
 } from '../utils/nativeBridge';
 import {
   cacheAudioUrl,
@@ -405,6 +409,9 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     mode?: 'pre-adhan' | 'adhan' | 'iqamah' | 'qiyam' | 'dua';
   } | null>(null);
   const [showAdhanFullScreen, setShowAdhanFullScreen] = useState(false);
+  const [realTestType, setRealTestType] = useState<UnifiedAlertEventType>('adhan');
+  const [realTestScheduledAt, setRealTestScheduledAt] = useState<number | null>(null);
+  const [realTestBusy, setRealTestBusy] = useState(false);
 
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const customFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -974,9 +981,119 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     }
   };
 
-  const handleTryAdhan = () => {
+  const resolveEventDefaultAudio = (type: UnifiedAlertEventType, voice?: AdhanVoice): {audioUrl: string; voiceId: string} => {
+    if (type === 'eid') return {audioUrl: '/audio/eid-makkah-1.mp3', voiceId: 'eid-makkah-1'};
+    if (type === 'tawasih') return {audioUrl: '/audio/tawasih-naqshabandi-1.mp3', voiceId: 'tawasih-naqshabandi-1'};
+    if (type === 'iftar') return {audioUrl: '/audio/pre-takbeer.mp3', voiceId: 'iftar-takbeer-fallback'};
+    if (voice) return {audioUrl: voice.url, voiceId: voice.id};
+    if (type === 'pre-adhan') return {audioUrl: selectedPreAdhanVoice.url, voiceId: selectedPreAdhanVoice.id};
+    if (type === 'iqamah') return {audioUrl: selectedIqamahVoice.url, voiceId: selectedIqamahVoice.id};
+    if (type === 'post-adhan-dua') return {audioUrl: selectedDuaVoice.url, voiceId: selectedDuaVoice.id};
+    if (type === 'qiyam') return {audioUrl: selectedQiyamVoice.url, voiceId: selectedQiyamVoice.id};
+    return {audioUrl: nextPrayerAdhanVoice.url, voiceId: nextPrayerAdhanVoice.id};
+  };
+
+  const openUnifiedEventScreen = async (
+    type: UnifiedAlertEventType,
+    prayerNameAr: string,
+    voice?: AdhanVoice,
+    prayerKey?: PrayerKey,
+  ) => {
     setSessionAudioUnlocked(true);
-    setShowAdhanFullScreen(true);
+    stopPreviewAudio();
+    const {audioUrl, voiceId} = resolveEventDefaultAudio(type, voice);
+    const cleanPrayerName = prayerNameAr.replace(/^صلاة\s+/, '');
+
+    // On Android APK, ALWAYS open the exact same native Activity used by real AlarmManager alarms
+    if (detectRuntimePlatform() === 'capacitor-android') {
+      const opened = await launchNativeAlertPreview({
+        type,
+        prayerName: cleanPrayerName,
+        voiceId,
+        audioUrl,
+      });
+      if (opened) return;
+    }
+
+    // Web browser fallback only
+    if (type === 'eid' || type === 'iftar' || type === 'tawasih') {
+      try {
+        const el = new Audio(audioUrl);
+        previewAudioRef.current = el;
+        registerExclusiveAudio(el, () => setPlayingId(null));
+        el.volume = Math.max(0.05, Math.min(1, adhanVolume / 100));
+        el.onended = () => setPlayingId(null);
+        await el.play();
+        setPlayingId(type);
+      } catch {
+        setPlayingId(null);
+      }
+      setStatusToast(
+        type === 'eid'
+          ? 'معاينة تكبيرات العيد — تعمل بشاشتها الموحدة على أندرويد ✓'
+          : type === 'tawasih'
+            ? 'معاينة تواشيح الفجر — تعمل بشاشتها الموحدة على أندرويد ✓'
+            : 'معاينة مدفع الإفطار (صوت تكبير بديل لعدم توفر ملف مدفع مدمج) — تعمل بشاشتها الموحدة على أندرويد ✓',
+      );
+      return;
+    }
+
+    if (type === 'adhan') {
+      if (prayerKey && prayerKey !== 'sunrise' && voice) {
+        setVideoPreview({
+          prayerNameAr,
+          prayerKey,
+          voice,
+          mode: 'adhan',
+        });
+      } else {
+        setShowAdhanFullScreen(true);
+      }
+      return;
+    }
+
+    setVideoPreview({
+      prayerNameAr,
+      prayerKey,
+      voice: voice || nextPrayerAdhanVoice,
+      mode: type === 'post-adhan-dua' ? 'dua' : type,
+    });
+  };
+
+  const handleScheduleRealOneMinuteTest = async () => {
+    setSessionAudioUnlocked(true);
+    setRealTestBusy(true);
+    try {
+      const {audioUrl, voiceId} = resolveEventDefaultAudio(realTestType);
+      const labelMap: Record<UnifiedAlertEventType, string> = {
+        'pre-adhan': `تنبيه ${nextPrayerInfo.nameAr}`,
+        adhan: nextPrayerInfo.nameAr,
+        iqamah: nextPrayerInfo.nameAr,
+        'post-adhan-dua': nextPrayerInfo.nameAr,
+        qiyam: 'قيام الليل',
+        eid: 'تكبيرات العيد',
+        iftar: 'مدفع الإفطار',
+        tawasih: 'تواشيح الفجر',
+      };
+      const scheduledAt = await scheduleRealAlarmTestIn60s({
+        type: realTestType,
+        prayerName: labelMap[realTestType],
+        voiceId,
+        audioUrl,
+      });
+      if (scheduledAt > 0) {
+        setRealTestScheduledAt(scheduledAt);
+        setStatusToast('تم جدولة منبه حقيقي بعد 60 ثانية — أغلق التطبيق واقفل الشاشة الآن للتجربة ✓');
+      } else {
+        setStatusToast('اختبار المنبه الحقيقي بـ AlarmManager يعمل داخل تطبيق أندرويد (APK) فقط.');
+      }
+    } finally {
+      setRealTestBusy(false);
+    }
+  };
+
+  const handleTryAdhan = () => {
+    void openUnifiedEventScreen('adhan', `صلاة ${nextPrayerInfo.nameAr}`, nextPrayerAdhanVoice);
   };
 
   const handleToggleIqamah20 = () => {
@@ -1306,23 +1423,19 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         return;
                       }
                       if (item.key === 'qiyam') {
-                        setVideoPreview({
-                          prayerNameAr: 'قيام الليل',
-                          voice: selectedQiyamVoice,
-                          mode: 'qiyam',
-                        });
+                        void openUnifiedEventScreen('qiyam', 'قيام الليل', selectedQiyamVoice);
                         return;
                       }
                       const trackKey = item.key as TrackablePrayer;
-                      setVideoPreview({
-                        prayerNameAr: `صلاة ${item.nameAr}`,
-                        prayerKey: trackKey,
-                        voice: resolveAdhanVoiceById(
+                      void openUnifiedEventScreen(
+                        'adhan',
+                        `صلاة ${item.nameAr}`,
+                        resolveAdhanVoiceById(
                           settings.perPrayerAdhan?.[trackKey] ||
                             settings.preferredAdhan,
                         ),
-                        mode: 'adhan',
-                      });
+                        trackKey,
+                      );
                     }}
                     className="flex min-w-0 flex-1 items-center gap-3 text-right active:opacity-80"
                   >
@@ -1376,26 +1489,26 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             ))}
           </div>
 
-          {/* ==================== 4 SEPARATE ALERT SCREEN LAUNCHERS ==================== */}
-          <section className="rounded-2xl border border-[#C9A227]/45 bg-[#102E23]/90 p-3">
-            <div className="mb-2 flex items-center justify-between">
+          {/* ==================== UNIFIED EVENT SCREEN LAUNCHERS (SAME SCREEN AS REAL ALARM) ==================== */}
+          <section className="rounded-2xl border border-[#C9A227]/45 bg-[#102E23]/90 p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
               <h3 className="text-xs font-extrabold text-[#F6D365]">
-                شاشات التجربة المستقلة
+                شاشات التجربة الموحدة (نفس الشاشة الحقيقية)
               </h3>
               <span className="text-[10px] font-semibold text-[#D6CEB8]/75">
-                كل تجربة بشاشتها وصوتها
+                تفتح بنفس شاشة المنبه
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() =>
-                  setVideoPreview({
-                    prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-                    prayerKey: nextPrayerInfo.key,
-                    voice: selectedPreAdhanVoice,
-                    mode: 'pre-adhan',
-                  })
+                  void openUnifiedEventScreen(
+                    'pre-adhan',
+                    `صلاة ${nextPrayerInfo.nameAr}`,
+                    selectedPreAdhanVoice,
+                    nextPrayerInfo.key,
+                  )
                 }
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
@@ -1413,12 +1526,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  setVideoPreview({
-                    prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-                    prayerKey: nextPrayerInfo.key,
-                    voice: selectedIqamahVoice,
-                    mode: 'iqamah',
-                  })
+                  void openUnifiedEventScreen(
+                    'iqamah',
+                    `صلاة ${nextPrayerInfo.nameAr}`,
+                    selectedIqamahVoice,
+                    nextPrayerInfo.key,
+                  )
                 }
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
@@ -1428,12 +1541,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  setVideoPreview({
-                    prayerNameAr: `صلاة ${nextPrayerInfo.nameAr}`,
-                    prayerKey: nextPrayerInfo.key,
-                    voice: selectedDuaVoice,
-                    mode: 'dua',
-                  })
+                  void openUnifiedEventScreen(
+                    'post-adhan-dua',
+                    `صلاة ${nextPrayerInfo.nameAr}`,
+                    selectedDuaVoice,
+                    nextPrayerInfo.key,
+                  )
                 }
                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
@@ -1443,17 +1556,92 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  setVideoPreview({
-                    prayerNameAr: 'قيام الليل',
-                    voice: selectedQiyamVoice,
-                    mode: 'qiyam',
-                  })
+                  void openUnifiedEventScreen(
+                    'qiyam',
+                    'قيام الليل',
+                    selectedQiyamVoice,
+                  )
                 }
                 className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
               >
                 <Moon className="h-3.5 w-3.5 text-[#F6D365]" />
                 <span>تجربة قيام الليل</span>
               </button>
+            </div>
+
+            {/* Eid Takbeerat, Iftar Cannon, Fajr Tawasih inside Adhan Tab */}
+            <div className="border-t border-[#C9A227]/25 pt-2.5">
+              <p className="mb-2 text-[11px] font-extrabold text-[#F6D365]">
+                المناسبات والتنبيهات الإسلامية (شاشة + صوت)
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void openUnifiedEventScreen('eid', 'تكبيرات العيد')}
+                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
+                >
+                  تكبيرات العيد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openUnifiedEventScreen('tawasih', 'تواشيح الفجر')}
+                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
+                >
+                  تواشيح الفجر
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openUnifiedEventScreen('iftar', 'مدفع الإفطار')}
+                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
+                >
+                  مدفع الإفطار
+                </button>
+              </div>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-[#D6CEB8]/70">
+                ملاحظة: «مدفع الإفطار» يستخدم صوت تكبير بديل مدمج لعدم توفر ملف صوت مدفع داخل التطبيق.
+              </p>
+            </div>
+
+            {/* Real 1-Minute AlarmManager Test */}
+            <div className="border-t border-[#C9A227]/25 pt-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-extrabold text-[#F6D365]">
+                  اختبار منبه حقيقي بعد دقيقة (AlarmManager)
+                </p>
+                <select
+                  value={realTestType}
+                  onChange={(e) => setRealTestType(e.target.value as UnifiedAlertEventType)}
+                  aria-label="اختر نوع المنبه للتجربة الحقيقية"
+                  className="rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2 py-1 text-[10px] font-bold text-[#FCE38A] focus:outline-none"
+                >
+                  <option value="adhan">الأذان</option>
+                  <option value="pre-adhan">تنبيه قبل الأذان</option>
+                  <option value="iqamah">الإقامة</option>
+                  <option value="post-adhan-dua">دعاء بعد الأذان</option>
+                  <option value="qiyam">قيام الليل</option>
+                  <option value="eid">تكبيرات العيد</option>
+                  <option value="tawasih">تواشيح الفجر</option>
+                  <option value="iftar">مدفع الإفطار</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={realTestBusy}
+                onClick={() => void handleScheduleRealOneMinuteTest()}
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95 disabled:opacity-60"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                <span>
+                  {realTestBusy
+                    ? 'جاري جدولة المنبه الحقيقي...'
+                    : 'تجربة منبه حقيقي بعد دقيقة (اقفل التطبيق والشاشة)'}
+                </span>
+              </button>
+              {realTestScheduledAt && (
+                <p className="text-center text-[10px] font-bold text-emerald-300">
+                  تم الجدولة الساعة {new Date(realTestScheduledAt).toLocaleTimeString('ar-EG')} — أغلق التطبيق واقفل الهاتف الآن.
+                </p>
+              )}
             </div>
           </section>
 
@@ -1854,11 +2042,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setVideoPreview({
-                        prayerNameAr: 'قيام الليل',
-                        voice: selectedQiyamVoice,
-                        mode: 'qiyam',
-                      })
+                      void openUnifiedEventScreen(
+                        'qiyam',
+                        'قيام الليل',
+                        selectedQiyamVoice,
+                      )
                     }
                     className="rounded-xl border border-[#F6D365]/60 bg-[#174231] px-3 py-2 text-xs font-extrabold text-[#FCE38A]"
                   >

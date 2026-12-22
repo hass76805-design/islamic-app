@@ -284,6 +284,41 @@ public final class AppAudioManager {
                 return false;
             }
 
+            if ("eid".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/eid-makkah-1.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/eid-makkah-2.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/eid-jamaa.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("tawasih".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-1.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-2.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-3.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("iftar".equals(alertType)) {
+                // No offline cannon MP3 is bundled; use safe short takbeer fallback, never full adhan
+                if (tryOpenAsset(ctx, mp, "audio/pre-takbeer.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
             // Adhan ONLY fallback path
             if (tryOpenAsset(ctx, mp, "adhan-sounds/makkah.mp3")) return true;
 

@@ -55,6 +55,10 @@ object AlarmScheduler {
     const val ACTION_MIDNIGHT_RESET = "com.alzahabi.adhan.app.MIDNIGHT_RESET"
 
     const val REQ_CODE_QIYAM = 9000
+    const val REQ_CODE_EID = 9100
+    const val REQ_CODE_IFTAR = 9200
+    const val REQ_CODE_TAWASIH = 9300
+    const val REQ_CODE_REAL_TEST = 9950
     const val REQ_CODE_MIDNIGHT_RESET = 9999
 
     private const val THIRTY_DAYS_MS = 30L * 24L * 60L * 60L * 1000L
@@ -102,6 +106,9 @@ object AlarmScheduler {
             "iqamah" -> if (prayerId > 0) 3000 + prayerId else 3001
             "post-adhan-dua" -> if (prayerId > 0) 4000 + prayerId else 4001
             "qiyam" -> REQ_CODE_QIYAM
+            "eid" -> REQ_CODE_EID
+            "iftar" -> REQ_CODE_IFTAR
+            "tawasih" -> REQ_CODE_TAWASIH
             else -> 0
         }
     }
@@ -277,6 +284,9 @@ object AlarmScheduler {
                 cancelByRequestCode(context, am, 4000 + prayerId) // post-adhan dua
             }
             cancelByRequestCode(context, am, REQ_CODE_QIYAM)
+            cancelByRequestCode(context, am, REQ_CODE_EID)
+            cancelByRequestCode(context, am, REQ_CODE_IFTAR)
+            cancelByRequestCode(context, am, REQ_CODE_TAWASIH)
             cancelByRequestCode(context, am, REQ_CODE_MIDNIGHT_RESET)
 
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -328,6 +338,55 @@ object AlarmScheduler {
             Log.e(TAG, "scheduleExactAlarm failed for reqCode=$reqCode", t)
             false
         }
+    }
+
+    /**
+     * Schedules a REAL AlarmManager exact alarm 60 seconds from now through the exact
+     * same AzanReceiver -> AzanService -> Activity pipeline used by production alarms.
+     */
+    @JvmStatic
+    fun scheduleRealOneMinuteAlarm(
+        context: Context?,
+        type: String?,
+        prayerName: String?,
+        audioUrl: String?,
+        voiceId: String?
+    ): Long {
+        if (context == null) return 0L
+        val safeType = if (!type.isNullOrBlank()) type.trim() else "adhan"
+        val safePrayerName = if (!prayerName.isNullOrBlank()) prayerName.trim() else "العصر"
+        val triggerAt = System.currentTimeMillis() + 60_000L
+
+        val effectiveAudioUrl = if (!audioUrl.isNullOrBlank()) {
+            audioUrl.trim()
+        } else {
+            when (safeType) {
+                "pre-adhan" -> "/audio/pre-adhan/alafasy-nisa-103.mp3"
+                "iqamah" -> "/audio/iqamah-makkah.mp3"
+                "post-adhan-dua" -> "/audio/post-adhan-dua.mp3"
+                "qiyam" -> "/audio/qiyam-qunut-hisn.mp3"
+                "eid" -> "/audio/eid-makkah-1.mp3"
+                "tawasih" -> "/audio/tawasih-naqshabandi-1.mp3"
+                "iftar" -> "/audio/pre-takbeer.mp3"
+                else -> "/adhan-sounds/makkah.mp3"
+            }
+        }
+
+        val intent = Intent(context, AzanReceiver::class.java).apply {
+            action = ACTION_TRIGGER_AZAN
+            putExtra("reqCode", REQ_CODE_REAL_TEST)
+            putExtra("tag", "real-test-$triggerAt")
+            putExtra("type", safeType)
+            putExtra("prayerName", safePrayerName)
+            putExtra("voiceId", voiceId ?: "")
+            putExtra("audioUrl", effectiveAudioUrl)
+            putExtra("dateKey", todayDateKey())
+            putExtra("prayerKey", "test")
+            putExtra("timestamp", triggerAt)
+            putExtra("volume", 1.0f)
+            putExtra("isRealTest", true)
+        }
+        return if (scheduleExactAlarm(context, REQ_CODE_REAL_TEST, triggerAt, intent)) triggerAt else 0L
     }
 
     @JvmStatic

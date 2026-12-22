@@ -3,6 +3,7 @@ package com.alzahabi.adhan.app;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
 import android.util.Log;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
@@ -116,29 +117,54 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
     }
 
     /**
-     * Preview isolation: opens each alert type in its OWN separate Activity (isPreview=true)
-     * and NEVER schedules a real AlarmManager alarm.
+     * Preview isolation: opens each alert type in the EXACT same Activity used by real alarms
+     * (with isPreview=true and matching audio via AppAudioManager), without touching scheduled alarms.
      */
     @PluginMethod
     public void scheduleTestAdhan(PluginCall call) {
         try {
             String type = safeStr(call.getString("type", "adhan"), "adhan");
+            String prayerName = safeStr(call.getString("prayerName", "العصر"), "العصر");
+            String voiceId = safeStr(call.getString("voiceId", ""), "");
+            String audioUrl = safeStr(call.getString("audioUrl", ""), "");
             boolean launchNativePreview = Boolean.TRUE.equals(call.getBoolean("launchNativePreview", false));
             if (launchNativePreview) {
                 Context ctx = getContext();
                 if (ctx != null) {
                     Class<?> targetActivity;
-                    if ("pre-adhan".equals(type)) targetActivity = PreAdhanActivity.class;
-                    else if ("iqamah".equals(type)) targetActivity = IqamahActivity.class;
-                    else if ("post-adhan-dua".equals(type) || "dua".equals(type)) targetActivity = PostAdhanDuaActivity.class;
-                    else targetActivity = AzanActivity.class;
+                    if ("pre-adhan".equals(type)) {
+                        targetActivity = PreAdhanActivity.class;
+                    } else if ("iqamah".equals(type)) {
+                        targetActivity = IqamahActivity.class;
+                    } else if ("post-adhan-dua".equals(type) || "dua".equals(type)) {
+                        targetActivity = PostAdhanDuaActivity.class;
+                    } else if ("qiyam".equals(type) || "eid".equals(type) || "iftar".equals(type) || "tawasih".equals(type)) {
+                        targetActivity = IslamicEventActivity.class;
+                    } else {
+                        targetActivity = AzanActivity.class;
+                    }
+
+                    String normalizedType = "dua".equals(type) ? "post-adhan-dua" : type;
+                    int usage = ("adhan".equals(normalizedType) || "iqamah".equals(normalizedType))
+                        ? AudioAttributes.USAGE_ALARM
+                        : AudioAttributes.USAGE_NOTIFICATION_EVENT;
+                    AppAudioManager.getInstance().play(
+                        ctx.getApplicationContext(),
+                        normalizedType,
+                        audioUrl,
+                        voiceId,
+                        1.0f,
+                        usage,
+                        AudioAttributes.CONTENT_TYPE_SPEECH,
+                        null
+                    );
 
                     Intent previewIntent = new Intent(ctx, targetActivity);
                     previewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    previewIntent.putExtra("type", type);
-                    previewIntent.putExtra("prayerName", safeStr(call.getString("prayerName", "العصر"), "العصر"));
-                    previewIntent.putExtra("voiceId", safeStr(call.getString("voiceId", ""), ""));
-                    previewIntent.putExtra("audioUrl", safeStr(call.getString("audioUrl", ""), ""));
+                    previewIntent.putExtra("type", normalizedType);
+                    previewIntent.putExtra("prayerName", prayerName);
+                    previewIntent.putExtra("voiceId", voiceId);
+                    previewIntent.putExtra("audioUrl", audioUrl);
                     previewIntent.putExtra("isPreview", true);
                     ctx.startActivity(previewIntent);
                 }
@@ -151,6 +177,32 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             Log.e(TAG, "scheduleTestAdhan preview failed", t);
             JSObject ret = new JSObject();
             ret.put("previewOnly", true);
+            ret.put("scheduledAt", 0);
+            call.resolve(ret);
+        }
+    }
+
+    /**
+     * Schedules a real AlarmManager exact alarm 60 seconds ahead through the full
+     * AzanReceiver -> AzanService -> Activity pipeline so the user can close the app and lock the phone.
+     */
+    @PluginMethod
+    public void scheduleRealTestInOneMinute(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String type = safeStr(call.getString("type", "adhan"), "adhan");
+            String prayerName = safeStr(call.getString("prayerName", "العصر"), "العصر");
+            String audioUrl = safeStr(call.getString("audioUrl", ""), "");
+            String voiceId = safeStr(call.getString("voiceId", ""), "");
+            long scheduledAt = AlarmScheduler.scheduleRealOneMinuteAlarm(ctx, type, prayerName, audioUrl, voiceId);
+            JSObject ret = new JSObject();
+            ret.put("scheduledAt", scheduledAt);
+            ret.put("type", type);
+            ret.put("prayerName", prayerName);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            Log.e(TAG, "scheduleRealTestInOneMinute failed", t);
+            JSObject ret = new JSObject();
             ret.put("scheduledAt", 0);
             call.resolve(ret);
         }
@@ -462,6 +514,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             ctx.sendBroadcast(new Intent(PreAdhanActivity.ACTION_CLOSE).setPackage(pkg));
             ctx.sendBroadcast(new Intent(IqamahActivity.ACTION_CLOSE).setPackage(pkg));
             ctx.sendBroadcast(new Intent(PostAdhanDuaActivity.ACTION_CLOSE).setPackage(pkg));
+            ctx.sendBroadcast(new Intent(IslamicEventActivity.ACTION_CLOSE).setPackage(pkg));
         } catch (Throwable t) {
             Log.e(TAG, "broadcast close failed", t);
         }

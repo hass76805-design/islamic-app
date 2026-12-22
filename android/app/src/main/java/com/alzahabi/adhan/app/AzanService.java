@@ -12,6 +12,7 @@ import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -36,12 +37,14 @@ public class AzanService extends Service {
     public static final int PRE_ADHAN_NOTIFICATION_ID = 7003;
     public static final int IQAMAH_NOTIFICATION_ID = 7004;
     public static final int DUA_NOTIFICATION_ID = 7005;
+    public static final int EVENT_NOTIFICATION_ID = 7006;
 
     private static final String CHANNEL_SERVICE_ID = "alzahabi_service_channel_v1";
     private static final String CHANNEL_ADHAN_ID = "alzahabi_adhan_channel_v1";
     private static final String CHANNEL_PRE_ADHAN_ID = "alzahabi_pre_adhan_channel_v1";
     private static final String CHANNEL_IQAMAH_ID = "alzahabi_iqamah_channel_v1";
     private static final String CHANNEL_DUA_ID = "alzahabi_dua_channel_v1";
+    private static final String CHANNEL_EVENT_ID = "alzahabi_event_channel_v1";
     private static final long WAKE_LOCK_TIMEOUT_MS = 30_000L;
 
     private PowerManager.WakeLock wakeLock;
@@ -86,12 +89,8 @@ public class AzanService extends Service {
             // Play strictly separated audio by alertType
             playAudioSafe(type, prayerName, audioUrl, voiceId, volume);
 
-            // Launch strictly separated full-screen Activity (or Post-Adhan Dua notification)
-            if ("post-adhan-dua".equals(type)) {
-                postPostAdhanDuaNotification(prayerName);
-            } else {
-                postFullScreenAlertNotification(intent, type, title, body, prayerName);
-            }
+            // Launch strictly separated full-screen Activity for EVERY event type (including post-adhan-dua, qiyam, eid, iftar, tawasih)
+            postFullScreenAlertNotification(intent, type, title, body, prayerName);
         } catch (Throwable t) {
             Log.e(TAG, "onStartCommand alarm execution error", t);
             stopAndCleanup();
@@ -122,15 +121,25 @@ public class AzanService extends Service {
         startForeground(FOREGROUND_NOTIFICATION_ID, notification);
     }
 
+    @SuppressWarnings("deprecation")
     private void acquireWakeLock30s() {
         try {
             releaseWakeLock();
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
-                wakeLock = pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "AlZahabiAdhan::AzanServiceWakeLock"
-                );
+                try {
+                    wakeLock = pm.newWakeLock(
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                            | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                            | PowerManager.ON_AFTER_RELEASE,
+                        "AlZahabiAdhan::AzanServiceWakeLock"
+                    );
+                } catch (Throwable ignored) {
+                    wakeLock = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "AlZahabiAdhan::AzanServiceWakeLock"
+                    );
+                }
                 wakeLock.setReferenceCounted(false);
                 wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
             }
@@ -162,6 +171,9 @@ public class AzanService extends Service {
                 else if ("iqamah".equals(type)) effectiveUrl = "/audio/iqamah-makkah.mp3";
                 else if ("post-adhan-dua".equals(type)) effectiveUrl = "/audio/post-adhan-dua.mp3";
                 else if ("qiyam".equals(type)) effectiveUrl = "/audio/qiyam-qunut-hisn.mp3";
+                else if ("eid".equals(type)) effectiveUrl = "/audio/eid-makkah-1.mp3";
+                else if ("tawasih".equals(type)) effectiveUrl = "/audio/tawasih-naqshabandi-1.mp3";
+                else if ("iftar".equals(type)) effectiveUrl = "/audio/pre-takbeer.mp3";
                 else effectiveUrl = "/adhan-sounds/makkah.mp3";
             }
 
@@ -219,6 +231,14 @@ public class AzanService extends Service {
                 targetActivity = IqamahActivity.class;
                 channelId = CHANNEL_IQAMAH_ID;
                 notifId = IQAMAH_NOTIFICATION_ID;
+            } else if ("post-adhan-dua".equals(type)) {
+                targetActivity = PostAdhanDuaActivity.class;
+                channelId = CHANNEL_DUA_ID;
+                notifId = DUA_NOTIFICATION_ID;
+            } else if ("qiyam".equals(type) || "eid".equals(type) || "iftar".equals(type) || "tawasih".equals(type)) {
+                targetActivity = IslamicEventActivity.class;
+                channelId = CHANNEL_EVENT_ID;
+                notifId = EVENT_NOTIFICATION_ID;
             } else {
                 targetActivity = AzanActivity.class;
                 channelId = CHANNEL_ADHAN_ID;
@@ -278,39 +298,68 @@ public class AzanService extends Service {
             }
 
             nm.notify(notifId, builder.build());
+
+            // Directly launch the exact event Activity so it opens immediately over lock screen and other apps
+            // even when Android 10-15 / OEMs demote fullScreenIntent to a banner notification.
+            try {
+                boolean canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+                if (canOverlay || canFullScreen) {
+                    startActivity(activityIntent);
+                }
+            } catch (Throwable launchErr) {
+                Log.w(TAG, "Direct startActivity blocked by OS; relying on FullScreenIntent", launchErr);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "postFullScreenAlertNotification failed", t);
         }
     }
 
     /**
-     * Posts the Post-Adhan Dua notification (Sheikh Al-Shaarawi — after Adhan/Iqamah).
-     * Tapping it opens MainActivity directly on the "جميع الأدعية بعد الصلاة" page.
+     * Posts the Post-Adhan Dua notification (Sheikh Al-Shaarawi — after Adhan).
+     * Tapping it opens PostAdhanDuaActivity (never MainActivity).
      */
     private void postPostAdhanDuaNotification(String prayerName) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            Intent openAllDuasIntent = new Intent(this, MainActivity.class);
-            openAllDuasIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            openAllDuasIntent.putExtra("openPostPrayerDua", true);
-            openAllDuasIntent.putExtra("prayerName", prayerName);
+            Intent openDuaIntent = new Intent(this, PostAdhanDuaActivity.class);
+            openDuaIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+            );
+            openDuaIntent.putExtra("type", "post-adhan-dua");
+            openDuaIntent.putExtra("prayerName", prayerName);
+            openDuaIntent.putExtra("isPreview", false);
 
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT |
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-            PendingIntent contentPi = PendingIntent.getActivity(this, DUA_NOTIFICATION_ID, openAllDuasIntent, piFlags);
+            PendingIntent contentPi = PendingIntent.getActivity(this, DUA_NOTIFICATION_ID, openDuaIntent, piFlags);
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_DUA_ID)
                 .setSmallIcon(resolveSmallIcon())
                 .setContentTitle("دعاء بعد أذان " + prayerName + " — الشيخ الشعراوي")
-                .setContentText("اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لفتح جميع الأدعية بعد الصلاة")
+                .setContentText("اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لفتح شاشة الدعاء")
                 .setStyle(new NotificationCompat.BigTextStyle()
-                    .bigText("اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة وابعثه مقامًا محمودًا الذي وعدته — اضغط لفتح صفحة جميع الأدعية بعد الصلاة."))
+                    .bigText("اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة وابعثه مقامًا محمودًا الذي وعدته — اضغط لفتح شاشة دعاء ما بعد الأذان."))
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(contentPi);
+
+            boolean canFullScreen = true;
+            if (Build.VERSION.SDK_INT >= 34) {
+                try {
+                    canFullScreen = nm.canUseFullScreenIntent();
+                } catch (Throwable t) {
+                    canFullScreen = false;
+                }
+            }
+            if (canFullScreen) {
+                builder.setFullScreenIntent(contentPi, true);
+            }
 
             nm.notify(DUA_NOTIFICATION_ID, builder.build());
         } catch (Throwable t) {
@@ -351,7 +400,8 @@ public class AzanService extends Service {
                 {CHANNEL_ADHAN_ID, "الأذان"},
                 {CHANNEL_PRE_ADHAN_ID, "التنبيه قبل الصلاة"},
                 {CHANNEL_IQAMAH_ID, "إقامة الصلاة"},
-                {CHANNEL_DUA_ID, "دعاء بعد الصلاة (الشيخ الشعراوي)"}
+                {CHANNEL_DUA_ID, "دعاء بعد الصلاة (الشيخ الشعراوي)"},
+                {CHANNEL_EVENT_ID, "قيام الليل والمناسبات الإسلامية"}
             };
             for (String[] ch : channels) {
                 NotificationChannel nc = new NotificationChannel(ch[0], ch[1], NotificationManager.IMPORTANCE_HIGH);
@@ -384,6 +434,8 @@ public class AzanService extends Service {
                 nm.cancel(ALERT_NOTIFICATION_ID);
                 nm.cancel(PRE_ADHAN_NOTIFICATION_ID);
                 nm.cancel(IQAMAH_NOTIFICATION_ID);
+                nm.cancel(DUA_NOTIFICATION_ID);
+                nm.cancel(EVENT_NOTIFICATION_ID);
             }
         } catch (Throwable ignored) {}
         try {
@@ -392,6 +444,7 @@ public class AzanService extends Service {
             sendBroadcast(new Intent(PreAdhanActivity.ACTION_CLOSE).setPackage(pkg));
             sendBroadcast(new Intent(IqamahActivity.ACTION_CLOSE).setPackage(pkg));
             sendBroadcast(new Intent(PostAdhanDuaActivity.ACTION_CLOSE).setPackage(pkg));
+            sendBroadcast(new Intent(IslamicEventActivity.ACTION_CLOSE).setPackage(pkg));
         } catch (Throwable ignored) {}
         releaseWakeLock();
         stopForegroundCompat();
@@ -409,6 +462,9 @@ public class AzanService extends Service {
         if ("pre-adhan".equals(type)) return "اقترب موعد صلاة " + prayerName;
         if ("iqamah".equals(type)) return "حان وقت إقامة " + prayerName;
         if ("qiyam".equals(type)) return "قيام الليل";
+        if ("eid".equals(type)) return "تكبيرات العيد المبارك";
+        if ("iftar".equals(type)) return "مدفع الإفطار";
+        if ("tawasih".equals(type)) return "تواشيح الفجر";
         if ("post-adhan-dua".equals(type)) return "دعاء بعد أذان " + prayerName + " — الشيخ الشعراوي";
         return "أذان " + prayerName;
     }
@@ -417,7 +473,10 @@ public class AzanService extends Service {
         if ("pre-adhan".equals(type)) return "متبقي 10 دقائق على أذان " + prayerName;
         if ("iqamah".equals(type)) return "أقيموا الصلاة يرحمكم الله";
         if ("qiyam".equals(type)) return "أفضل الصلاة بعد الفريضة صلاة الليل";
-        if ("post-adhan-dua".equals(type)) return "اللهم رب هذه الدعوة التامة — اضغط لفتح جميع الأدعية بعد الصلاة";
+        if ("eid".equals(type)) return "الله أكبر الله أكبر لا إله إلا الله";
+        if ("iftar".equals(type)) return "ذهب الظمأ وابتلت العروق وثبت الأجر إن شاء الله";
+        if ("tawasih".equals(type)) return "ابتهالات وتواشيح ما قبل أذان الفجر";
+        if ("post-adhan-dua".equals(type)) return "اللهم رب هذه الدعوة التامة — اضغط لفتح شاشة الدعاء";
         return "الله أكبر الله أكبر — حيّ على الصلاة";
     }
 
