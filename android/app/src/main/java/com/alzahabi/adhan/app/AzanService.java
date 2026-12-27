@@ -10,21 +10,14 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
-import android.provider.Settings;
 import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
-/**
- * ForegroundService for completely separated Electronic Muezzin alarms:
- *  - pre-adhan      -> PreAdhanActivity + pre-adhan audio (NEVER Adhan audio/screen!)
- *  - adhan          -> AzanActivity + adhan audio -> triggers Post-Adhan Dua notification immediately on finish
- *  - iqamah         -> IqamahActivity + iqamah audio
- *  - post-adhan-dua -> PostAdhanDuaActivity + Sheikh Al-Shaarawi dua notification -> opens all post-prayer duas page
- *  - qiyam          -> AzanActivity (qiyam mode) + qiyam audio
- */
 public class AzanService extends Service {
 
     private static final String TAG = "AzanService";
@@ -45,9 +38,10 @@ public class AzanService extends Service {
     private static final String CHANNEL_IQAMAH_ID = "alzahabi_iqamah_channel_v1";
     private static final String CHANNEL_DUA_ID = "alzahabi_dua_channel_v1";
     private static final String CHANNEL_EVENT_ID = "alzahabi_event_channel_v1";
-    private static final long WAKE_LOCK_TIMEOUT_MS = 30_000L;
+    private static final long WAKE_LOCK_TIMEOUT_MS = 240_000L;
 
     private PowerManager.WakeLock wakeLock;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Nullable
     @Override
@@ -69,14 +63,13 @@ public class AzanService extends Service {
             return START_NOT_STICKY;
         }
 
-        String action = intent.getAction();
-        if (ACTION_STOP.equals(action)) {
+        if (ACTION_STOP.equals(intent.getAction())) {
             stopAndCleanup();
             return START_NOT_STICKY;
         }
 
         try {
-            acquireWakeLock30s();
+            acquireWakeLock();
 
             String type = safeString(intent.getStringExtra("type"), "adhan");
             String prayerName = safeString(intent.getStringExtra("prayerName"), "الصلاة");
@@ -86,10 +79,8 @@ public class AzanService extends Service {
             String audioUrl = safeString(intent.getStringExtra("audioUrl"), "");
             float volume = intent.getFloatExtra("volume", 1.0f);
 
-            // Play strictly separated audio by alertType
             playAudioSafe(type, prayerName, audioUrl, voiceId, volume);
 
-            // Salawat is an audio-only reminder (no full-screen lock Activity interruption)
             if (!"salawat".equals(type)) {
                 postFullScreenAlertNotification(intent, type, title, body, prayerName);
             }
@@ -104,6 +95,7 @@ public class AzanService extends Service {
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         releaseWakeLock();
         super.onDestroy();
     }
@@ -124,36 +116,25 @@ public class AzanService extends Service {
         startForeground(FOREGROUND_NOTIFICATION_ID, notification);
     }
 
-    @SuppressWarnings("deprecation")
-    private void acquireWakeLock30s() {
+    private void acquireWakeLock() {
         try {
             releaseWakeLock();
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
-                try {
-                    wakeLock = pm.newWakeLock(
-                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK
-                            | PowerManager.ACQUIRE_CAUSES_WAKEUP
-                            | PowerManager.ON_AFTER_RELEASE,
-                        "AlZahabiAdhan::AzanServiceWakeLock"
-                    );
-                } catch (Throwable ignored) {
-                    wakeLock = pm.newWakeLock(
-                        PowerManager.PARTIAL_WAKE_LOCK,
-                        "AlZahabiAdhan::AzanServiceWakeLock"
-                    );
-                }
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlZahabiAdhan::AzanServiceWakeLock");
                 wakeLock.setReferenceCounted(false);
                 wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
             }
         } catch (Throwable t) {
-            Log.e(TAG, "acquireWakeLock30s failed", t);
+            Log.e(TAG, "acquireWakeLock failed", t);
         }
     }
 
     private void releaseWakeLock() {
         try {
-            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
         } catch (Throwable t) {
             Log.e(TAG, "releaseWakeLock failed", t);
         } finally {
@@ -165,11 +146,11 @@ public class AzanService extends Service {
         try {
             if (AlarmScheduler.isPhoneCallActive(this)) {
                 Log.i(TAG, "Skipping audio during active phone call (no replay after call)");
+                mainHandler.postDelayed(this::finishServiceGracefully, 1_500L);
                 return;
             }
 
             String effectiveUrl = AdhanVoiceCatalog.resolveAssetPath(type, voiceId, audioUrl);
-
             int usage = ("adhan".equals(type) || "iqamah".equals(type))
                 ? AudioAttributes.USAGE_ALARM
                 : AudioAttributes.USAGE_NOTIFICATION_EVENT;
@@ -184,22 +165,27 @@ public class AzanService extends Service {
                 AudioAttributes.CONTENT_TYPE_SPEECH,
                 () -> {
                     try {
-                        // Immediately show Sheikh Al-Shaarawi post-adhan dua notification right after Adhan finishes
                         if ("adhan".equals(type)) {
                             postPostAdhanDuaNotification(prayerName);
                         }
-                        releaseWakeLock();
-                        stopForegroundCompat();
-                        stopSelf();
+                        mainHandler.postDelayed(this::finishServiceGracefully, 1_500L);
                     } catch (Throwable t) {
                         Log.e(TAG, "onAudioFinished cleanup failed", t);
+                        finishServiceGracefully();
                     }
                 }
             );
         } catch (Throwable t) {
             Log.e(TAG, "playAudioSafe failed; continuing without audio", t);
             AlarmEventLog.record(this, type, prayerName, AdhanVoiceCatalog.resolveVoiceName(type, voiceId), "FAILED", safeString(t.getMessage(), "تعذر تشغيل الصوت"));
+            mainHandler.postDelayed(this::finishServiceGracefully, 2_000L);
         }
+    }
+
+    private void finishServiceGracefully() {
+        releaseWakeLock();
+        stopForegroundCompat();
+        stopSelf();
     }
 
     private void postFullScreenAlertNotification(
@@ -244,7 +230,6 @@ public class AzanService extends Service {
                 Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    | Intent.FLAG_ACTIVITY_NO_USER_ACTION
             );
             activityIntent.putExtra("type", type);
             activityIntent.putExtra("title", title);
@@ -292,26 +277,11 @@ public class AzanService extends Service {
             }
 
             nm.notify(notifId, builder.build());
-
-            // Directly launch the exact event Activity so it opens immediately over lock screen and other apps
-            // even when Android 10-15 / OEMs demote fullScreenIntent to a banner notification.
-            try {
-                boolean canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
-                if (canOverlay || canFullScreen) {
-                    startActivity(activityIntent);
-                }
-            } catch (Throwable launchErr) {
-                Log.w(TAG, "Direct startActivity blocked by OS; relying on FullScreenIntent", launchErr);
-            }
         } catch (Throwable t) {
             Log.e(TAG, "postFullScreenAlertNotification failed", t);
         }
     }
 
-    /**
-     * Posts the Post-Adhan Dua notification (Sheikh Al-Shaarawi — after Adhan).
-     * Tapping it opens PostAdhanDuaActivity (never MainActivity).
-     */
     private void postPostAdhanDuaNotification(String prayerName) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -342,18 +312,6 @@ public class AzanService extends Service {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(contentPi);
-
-            boolean canFullScreen = true;
-            if (Build.VERSION.SDK_INT >= 34) {
-                try {
-                    canFullScreen = nm.canUseFullScreenIntent();
-                } catch (Throwable t) {
-                    canFullScreen = false;
-                }
-            }
-            if (canFullScreen) {
-                builder.setFullScreenIntent(contentPi, true);
-            }
 
             nm.notify(DUA_NOTIFICATION_ID, builder.build());
         } catch (Throwable t) {
@@ -440,9 +398,7 @@ public class AzanService extends Service {
             sendBroadcast(new Intent(PostAdhanDuaActivity.ACTION_CLOSE).setPackage(pkg));
             sendBroadcast(new Intent(IslamicEventActivity.ACTION_CLOSE).setPackage(pkg));
         } catch (Throwable ignored) {}
-        releaseWakeLock();
-        stopForegroundCompat();
-        stopSelf();
+        finishServiceGracefully();
     }
 
     private void stopForegroundCompat() {
