@@ -3,6 +3,7 @@ package com.alzahabi.adhan.app
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * Native SharedPreferences storage for ALL Adhan, prayer, Qiyam, Dua, and Salawat settings.
@@ -80,24 +81,31 @@ object NativeSettingsStore {
         return context.applicationContext.getSharedPreferences(LOCATION_PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private fun isValidCoordinate(lat: Double, lon: Double): Boolean {
+        if (lat.isNaN() || lon.isNaN() || lat.isInfinite() || lon.isInfinite()) return false
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return false
+        return !(abs(lat) < 0.001 && abs(lon) < 0.001)
+    }
+
     @JvmStatic
     fun savePrayerConfigJson(context: Context, configJson: String) {
+        val appCtx = context.applicationContext
         val safeJson = configJson.ifBlank { "{}" }
-        prefs(context).edit().putString(KEY_PRAYER_CONFIG_JSON, safeJson).apply()
+        prefs(appCtx).edit().putString(KEY_PRAYER_CONFIG_JSON, safeJson).commit()
         try {
             val obj = JSONObject(safeJson)
             if (obj.has("salawatReminderEnabled") || obj.has("salawatIntervalMinutes") || obj.has("preferredSalawatTrack")) {
-                val enabled = obj.optBoolean("salawatReminderEnabled", prefs(context).getBoolean(KEY_SALAWAT_ENABLED, false))
-                val interval = obj.optInt("salawatIntervalMinutes", prefs(context).getInt(KEY_SALAWAT_INTERVAL_MIN, 10)).coerceIn(1, 180)
-                val voiceId = obj.optString("preferredSalawatTrack", prefs(context).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy") ?: "salawat-alafasy")
+                val enabled = obj.optBoolean("salawatReminderEnabled", prefs(appCtx).getBoolean(KEY_SALAWAT_ENABLED, false))
+                val interval = obj.optInt("salawatIntervalMinutes", prefs(appCtx).getInt(KEY_SALAWAT_INTERVAL_MIN, 10)).coerceIn(1, 180)
+                val voiceId = obj.optString("preferredSalawatTrack", prefs(appCtx).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy") ?: "salawat-alafasy")
                 val audioUrl = obj.optString("salawatAudioUrl", AdhanVoiceCatalog.resolveAssetPath("salawat", voiceId, ""))
-                saveSalawatConfig(context, enabled, interval, voiceId, audioUrl)
+                saveSalawatConfig(appCtx, enabled, interval, voiceId, audioUrl)
             }
             val lat = obj.optDouble("latitude", Double.NaN)
             val lon = obj.optDouble("longitude", Double.NaN)
-            if (!lat.isNaN() && !lon.isNaN() && !(kotlin.math.abs(lat) < 0.001 && kotlin.math.abs(lon) < 0.001)) {
+            if (isValidCoordinate(lat, lon)) {
                 saveLocation(
-                    context,
+                    appCtx,
                     lat,
                     lon,
                     obj.optString("city", ""),
@@ -111,28 +119,30 @@ object NativeSettingsStore {
 
     @JvmStatic
     fun saveLocation(context: Context, lat: Double, lon: Double, city: String, country: String, isGps: Boolean) {
-        val valid = !lat.isNaN() && !lon.isNaN() && !(kotlin.math.abs(lat) < 0.001 && kotlin.math.abs(lon) < 0.001)
-        locationPrefs(context).edit()
-            .putBoolean(KEY_LOC_SAVED_ONCE, valid)
+        if (!isValidCoordinate(lat, lon)) return
+        val appCtx = context.applicationContext
+        locationPrefs(appCtx).edit()
+            .putBoolean(KEY_LOC_SAVED_ONCE, true)
             .putLong(KEY_LOC_LAT, java.lang.Double.doubleToRawLongBits(lat))
             .putLong(KEY_LOC_LON, java.lang.Double.doubleToRawLongBits(lon))
             .putString(KEY_LOC_CITY, city)
             .putString(KEY_LOC_COUNTRY, country)
             .putBoolean(KEY_LOC_IS_GPS, isGps)
-            .apply()
+            .commit()
     }
 
     @JvmStatic
     fun saveSalawatConfig(context: Context, enabled: Boolean, intervalMinutes: Int, voiceId: String, audioUrl: String) {
+        val appCtx = context.applicationContext
         val safeInterval = intervalMinutes.coerceIn(1, 180)
         val safeVoice = voiceId.ifBlank { "salawat-alafasy" }
         val safeUrl = AdhanVoiceCatalog.resolveAssetPath("salawat", safeVoice, audioUrl)
-        prefs(context).edit()
+        prefs(appCtx).edit()
             .putBoolean(KEY_SALAWAT_ENABLED, enabled)
             .putInt(KEY_SALAWAT_INTERVAL_MIN, safeInterval)
             .putString(KEY_SALAWAT_VOICE_ID, safeVoice)
             .putString(KEY_SALAWAT_AUDIO_URL, safeUrl)
-            .apply()
+            .commit()
     }
 
     @JvmStatic
@@ -164,13 +174,13 @@ object NativeSettingsStore {
         val locPrefs = locationPrefs(context)
         var lat = obj.optDouble("latitude", Double.NaN)
         var lon = obj.optDouble("longitude", Double.NaN)
-        if (lat.isNaN() || lon.isNaN() || (kotlin.math.abs(lat) < 0.001 && kotlin.math.abs(lon) < 0.001)) {
+        if (!isValidCoordinate(lat, lon)) {
             if (locPrefs.getBoolean(KEY_LOC_SAVED_ONCE, false)) {
                 lat = java.lang.Double.longBitsToDouble(locPrefs.getLong(KEY_LOC_LAT, java.lang.Double.doubleToRawLongBits(0.0)))
                 lon = java.lang.Double.longBitsToDouble(locPrefs.getLong(KEY_LOC_LON, java.lang.Double.doubleToRawLongBits(0.0)))
             }
         }
-        if (lat.isNaN() || lon.isNaN() || (kotlin.math.abs(lat) < 0.001 && kotlin.math.abs(lon) < 0.001)) {
+        if (!isValidCoordinate(lat, lon)) {
             return null
         }
 
@@ -238,7 +248,6 @@ object NativeSettingsStore {
             }
         }
 
-        // Preserve working 10 PM Qiyam default
         val qiyamEnabled = obj.optBoolean("qiyamEnabled", obj.optBoolean("qiyamAlertEnabled", true))
         val rawQiyamMode = obj.optString("qiyamTimeMode", obj.optString("qiyamMode", "10pm")).ifBlank { "10pm" }
         val qiyamMode = if (rawQiyamMode.equals("last_third", ignoreCase = true) || rawQiyamMode.equals("lastThird", ignoreCase = true)) "last_third" else "fixed"
