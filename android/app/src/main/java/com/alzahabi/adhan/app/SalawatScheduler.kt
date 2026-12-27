@@ -7,27 +7,25 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 
-/**
- * Dedicated native AlarmManager scheduler for the recurring Salawat reminder.
- * - Uses fixed REQ_CODE_SALAWAT (9400) so duplicates are impossible.
- * - Uses setExactAndAllowWhileIdle so it plays real audio even when the phone is locked.
- * - Automatically reschedules the next occurrence inside AzanReceiver after each firing.
- * - Cancels cleanly with zero leftovers when disabled in settings.
- */
 object SalawatScheduler {
 
     private const val TAG = "SalawatScheduler"
     const val ACTION_TRIGGER_SALAWAT = "com.alzahabi.adhan.app.TRIGGER_SALAWAT"
     const val REQ_CODE_SALAWAT = 9400
+    private const val KEY_NEXT_AT_MS = "salawat_next_at_ms"
 
     @JvmStatic
     fun syncFromSettings(context: Context): Long {
-        return if (NativeSettingsStore.isSalawatEnabled(context)) {
-            scheduleNext(context)
-        } else {
+        if (!NativeSettingsStore.isSalawatEnabled(context)) {
             cancel(context)
-            0L
+            return 0L
         }
+        val nextAt = NativeSettingsStore.prefs(context)
+            .getLong(KEY_NEXT_AT_MS, 0L)
+        if (nextAt > System.currentTimeMillis() && isBooked(context)) {
+            return nextAt
+        }
+        return scheduleNext(context)
     }
 
     @JvmStatic
@@ -43,21 +41,28 @@ object SalawatScheduler {
         val audioUrl = NativeSettingsStore.getSalawatAudioUrl(context)
         val triggerAtMs = System.currentTimeMillis() + intervalMin * 60_000L
 
-        cancel(context)
-
         val pi = buildPendingIntent(context, voiceId, audioUrl, PendingIntent.FLAG_UPDATE_CURRENT)
             ?: return 0L
 
         try {
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && canExact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            if (canExact) {
+                val showIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+                val showPi = PendingIntent.getActivity(context, REQ_CODE_SALAWAT, showIntent, flags)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             }
-            Log.i(TAG, "Salawat exact alarm scheduled in $intervalMin min at $triggerAtMs ($voiceId)")
+            NativeSettingsStore.prefs(context).edit()
+                .putLong(KEY_NEXT_AT_MS, triggerAtMs)
+                .apply()
+            Log.i(TAG, "Salawat alarm scheduled in $intervalMin min at $triggerAtMs ($voiceId)")
             return triggerAtMs
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to schedule Salawat alarm", t)
@@ -82,6 +87,9 @@ object SalawatScheduler {
                 am.cancel(existing)
                 existing.cancel()
             }
+            NativeSettingsStore.prefs(context).edit()
+                .remove(KEY_NEXT_AT_MS)
+                .apply()
         } catch (t: Throwable) {
             Log.w(TAG, "Cancel Salawat alarm warning", t)
         }
