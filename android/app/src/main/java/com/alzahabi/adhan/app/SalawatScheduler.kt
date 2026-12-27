@@ -1,4 +1,4 @@
-package com.alzahabi.adhan.app
+ package com.alzahabi.adhan.app
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -12,54 +12,62 @@ object SalawatScheduler {
     private const val TAG = "SalawatScheduler"
     const val ACTION_TRIGGER_SALAWAT = "com.alzahabi.adhan.app.TRIGGER_SALAWAT"
     const val REQ_CODE_SALAWAT = 9400
+    private const val SHOW_INTENT_REQ_OFFSET = 500_000
     private const val KEY_NEXT_AT_MS = "salawat_next_at_ms"
 
     @JvmStatic
     fun syncFromSettings(context: Context): Long {
-        if (!NativeSettingsStore.isSalawatEnabled(context)) {
-            cancel(context)
+        val appCtx = context.applicationContext
+        if (!NativeSettingsStore.isSalawatEnabled(appCtx)) {
+            cancel(appCtx)
             return 0L
         }
-        val nextAt = NativeSettingsStore.prefs(context)
+        val nextAt = NativeSettingsStore.prefs(appCtx)
             .getLong(KEY_NEXT_AT_MS, 0L)
-        if (nextAt > System.currentTimeMillis() && isBooked(context)) {
+        if (nextAt > System.currentTimeMillis() && isBooked(appCtx)) {
             return nextAt
         }
-        return scheduleNext(context)
+        return scheduleNext(appCtx)
     }
 
     @JvmStatic
     fun scheduleNext(context: Context): Long {
-        if (!NativeSettingsStore.isSalawatEnabled(context)) {
-            cancel(context)
+        val appCtx = context.applicationContext
+        if (!NativeSettingsStore.isSalawatEnabled(appCtx)) {
+            cancel(appCtx)
             return 0L
         }
 
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return 0L
-        val intervalMin = NativeSettingsStore.getSalawatIntervalMinutes(context)
-        val voiceId = NativeSettingsStore.getSalawatVoiceId(context)
-        val audioUrl = NativeSettingsStore.getSalawatAudioUrl(context)
+        val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return 0L
+        val intervalMin = NativeSettingsStore.getSalawatIntervalMinutes(appCtx).coerceAtLeast(1)
+        val voiceId = NativeSettingsStore.getSalawatVoiceId(appCtx)
+        val audioUrl = NativeSettingsStore.getSalawatAudioUrl(appCtx)
         val triggerAtMs = System.currentTimeMillis() + intervalMin * 60_000L
 
-        val pi = buildPendingIntent(context, voiceId, audioUrl, PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = buildPendingIntent(appCtx, voiceId, audioUrl, PendingIntent.FLAG_UPDATE_CURRENT)
             ?: return 0L
 
         try {
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
             if (canExact) {
-                val showIntent = Intent(context, MainActivity::class.java).apply {
+                val showIntent = Intent(appCtx, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-                val showPi = PendingIntent.getActivity(context, REQ_CODE_SALAWAT, showIntent, flags)
+                val showPi = PendingIntent.getActivity(
+                    appCtx,
+                    SHOW_INTENT_REQ_OFFSET + REQ_CODE_SALAWAT,
+                    showIntent,
+                    flags
+                )
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             }
-            NativeSettingsStore.prefs(context).edit()
+            NativeSettingsStore.prefs(appCtx).edit()
                 .putLong(KEY_NEXT_AT_MS, triggerAtMs)
                 .apply()
             Log.i(TAG, "Salawat alarm scheduled in $intervalMin min at $triggerAtMs ($voiceId)")
@@ -67,7 +75,7 @@ object SalawatScheduler {
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to schedule Salawat alarm", t)
             AlarmEventLog.record(
-                context,
+                appCtx,
                 "salawat",
                 "الصلاة على النبي",
                 AdhanVoiceCatalog.resolveVoiceName("salawat", voiceId),
@@ -80,14 +88,15 @@ object SalawatScheduler {
 
     @JvmStatic
     fun cancel(context: Context) {
+        val appCtx = context.applicationContext
         try {
-            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val existing = buildPendingIntent(context, "", "", PendingIntent.FLAG_NO_CREATE)
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val existing = buildPendingIntent(appCtx, "", "", PendingIntent.FLAG_NO_CREATE)
             if (existing != null) {
                 am.cancel(existing)
                 existing.cancel()
             }
-            NativeSettingsStore.prefs(context).edit()
+            NativeSettingsStore.prefs(appCtx).edit()
                 .remove(KEY_NEXT_AT_MS)
                 .apply()
         } catch (t: Throwable) {
@@ -97,8 +106,9 @@ object SalawatScheduler {
 
     @JvmStatic
     fun isBooked(context: Context): Boolean {
+        val appCtx = context.applicationContext
         return try {
-            buildPendingIntent(context, "", "", PendingIntent.FLAG_NO_CREATE) != null
+            buildPendingIntent(appCtx, "", "", PendingIntent.FLAG_NO_CREATE) != null
         } catch (_: Throwable) {
             false
         }
@@ -112,13 +122,16 @@ object SalawatScheduler {
     ): PendingIntent? {
         val intent = Intent(context, AzanReceiver::class.java).apply {
             action = ACTION_TRIGGER_SALAWAT
-            putExtra("type", "salawat")
-            putExtra("voiceId", voiceId)
-            putExtra("audioUrl", audioUrl)
-            putExtra("prayerName", "الصلاة على النبي ﷺ")
-            putExtra("reqCode", REQ_CODE_SALAWAT)
+            if (baseFlags != PendingIntent.FLAG_NO_CREATE) {
+                putExtra("type", "salawat")
+                putExtra("voiceId", voiceId)
+                putExtra("audioUrl", audioUrl)
+                putExtra("prayerName", "الصلاة على النبي ﷺ")
+                putExtra("reqCode", REQ_CODE_SALAWAT)
+            }
         }
         val flags = baseFlags or if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         return PendingIntent.getBroadcast(context, REQ_CODE_SALAWAT, intent, flags)
     }
 }
+   
