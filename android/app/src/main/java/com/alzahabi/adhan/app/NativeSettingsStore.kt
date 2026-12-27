@@ -91,7 +91,7 @@ object NativeSettingsStore {
     fun savePrayerConfigJson(context: Context, configJson: String) {
         val appCtx = context.applicationContext
         val safeJson = configJson.ifBlank { "{}" }
-        prefs(appCtx).edit().putString(KEY_PRAYER_CONFIG_JSON, safeJson).commit()
+        prefs(appCtx).edit().putString(KEY_PRAYER_CONFIG_JSON, safeJson).apply()
         try {
             val obj = JSONObject(safeJson)
             if (obj.has("salawatReminderEnabled") || obj.has("salawatIntervalMinutes") || obj.has("preferredSalawatTrack")) {
@@ -128,7 +128,7 @@ object NativeSettingsStore {
             .putString(KEY_LOC_CITY, city)
             .putString(KEY_LOC_COUNTRY, country)
             .putBoolean(KEY_LOC_IS_GPS, isGps)
-            .commit()
+            .apply()
     }
 
     @JvmStatic
@@ -142,7 +142,7 @@ object NativeSettingsStore {
             .putInt(KEY_SALAWAT_INTERVAL_MIN, safeInterval)
             .putString(KEY_SALAWAT_VOICE_ID, safeVoice)
             .putString(KEY_SALAWAT_AUDIO_URL, safeUrl)
-            .commit()
+            .apply()
     }
 
     @JvmStatic
