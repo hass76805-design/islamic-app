@@ -97,6 +97,15 @@ interface NativeAdhanSchedulerPlugin {
     voiceId?: string;
     audioUrl?: string;
   }): Promise<{scheduledAt: number; type?: string; prayerName?: string}>;
+  scheduleSequenceTestInOneMinute?(): Promise<{
+    scheduled: boolean;
+    resultJson: string;
+  }>;
+  getUpcomingAlarms?(opts: {limit?: number}): Promise<{alarmsJson: string}>;
+  getAlarmEventLog?(): Promise<{eventsJson: string}>;
+  clearAlarmEventLog?(): Promise<void>;
+  getOemBatteryGuide?(): Promise<{guideJson: string}>;
+  openOemBatterySettings?(): Promise<{opened: boolean}>;
   downloadVoiceToLocal?(opts: {
     voiceId: string;
     url: string;
@@ -1057,6 +1066,142 @@ export async function scheduleRealAlarmTestIn60s(opts: {
     return res?.scheduledAt || 0;
   } catch {
     return 0;
+  }
+}
+
+export interface UpcomingNativeAlarm {
+  reqCode: number;
+  type: string;
+  prayerKey?: string;
+  prayerName: string;
+  dateKey?: string;
+  title?: string;
+  timeText: string;
+  triggerAtMs: number;
+  voiceName: string;
+  useAlarmClock: boolean;
+  bookedInSystem: boolean;
+}
+
+export interface NativeAlarmEventEntry {
+  timestamp: number;
+  timeText: string;
+  type: string;
+  prayerName: string;
+  voiceName: string;
+  status: 'FIRED' | 'SKIPPED_CALL' | 'SKIPPED_DUPLICATE' | 'FAILED' | string;
+  reason: string;
+}
+
+export interface NativeOemBatteryGuide {
+  vendorKey: string;
+  vendorName: string;
+  manufacturer: string;
+  model: string;
+  summary: string;
+  steps: string[];
+}
+
+export async function getUpcomingNativeAlarms(
+  limit = 20,
+): Promise<UpcomingNativeAlarm[]> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return [];
+  }
+  try {
+    const res = await NativeAdhanScheduler.getUpcomingAlarms?.({limit});
+    const parsed = JSON.parse(res?.alarmsJson || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getNativeAlarmEventLog(): Promise<NativeAlarmEventEntry[]> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return [];
+  }
+  try {
+    const res = await NativeAdhanScheduler.getAlarmEventLog?.();
+    const parsed = JSON.parse(res?.eventsJson || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function clearNativeAlarmEventLog(): Promise<void> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return;
+  }
+  try {
+    await NativeAdhanScheduler.clearAlarmEventLog?.();
+  } catch {
+    // ignore
+  }
+}
+
+export async function getNativeOemBatteryGuide(): Promise<NativeOemBatteryGuide | null> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return null;
+  }
+  try {
+    const res = await NativeAdhanScheduler.getOemBatteryGuide?.();
+    const parsed = JSON.parse(res?.guideJson || '{}');
+    return parsed?.vendorKey ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function openNativeOemBatterySettings(): Promise<boolean> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return false;
+  }
+  try {
+    const res = await NativeAdhanScheduler.openOemBatterySettings?.();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function scheduleFullSequenceTestIn60s(): Promise<{
+  scheduled: boolean;
+  bookedCount: number;
+  steps: Array<{type: string; title: string; triggerAtMs: number; booked: boolean}>;
+}> {
+  if (
+    detectRuntimePlatform() !== 'capacitor-android' ||
+    !Capacitor.isPluginAvailable('NativeAdhanScheduler')
+  ) {
+    return {scheduled: false, bookedCount: 0, steps: []};
+  }
+  try {
+    const res = await NativeAdhanScheduler.scheduleSequenceTestInOneMinute?.();
+    const parsed = JSON.parse(res?.resultJson || '{}');
+    return {
+      scheduled: Boolean(parsed?.scheduled),
+      bookedCount: Number(parsed?.bookedCount || 0),
+      steps: Array.isArray(parsed?.steps) ? parsed.steps : [],
+    };
+  } catch {
+    return {scheduled: false, bookedCount: 0, steps: []};
   }
 }
 

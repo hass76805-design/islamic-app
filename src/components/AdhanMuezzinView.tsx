@@ -58,6 +58,7 @@ import {
   UserLocation,
 } from '../types';
 import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
+import {NativeAlarmDiagnosticsPanel} from './NativeAlarmDiagnosticsPanel';
 import {useHardwareBack} from '../utils/backNavigation';
 import {getHijriParts} from '../utils/hijri';
 import {
@@ -1644,6 +1645,8 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
               )}
             </div>
           </section>
+
+          <NativeAlarmDiagnosticsPanel />
 
           {/* ==================== 3 ACTION BUTTONS BELOW PRAYERS ==================== */}
           <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">

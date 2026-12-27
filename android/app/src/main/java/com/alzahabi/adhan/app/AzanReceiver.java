@@ -9,8 +9,8 @@ import androidx.core.content.ContextCompat;
 
 /**
  * Ultra-lightweight AlarmManager BroadcastReceiver.
- * Strictly NO MediaPlayer, NO ImageView, NO Activity launch, NO prayer math, NO heavy file I/O.
- * Validates the alarm type, deduplicates, hands off to AzanService, and exits immediately.
+ * Strictly NO MediaPlayer, NO ImageView, NO Activity launch, NO prayer math, NO heavy I/O.
+ * Validates alarm type, deduplicates, logs to AlarmEventLog, hands off to AzanService, and exits immediately.
  */
 public class AzanReceiver extends BroadcastReceiver {
 
@@ -33,13 +33,12 @@ public class AzanReceiver extends BroadcastReceiver {
                     try {
                         AlarmScheduler.clearOldShownKeys(context, true);
                         AlarmScheduler.recalculateAndRescheduleAll(context, true);
+                        AlarmEventLog.record(context, "midnight-reset", "إعادة جدولة يومية", "النظام", "FIRED", "تم تحديث جدول الأيام السبعة القادمة");
                     } catch (Throwable t) {
                         Log.e(TAG, "Midnight reset failed", t);
+                        AlarmEventLog.record(context, "midnight-reset", "إعادة جدولة يومية", "النظام", "FAILED", safeString(t.getMessage(), "خطأ غير معروف"));
                     } finally {
-                        try {
-                            pendingResult.finish();
-                        } catch (Throwable ignored) {
-                        }
+                        try { pendingResult.finish(); } catch (Throwable ignored) {}
                     }
                 });
                 return;
@@ -54,6 +53,8 @@ public class AzanReceiver extends BroadcastReceiver {
                     NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                     if (nm != null) {
                         nm.cancel(AzanService.ALERT_NOTIFICATION_ID);
+                        nm.cancel(AzanService.PRE_ADHAN_NOTIFICATION_ID);
+                        nm.cancel(AzanService.IQAMAH_NOTIFICATION_ID);
                     }
                 } catch (Throwable t) {
                     Log.e(TAG, "Cancel notification error", t);
@@ -66,20 +67,11 @@ public class AzanReceiver extends BroadcastReceiver {
                 } catch (Throwable t) {
                     Log.e(TAG, "Stop service error", t);
                 }
+                return;
+            }
 
-                final PendingResult pendingResult = goAsync();
-                AlarmScheduler.runAsync(() -> {
-                    try {
-                        AlarmScheduler.rescheduleAll(context);
-                    } catch (Throwable t) {
-                        Log.e(TAG, "Reschedule after mark prayed failed", t);
-                    } finally {
-                        try {
-                            pendingResult.finish();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                });
+            if (SalawatScheduler.ACTION_TRIGGER_SALAWAT.equals(action)) {
+                handleSalawatTrigger(context, intent);
                 return;
             }
 
@@ -97,23 +89,25 @@ public class AzanReceiver extends BroadcastReceiver {
             boolean isRealTest = intent.getBooleanExtra("isRealTest", false);
             String dateKey = intent.getStringExtra("dateKey");
             String prayerKey = intent.getStringExtra("prayerKey");
+            String prayerName = safeString(intent.getStringExtra("prayerName"), "الصلاة");
+            String voiceId = safeString(intent.getStringExtra("voiceId"), "");
+            String voiceName = AdhanVoiceCatalog.resolveVoiceName(type, voiceId);
             String shownKey = AlarmScheduler.buildShownKey(dateKey, type, prayerKey);
 
-            // Never interrupt an active phone call — and mark shown so it does NOT replay after call ends
+            // Never interrupt an active phone call; mark ONLY this event shown without dropping upcoming alarms
             if (AlarmScheduler.isPhoneCallActive(context)) {
-                Log.i(TAG, "Skipping alarm because a phone call is active (no replay after call)");
+                Log.i(TAG, "Skipping alarm because a phone call is active");
                 if (!isSnooze && !isRealTest && dateKey != null && !dateKey.isEmpty()) {
                     AlarmScheduler.markAlertShown(context, shownKey);
                 }
-                if (!isRealTest) {
-                    scheduleNextOccurrenceAsync(context);
-                }
+                AlarmEventLog.record(context, type, prayerName, voiceName, "SKIPPED_CALL", "تم التخطي لوجود مكالمة جارية");
                 return;
             }
 
             if (!isSnooze && !isRealTest && dateKey != null && !dateKey.isEmpty()) {
                 if (AlarmScheduler.wasAlertShown(context, shownKey)) {
                     Log.i(TAG, "Duplicate alarm prevented for key: " + shownKey);
+                    AlarmEventLog.record(context, type, prayerName, voiceName, "SKIPPED_DUPLICATE", "تم منع التكرار لنفس الحدث");
                     return;
                 }
                 AlarmScheduler.markAlertShown(context, shownKey);
@@ -127,9 +121,9 @@ public class AzanReceiver extends BroadcastReceiver {
             serviceIntent.putExtra("type", type);
             serviceIntent.putExtra("title", safeString(intent.getStringExtra("title"), "الإسلامي الذهبي"));
             serviceIntent.putExtra("body", safeString(intent.getStringExtra("body"), "حان وقت التنبيه"));
-            serviceIntent.putExtra("prayerName", safeString(intent.getStringExtra("prayerName"), "الصلاة"));
-            serviceIntent.putExtra("voiceId", safeString(intent.getStringExtra("voiceId"), ""));
-            serviceIntent.putExtra("audioUrl", safeString(intent.getStringExtra("audioUrl"), ""));
+            serviceIntent.putExtra("prayerName", prayerName);
+            serviceIntent.putExtra("voiceId", voiceId);
+            serviceIntent.putExtra("audioUrl", safeString(intent.getStringExtra("audioUrl"), AdhanVoiceCatalog.resolveAssetPath(type, voiceId, "")));
             serviceIntent.putExtra("dateKey", safeString(dateKey, AlarmScheduler.todayDateKey()));
             serviceIntent.putExtra("prayerKey", safeString(prayerKey, ""));
             serviceIntent.putExtra("timestamp", intent.getLongExtra("timestamp", System.currentTimeMillis()));
@@ -138,31 +132,46 @@ public class AzanReceiver extends BroadcastReceiver {
             serviceIntent.putExtra("isRealTest", isRealTest);
 
             ContextCompat.startForegroundService(context, serviceIntent);
-
-            // Auto-schedule tomorrow's occurrence for this fixed ID without needing to open the app
-            if (!isRealTest) {
-                scheduleNextOccurrenceAsync(context);
-            }
+            AlarmEventLog.record(context, type, prayerName, voiceName, "FIRED", isRealTest ? "اختبار حقيقي عبر AlarmManager" : "تم تشغيل التنبيه بنجاح");
         } catch (Throwable t) {
             Log.e(TAG, "onReceive crashed safely", t);
+            AlarmEventLog.record(context, "unknown", "خطأ نظام", "النظام", "FAILED", safeString(t.getMessage(), "خطأ غير متوقع في المستقبل"));
         }
     }
 
-    private void scheduleNextOccurrenceAsync(Context context) {
+    private void handleSalawatTrigger(Context context, Intent intent) {
+        if (!NativeSettingsStore.isSalawatEnabled(context)) {
+            SalawatScheduler.cancel(context);
+            return;
+        }
+        String voiceId = safeString(intent.getStringExtra("voiceId"), NativeSettingsStore.getSalawatVoiceId(context));
+        String audioUrl = safeString(intent.getStringExtra("audioUrl"), NativeSettingsStore.getSalawatAudioUrl(context));
+        String voiceName = AdhanVoiceCatalog.resolveVoiceName("salawat", voiceId);
+
+        // Always reschedule the next occurrence first so the chain never breaks even during a call
+        SalawatScheduler.scheduleNext(context);
+
+        if (AlarmScheduler.isPhoneCallActive(context)) {
+            AlarmEventLog.record(context, "salawat", "الصلاة على النبي ﷺ", voiceName, "SKIPPED_CALL", "تم التخطي لوجود مكالمة جارية");
+            return;
+        }
+
         try {
-            final PendingResult pr = goAsync();
-            final Context appCtx = context.getApplicationContext();
-            AlarmScheduler.runAsync(() -> {
-                try {
-                    AlarmScheduler.recalculateAndRescheduleAll(appCtx, false);
-                } catch (Throwable t) {
-                    Log.e(TAG, "Auto-reschedule next day failed", t);
-                } finally {
-                    try { pr.finish(); } catch (Throwable ignored) {}
-                }
-            });
+            Intent serviceIntent = new Intent(context, AzanService.class);
+            serviceIntent.setAction(AzanService.ACTION_PLAY);
+            serviceIntent.putExtra("type", "salawat");
+            serviceIntent.putExtra("prayerName", "الصلاة على النبي ﷺ");
+            serviceIntent.putExtra("title", "صلِّ على النبي ﷺ");
+            serviceIntent.putExtra("body", "اللهم صلِّ وسلِّم على نبينا محمد");
+            serviceIntent.putExtra("voiceId", voiceId);
+            serviceIntent.putExtra("audioUrl", audioUrl);
+            serviceIntent.putExtra("volume", 1.0f);
+            serviceIntent.putExtra("dateKey", AlarmScheduler.todayDateKey());
+            ContextCompat.startForegroundService(context, serviceIntent);
+            AlarmEventLog.record(context, "salawat", "الصلاة على النبي ﷺ", voiceName, "FIRED", "تذكير دوري عبر AlarmManager");
         } catch (Throwable t) {
-            Log.e(TAG, "scheduleNextOccurrenceAsync failed", t);
+            Log.e(TAG, "Failed starting AzanService for salawat", t);
+            AlarmEventLog.record(context, "salawat", "الصلاة على النبي ﷺ", voiceName, "FAILED", safeString(t.getMessage(), "تعذر تشغيل صوت الصلاة على النبي"));
         }
     }
 

@@ -221,6 +221,13 @@ public final class AppAudioManager {
                 }
             }
 
+            String catalogPath = AdhanVoiceCatalog.resolveAssetPath(alertType, voiceId, audioUrl);
+            if (catalogPath != null && !catalogPath.isEmpty() && !catalogPath.startsWith("http")) {
+                if (tryOpenAsset(ctx, mp, catalogPath)) {
+                    return true;
+                }
+            }
+
             if (audioUrl != null && audioUrl.startsWith("/") && new File(audioUrl).exists()) {
                 try {
                     mp.setDataSource(audioUrl);
@@ -265,6 +272,18 @@ public final class AppAudioManager {
 
             if ("post-adhan-dua".equals(alertType)) {
                 if (tryOpenAsset(ctx, mp, "audio/post-adhan-dua.mp3")) return true;
+                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (notifUri != null) {
+                    mp.setDataSource(ctx, notifUri);
+                    return true;
+                }
+                return false;
+            }
+
+            if ("salawat".equals(alertType)) {
+                if (tryOpenAsset(ctx, mp, "audio/salawat-alafasy.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/salawat-ghamdi.mp3")) return true;
+                if (tryOpenAsset(ctx, mp, "audio/salawat-abdulbasit.mp3")) return true;
                 Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                 if (notifUri != null) {
                     mp.setDataSource(ctx, notifUri);

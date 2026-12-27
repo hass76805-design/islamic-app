@@ -89,10 +89,13 @@ public class AzanService extends Service {
             // Play strictly separated audio by alertType
             playAudioSafe(type, prayerName, audioUrl, voiceId, volume);
 
-            // Launch strictly separated full-screen Activity for EVERY event type (including post-adhan-dua, qiyam, eid, iftar, tawasih)
-            postFullScreenAlertNotification(intent, type, title, body, prayerName);
+            // Salawat is an audio-only reminder (no full-screen lock Activity interruption)
+            if (!"salawat".equals(type)) {
+                postFullScreenAlertNotification(intent, type, title, body, prayerName);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "onStartCommand alarm execution error", t);
+            AlarmEventLog.record(this, "service", "خدمة الأذان", "النظام", "FAILED", safeString(t.getMessage(), "خطأ في تشغيل الخدمة"));
             stopAndCleanup();
         }
 
@@ -165,17 +168,7 @@ public class AzanService extends Service {
                 return;
             }
 
-            String effectiveUrl = audioUrl;
-            if (effectiveUrl == null || effectiveUrl.trim().isEmpty()) {
-                if ("pre-adhan".equals(type)) effectiveUrl = "/audio/pre-adhan/alafasy-nisa-103.mp3";
-                else if ("iqamah".equals(type)) effectiveUrl = "/audio/iqamah-makkah.mp3";
-                else if ("post-adhan-dua".equals(type)) effectiveUrl = "/audio/post-adhan-dua.mp3";
-                else if ("qiyam".equals(type)) effectiveUrl = "/audio/qiyam-qunut-hisn.mp3";
-                else if ("eid".equals(type)) effectiveUrl = "/audio/eid-makkah-1.mp3";
-                else if ("tawasih".equals(type)) effectiveUrl = "/audio/tawasih-naqshabandi-1.mp3";
-                else if ("iftar".equals(type)) effectiveUrl = "/audio/pre-takbeer.mp3";
-                else effectiveUrl = "/adhan-sounds/makkah.mp3";
-            }
+            String effectiveUrl = AdhanVoiceCatalog.resolveAssetPath(type, voiceId, audioUrl);
 
             int usage = ("adhan".equals(type) || "iqamah".equals(type))
                 ? AudioAttributes.USAGE_ALARM
@@ -205,6 +198,7 @@ public class AzanService extends Service {
             );
         } catch (Throwable t) {
             Log.e(TAG, "playAudioSafe failed; continuing without audio", t);
+            AlarmEventLog.record(this, type, prayerName, AdhanVoiceCatalog.resolveVoiceName(type, voiceId), "FAILED", safeString(t.getMessage(), "تعذر تشغيل الصوت"));
         }
     }
 

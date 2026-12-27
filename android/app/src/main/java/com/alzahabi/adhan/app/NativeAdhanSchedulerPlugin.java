@@ -18,6 +18,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Clean Capacitor bridge plugin delegating all alarm scheduling exclusively to AlarmScheduler.kt.
@@ -299,10 +301,7 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
             String configJson = call.getString("configJson", "{}");
             Context ctx = getContext();
             if (ctx != null) {
-                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_PRAYER_CONFIG_JSON, configJson)
-                    .apply();
+                NativeSettingsStore.savePrayerConfigJson(ctx, configJson);
                 final Context appCtx = ctx.getApplicationContext();
                 AlarmScheduler.runAsync(() -> AlarmScheduler.recalculateAndRescheduleAll(appCtx, true));
             }
@@ -471,27 +470,118 @@ public class NativeAdhanSchedulerPlugin extends Plugin {
 
     @PluginMethod
     public void setSalawatConfig(PluginCall call) {
+        long nextAt = 0L;
+        boolean scheduled = false;
         try {
             Context ctx = getContext();
             if (ctx != null) {
                 boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
                 int intervalMinutes = call.getInt("intervalMinutes", 10);
                 String audioUrl = safeStr(call.getString("audioUrl", ""), "");
-                String voiceId = safeStr(call.getString("voiceId", ""), "");
-                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_SALAWAT_ENABLED, enabled)
-                    .putInt(KEY_SALAWAT_INTERVAL_MIN, intervalMinutes)
-                    .putString(KEY_SALAWAT_AUDIO_URL, audioUrl)
-                    .putString(KEY_SALAWAT_VOICE_ID, voiceId)
-                    .apply();
+                String voiceId = safeStr(call.getString("voiceId", ""), "salawat-alafasy");
+                NativeSettingsStore.saveSalawatConfig(ctx, enabled, intervalMinutes, voiceId, audioUrl);
+                if (enabled) {
+                    nextAt = SalawatScheduler.scheduleNext(ctx);
+                    scheduled = nextAt > 0L;
+                } else {
+                    SalawatScheduler.cancel(ctx);
+                    scheduled = false;
+                }
             }
         } catch (Throwable t) {
             Log.e(TAG, "setSalawatConfig failed", t);
         }
         JSObject ret = new JSObject();
-        ret.put("scheduled", false);
-        ret.put("nextAt", 0);
+        ret.put("scheduled", scheduled);
+        ret.put("nextAt", nextAt);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getUpcomingAlarms(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            int limit = call.getInt("limit", 25);
+            JSONArray arr = ctx != null ? AlarmScheduler.getUpcomingAlarmsJson(ctx, limit) : new JSONArray();
+            ret.put("alarmsJson", arr.toString());
+        } catch (Throwable t) {
+            Log.e(TAG, "getUpcomingAlarms failed", t);
+            ret.put("alarmsJson", "[]");
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAlarmEventLog(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            JSONArray arr = ctx != null ? AlarmEventLog.getEventsJson(ctx) : new JSONArray();
+            ret.put("eventsJson", arr.toString());
+        } catch (Throwable t) {
+            Log.e(TAG, "getAlarmEventLog failed", t);
+            ret.put("eventsJson", "[]");
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearAlarmEventLog(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                AlarmEventLog.clear(ctx);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "clearAlarmEventLog failed", t);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getOemBatteryGuide(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            JSONObject obj = ctx != null ? OemBatteryGuide.toJson(ctx) : new JSONObject();
+            ret.put("guideJson", obj.toString());
+        } catch (Throwable t) {
+            Log.e(TAG, "getOemBatteryGuide failed", t);
+            ret.put("guideJson", "{}");
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openOemBatterySettings(PluginCall call) {
+        boolean opened = false;
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                opened = OemBatteryGuide.openVendorSettings(ctx);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "openOemBatterySettings failed", t);
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void scheduleSequenceTestInOneMinute(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            JSONObject res = ctx != null ? AlarmScheduler.scheduleFullSequenceTestInOneMinute(ctx) : new JSONObject();
+            ret.put("resultJson", res.toString());
+            ret.put("scheduled", res.optBoolean("scheduled", false));
+        } catch (Throwable t) {
+            Log.e(TAG, "scheduleSequenceTestInOneMinute failed", t);
+            ret.put("resultJson", "{}");
+            ret.put("scheduled", false);
+        }
         call.resolve(ret);
     }
 

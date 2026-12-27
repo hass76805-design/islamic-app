@@ -6,9 +6,9 @@ import android.content.Intent;
 import android.util.Log;
 
 /**
- * Automatically recalculates (30 days offline) and reschedules all fixed-ID alarms
- * after device reboot, app update, time/timezone change, or exact alarm permission change,
- * without opening the app.
+ * Automatically recalculates (7 days offline) and reschedules all independent alarms
+ * + recurring Salawat reminder after device reboot, app update, time/timezone change,
+ * or exact alarm permission change — without opening the app.
  */
 public class BootReceiver extends BroadcastReceiver {
 
@@ -30,11 +30,32 @@ public class BootReceiver extends BroadcastReceiver {
                 boolean shouldClearShown =
                     Intent.ACTION_TIME_CHANGED.equals(action)
                         || Intent.ACTION_TIMEZONE_CHANGED.equals(action);
-                AlarmScheduler.clearOldShownKeys(context, shouldClearShown);
-                int count = AlarmScheduler.recalculateAndRescheduleAll(context, true);
-                Log.i(TAG, "Rescheduled " + count + " alarms on action=" + action);
+                if (shouldClearShown) {
+                    AlarmScheduler.clearOldShownKeys(context, false);
+                } else {
+                    AlarmScheduler.clearOldShownKeys(context, true);
+                }
+                AlarmScheduler.recalculateAndRescheduleAll(context, true);
+                SalawatScheduler.syncFromSettings(context);
+                AlarmEventLog.record(
+                    context,
+                    "system-reschedule",
+                    "إعادة جدولة تلقائية",
+                    "النظام",
+                    "FIRED",
+                    "السبب: " + action
+                );
+                Log.i(TAG, "Rescheduled 7-day alarms and Salawat on action=" + action);
             } catch (Throwable t) {
                 Log.e(TAG, "BootReceiver reschedule failed for action=" + action, t);
+                AlarmEventLog.record(
+                    context,
+                    "system-reschedule",
+                    "إعادة جدولة تلقائية",
+                    "النظام",
+                    "FAILED",
+                    t.getMessage() != null ? t.getMessage() : action
+                );
             } finally {
                 try {
                     pendingResult.finish();

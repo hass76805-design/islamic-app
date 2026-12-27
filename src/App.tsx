@@ -156,6 +156,7 @@ import {
   checkIsNativeAudioPlaying,
   consumePendingNativeFullScreenAdhan,
   consumePendingPostPrayerDua,
+  detectRuntimePlatform,
   dismissNativePrayerReminder,
   getDesktopBridge,
   getSavedNativeLocationPrefs,
@@ -2134,6 +2135,15 @@ function AppContent({
       preferredQiyamSound: settings.preferredQiyamSound,
       adhanVolume: adhanVolRatio,
       iqamahVolume: iqamahVolRatio,
+      postAdhanDuaEnabled: Boolean(settings.postAdhanDuaEnabled ?? true),
+      preferredPostAdhanDua: settings.preferredPostAdhanDua || 'dua-makkah',
+      postAdhanDuaDelaySeconds: settings.postAdhanDuaDelaySeconds ?? 120,
+      customFajrAngle: settings.customFajrAngle ?? 18.0,
+      customIshaAngle: settings.customIshaAngle ?? 17.0,
+      salawatReminderEnabled: Boolean(settings.salawatReminderEnabled),
+      salawatIntervalMinutes: settings.salawatIntervalMinutes || 10,
+      preferredSalawatTrack: activeSalawatTrack.id,
+      salawatAudioUrl: activeSalawatTrack.url,
     });
     void syncAlertsToNativePlatform(alerts);
     void setNativeSalawatConfig(
@@ -2142,6 +2152,11 @@ function AppContent({
       activeSalawatTrack.url,
       activeSalawatTrack.id,
     );
+
+    // On Android, native Kotlin AlarmManager is the SINGLE source of truth — never run parallel SW scheduling
+    if (detectRuntimePlatform() === 'capacitor-android') {
+      return;
+    }
 
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
       return;
@@ -2269,8 +2284,9 @@ function AppContent({
     ],
   );
 
-  // Real-time Scheduled Adhan & Salawat Trigger Watcher
+  // Real-time Scheduled Adhan & Salawat Trigger Watcher (Web/PWA/Desktop only; Android uses native Kotlin AlarmManager exclusively)
   useEffect(() => {
+    if (detectRuntimePlatform() === 'capacitor-android') return;
     if (showSplash) return;
     if (!isValidCoords(location.latitude, location.longitude)) return;
     if (!settings.adhanEnabled && !settings.salawatReminderEnabled) return;
