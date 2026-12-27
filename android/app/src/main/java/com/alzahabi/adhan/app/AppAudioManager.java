@@ -9,6 +9,8 @@ import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.util.Log;
 import java.io.File;
 
 /**
@@ -19,6 +21,7 @@ import java.io.File;
  */
 public final class AppAudioManager {
 
+    private static final String TAG = "AppAudioManager";
     private static volatile AppAudioManager instance;
 
     private MediaPlayer mediaPlayer;
@@ -117,6 +120,11 @@ public final class AppAudioManager {
                 .build();
             mp.setAudioAttributes(attrs);
 
+            try {
+                mp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK);
+            } catch (Exception ignored) {
+            }
+
             boolean sourceSet = bindAudioSource(appCtx, mp, safeType, audioUrl, voiceId);
             if (!sourceSet) {
                 try {
@@ -146,6 +154,7 @@ public final class AppAudioManager {
                         player.start();
                         isPlaying = true;
                     } catch (Exception e) {
+                        Log.e(TAG, "Failed starting MediaPlayer", e);
                         stopAndRelease();
                         if (onFinished != null) onFinished.run();
                     }
@@ -167,6 +176,7 @@ public final class AppAudioManager {
             });
 
             mp.setOnErrorListener((player, what, extra) -> {
+                Log.e(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
                 synchronized (AppAudioManager.this) {
                     if (mediaPlayer == player) {
                         stopAndRelease();
@@ -183,6 +193,7 @@ public final class AppAudioManager {
 
             mp.prepareAsync();
         } catch (Exception e) {
+            Log.e(TAG, "play() failed", e);
             stopAndRelease();
             if (onFinished != null) onFinished.run();
         }
@@ -237,7 +248,6 @@ public final class AppAudioManager {
             }
 
             if (audioUrl != null && !audioUrl.isEmpty() && !audioUrl.startsWith("http")) {
-                // Strict guard: never allow non-adhan types to play an adhan sound path
                 boolean isAdhanPath = audioUrl.contains("adhan-sounds/") || audioUrl.contains("/adhan-");
                 if ("adhan".equals(alertType) || !isAdhanPath) {
                     if (tryOpenAsset(ctx, mp, audioUrl)) {
@@ -246,7 +256,7 @@ public final class AppAudioManager {
                 }
             }
 
-            // Strictly isolated fallbacks per alertType (Pre-Adhan NEVER falls back to Adhan!)
+            // Strictly isolated fallbacks per alertType
             if ("pre-adhan".equals(alertType)) {
                 if (tryOpenAsset(ctx, mp, "audio/pre-adhan/alafasy-nisa-103.mp3")) return true;
                 if (tryOpenAsset(ctx, mp, "audio/pre-adhan/illa-salati.mp3")) return true;
@@ -328,7 +338,6 @@ public final class AppAudioManager {
             }
 
             if ("iftar".equals(alertType)) {
-                // No offline cannon MP3 is bundled; use safe short takbeer fallback, never full adhan
                 if (tryOpenAsset(ctx, mp, "audio/pre-takbeer.mp3")) return true;
                 Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                 if (notifUri != null) {
@@ -374,8 +383,24 @@ public final class AppAudioManager {
                             .build()
                     )
                     .setOnAudioFocusChangeListener(focusChange -> {
-                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                            stopAndRelease();
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            synchronized (AppAudioManager.this) {
+                                if (mediaPlayer != null && isPlaying) {
+                                    try {
+                                        mediaPlayer.setVolume(0.25f, 0.25f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            }
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            synchronized (AppAudioManager.this) {
+                                if (mediaPlayer != null && isPlaying) {
+                                    try {
+                                        mediaPlayer.setVolume(1.0f, 1.0f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            }
                         }
                     })
                     .build();
@@ -383,8 +408,24 @@ public final class AppAudioManager {
             } else {
                 systemAudioManager.requestAudioFocus(
                     focusChange -> {
-                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                            stopAndRelease();
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            synchronized (AppAudioManager.this) {
+                                if (mediaPlayer != null && isPlaying) {
+                                    try {
+                                        mediaPlayer.setVolume(0.25f, 0.25f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            }
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            synchronized (AppAudioManager.this) {
+                                if (mediaPlayer != null && isPlaying) {
+                                    try {
+                                        mediaPlayer.setVolume(1.0f, 1.0f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            }
                         }
                     },
                     usage == AudioAttributes.USAGE_ALARM
