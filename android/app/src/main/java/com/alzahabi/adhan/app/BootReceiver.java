@@ -5,11 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
-/**
- * Automatically recalculates (7 days offline) and reschedules all independent alarms
- * + recurring Salawat reminder after device reboot, app update, time/timezone change,
- * or exact alarm permission change.
- */
 public class BootReceiver extends BroadcastReceiver {
 
     private static final String TAG = "BootReceiver";
@@ -67,6 +62,7 @@ public class BootReceiver extends BroadcastReceiver {
 
     private static boolean isSupportedAction(String action) {
         return Intent.ACTION_BOOT_COMPLETED.equals(action)
+            || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
             || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
             || Intent.ACTION_TIME_CHANGED.equals(action)
             || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
@@ -75,3 +71,4 @@ public class BootReceiver extends BroadcastReceiver {
             || "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action);
     }
 }
+
