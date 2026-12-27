@@ -1,21 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Required permissions for exact Electronic Muezzin Adhan over lock screen -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Core app functionality: exact Adhan, Iqamah, Pre-Adhan, Dua, Qiyam & Salawat alarms -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Google Play policy: user-requested exact alarm permission for Adhan timing -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- Core Adhan clock feature: show full-screen prayer alarm over lock screen -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Core Adhan audio feature: mediaPlayback foreground service plays authentic Adhan/Iqamah -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -50,7 +46,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Dedicated full-screen Activity for Adhan only -->
         <activity
             android:name=".AzanActivity"
             android:excludeFromRecents="true"
@@ -63,7 +58,6 @@
             android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
-        <!-- Dedicated full-screen Activity for Pre-Adhan alert ONLY (never shares AzanActivity) -->
         <activity
             android:name=".PreAdhanActivity"
             android:excludeFromRecents="true"
@@ -76,7 +70,6 @@
             android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
-        <!-- Dedicated full-screen Activity for Iqamah ONLY -->
         <activity
             android:name=".IqamahActivity"
             android:excludeFromRecents="true"
@@ -89,7 +82,6 @@
             android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
-        <!-- Dedicated full-screen Activity for Post-Adhan Dua (Sheikh Al-Shaarawi) ONLY -->
         <activity
             android:name=".PostAdhanDuaActivity"
             android:excludeFromRecents="true"
@@ -102,7 +94,6 @@
             android:theme="@style/AppTheme.AdhanFullScreen"
             android:turnScreenOn="true" />
 
-        <!-- Dedicated full-screen Activity for Qiyam al-Layl, Eid Takbeerat, Iftar Cannon, and Fajr Tawasih -->
         <activity
             android:name=".IslamicEventActivity"
             android:excludeFromRecents="true"
@@ -125,7 +116,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Re-schedules all alarms after reboot or time/timezone/permission change -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
@@ -142,7 +132,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Lightweight receiver: receives AlarmManager signal, starts AzanService, exits immediately -->
         <receiver
             android:name=".AzanReceiver"
             android:enabled="true"
@@ -155,7 +144,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- ForegroundService for WakeLock (30s), MediaPlayer, and FullScreenIntent -->
         <service
             android:name=".AzanService"
             android:enabled="true"
