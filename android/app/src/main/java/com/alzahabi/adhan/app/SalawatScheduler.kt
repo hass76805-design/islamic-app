@@ -1,4 +1,4 @@
- package com.alzahabi.adhan.app
+package com.alzahabi.adhan.app
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -24,7 +24,7 @@ object SalawatScheduler {
         }
         val nextAt = NativeSettingsStore.prefs(appCtx)
             .getLong(KEY_NEXT_AT_MS, 0L)
-        if (nextAt > System.currentTimeMillis() && isBooked(appCtx)) {
+        if (nextAt > System.currentTimeMillis() + 5_000L && isBooked(appCtx)) {
             return nextAt
         }
         return scheduleNext(appCtx)
@@ -134,4 +134,3 @@ object SalawatScheduler {
         return PendingIntent.getBroadcast(context, REQ_CODE_SALAWAT, intent, flags)
     }
 }
-   
