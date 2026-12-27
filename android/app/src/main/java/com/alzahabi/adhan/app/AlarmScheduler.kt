@@ -37,6 +37,7 @@ object AlarmScheduler {
 
     private const val REQ_MIDNIGHT_RESET = 9900
     private const val REQ_REAL_TEST_BASE = 9500
+    private const val SHOW_INTENT_REQ_OFFSET = 500_000
     private const val DAYS_AHEAD = 7
 
     private val PRAYERS = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
@@ -456,7 +457,7 @@ object AlarmScheduler {
             val showIntent = Intent(context, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
-            val showPi = PendingIntent.getActivity(context, reqCode, showIntent, pendingFlags())
+            val showPi = PendingIntent.getActivity(context, SHOW_INTENT_REQ_OFFSET + reqCode, showIntent, pendingFlags())
             am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
