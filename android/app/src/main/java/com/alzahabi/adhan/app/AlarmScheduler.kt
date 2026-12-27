@@ -87,7 +87,7 @@ object AlarmScheduler {
                 Log.w(TAG, "Skipping: no saved location yet.")
                 return
             }
-            if (forceCancelOld) cancelAll(appCtx)
+            if (forceCancelOld) cancelAllLocked(appCtx)
 
             val now = System.currentTimeMillis()
             val planned = mutableListOf<PlannedAlarm>()
@@ -196,7 +196,8 @@ object AlarmScheduler {
 
             if (am != null) {
                 for (item in planned) {
-                    if (scheduleExactAlarm(appCtx, am, item, false)) bookedCount++
+                    val booked = scheduleExactAlarm(appCtx, am, item, false)
+                    if (booked) bookedCount++
                     registry.put(JSONObject().apply {
                         put("reqCode", item.reqCode)
                         put("tag", item.tag)
@@ -210,6 +211,7 @@ object AlarmScheduler {
                         put("voiceName", AdhanVoiceCatalog.resolveVoiceName(item.type, item.voiceId))
                         put("audioUrl", item.audioUrl)
                         put("useAlarmClock", true)
+                        put("bookedInSystem", booked)
                     })
                 }
                 scheduleMidnightReset(appCtx, am)
@@ -232,7 +234,12 @@ object AlarmScheduler {
 
     @JvmStatic
     fun cancelAll(context: Context) {
-        val appCtx = context.applicationContext
+        synchronized(this) {
+            cancelAllLocked(context.applicationContext)
+        }
+    }
+
+    private fun cancelAllLocked(appCtx: Context) {
         val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val prefs = NativeSettingsStore.prefs(appCtx)
         val raw = prefs.getString(KEY_BOOKED_REGISTRY_JSON, "[]") ?: "[]"
@@ -363,7 +370,7 @@ object AlarmScheduler {
                     put("triggerAtMs", triggerAtMs)
                     put("voiceName", obj.optString("voiceName", ""))
                     put("useAlarmClock", true)
-                    put("bookedInSystem", checkPendingIntentExists(appCtx, reqCode))
+                    put("bookedInSystem", obj.optBoolean("bookedInSystem", true) && checkPendingIntentExists(appCtx, reqCode))
                 })
                 count++
             }
