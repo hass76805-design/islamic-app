@@ -168,7 +168,7 @@ public class AzanService extends Service {
                         if ("adhan".equals(type)) {
                             postPostAdhanDuaNotification(prayerName);
                         }
-                        mainHandler.postDelayed(this::finishServiceGracefully, 1_500L);
+                        mainHandler.postDelayed(this::finishServiceGracefully, 2_000L);
                     } catch (Throwable t) {
                         Log.e(TAG, "onAudioFinished cleanup failed", t);
                         finishServiceGracefully();
