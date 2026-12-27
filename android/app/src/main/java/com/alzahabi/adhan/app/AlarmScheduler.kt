@@ -1,4 +1,4 @@
-package com.alzahabi.adhan.app;
+package com.alzahabi.adhan.app
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -568,6 +568,28 @@ object AlarmScheduler {
             set(Calendar.MILLISECOND, 0)
         }
         return cal.timeInMillis
+    }
+
+    @JvmStatic
+    fun scheduleExactAlarm(context: Context, reqCode: Int, triggerAtMs: Long, intent: Intent): Boolean {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        val pi = PendingIntent.getBroadcast(context, reqCode, intent, flags)
+        return try {
+            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && canExact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            }
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed scheduling snooze alarm", t)
+            false
+        }
     }
 
     private fun scheduleExactAlarm(
