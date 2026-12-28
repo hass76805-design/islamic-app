@@ -364,7 +364,7 @@ export interface AppSettings {
   preferredPreAdhanSound: string;
   preferredTawasih: string;
   preferredEidTakbeer: string;
-  preferredFridayKahf: string;
+  preferredFridayKahf?: string;
   perPrayerAdhan: PerPrayerAdhanMap;
   enabledPrayers: PerPrayerEnabledMap;
   perPrayerAlertMode?: PerPrayerAlertModeMap;
@@ -377,9 +377,12 @@ export interface AppSettings {
   customIshaAngle?: number;
   prayerOffsets: PrayerOffsets;
   ramadanCannonEnabled: boolean;
+  suhoorEnabled?: boolean;
+  suhoorMinutesBeforeFajr?: number;
   fajrTawasihEnabled: boolean;
+  fajrTawasihMinutesBeforeFajr?: number;
   eidTakbeeratEnabled: boolean;
-  fridayKahfReminder: boolean;
+  fridayKahfReminder?: boolean;
   postPrayerAzkarEnabled: boolean;
   backgroundAlertsEnabled: boolean;
   lockScreenKeepAlive?: boolean;

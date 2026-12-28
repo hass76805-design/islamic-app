@@ -83,11 +83,35 @@ function resolveAvatarSrc(key: string): string | null {
   if (k.includes('نعينع')) return SHEIKH_IMAGE_MAP.naina;
   if (k.includes('جليل')) return SHEIKH_IMAGE_MAP.jalil;
   if (k.includes('قطامي')) return SHEIKH_IMAGE_MAP.qatami;
-  if (k.includes('ملا') || k.includes('علي أحمد')) return SHEIKH_IMAGE_MAP.mulla;
+  if (k.includes('ملا') || k.includes('علي أحمد') || k.includes('الحرم المكي') || k.includes('مكة')) return SHEIKH_IMAGE_MAP.mulla;
   if (k.includes('الشعراوي')) return SHEIKH_IMAGE_MAP.shaarawy;
   if (k.includes('العوضي')) return SHEIKH_IMAGE_MAP.alawadi;
   if (k.includes('السويدان')) return SHEIKH_IMAGE_MAP.suwaidan;
-  if (k.includes('نقشبندي')) return SHEIKH_IMAGE_MAP.naqshabandi;
+  if (k.includes('نقشبندي') || k.includes('النقشبندي')) return SHEIKH_IMAGE_MAP.naqshabandi;
+  if (k.includes('شريم')) return SHEIKH_IMAGE_MAP.shuraim;
+  if (k.includes('حذيفي')) return SHEIKH_IMAGE_MAP.hudhaify;
+  if (k.includes('مصطفى إسماعيل') || k.includes('مصطفى اسماعيل')) return SHEIKH_IMAGE_MAP.mustafa_ismail;
+  if (k.includes('طبلاوي')) return SHEIKH_IMAGE_MAP.tablawi;
+  if (k.includes('بنا')) return SHEIKH_IMAGE_MAP.banna;
+  if (k.includes('شاطري')) return SHEIKH_IMAGE_MAP.shatri;
+  if (k.includes('عجمي')) return SHEIKH_IMAGE_MAP.ajamy;
+  if (k.includes('أيوب') || k.includes('ايوب')) return SHEIKH_IMAGE_MAP.ayyub;
+  if (k.includes('جبريل')) return SHEIKH_IMAGE_MAP.jibreel;
+  if (k.includes('رفاعي')) return SHEIKH_IMAGE_MAP.rifai;
+  if (k.includes('جهني')) return SHEIKH_IMAGE_MAP.juhany;
+  if (k.includes('بدير')) return SHEIKH_IMAGE_MAP.budair;
+  if (k.includes('قاسم')) return SHEIKH_IMAGE_MAP.qasim;
+  if (k.includes('لحيدان')) return SHEIKH_IMAGE_MAP.luhaidan;
+  if (k.includes('إدريس') || k.includes('ادريس') || k.includes('أبكر')) return SHEIKH_IMAGE_MAP.idrees;
+  if (k.includes('عباد')) return SHEIKH_IMAGE_MAP.abbad;
+  if (k.includes('بوخاطر')) return SHEIKH_IMAGE_MAP.bukhatir;
+  if (k.includes('كلباني')) return SHEIKH_IMAGE_MAP.kalbani;
+  if (k.includes('بصفر')) return SHEIKH_IMAGE_MAP.basfar;
+  if (k.includes('مطرود')) return SHEIKH_IMAGE_MAP.matroud;
+  if (k.includes('علي جابر')) return SHEIKH_IMAGE_MAP.alijaber;
+  if (k.includes('قحطاني')) return SHEIKH_IMAGE_MAP.qahtani;
+  if (k.includes('الثبيتي')) return SHEIKH_IMAGE_MAP.thubayti;
+  if (k.includes('العفاسي')) return SHEIKH_IMAGE_MAP.alafasy;
   return null;
 }
 
@@ -97,6 +121,9 @@ export const SheikhAvatar: React.FC<SheikhAvatarProps> = ({
   size = 'md',
 }) => {
   const [hasError, setHasError] = React.useState(false);
+  React.useEffect(() => {
+    setHasError(false);
+  }, [nameOrId]);
   const src = resolveAvatarSrc(nameOrId);
 
   const sizeClasses = {

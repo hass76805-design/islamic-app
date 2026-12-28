@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.InstallSourceInfo;
 import android.database.Cursor;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -31,9 +33,12 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -50,6 +55,7 @@ public class AppUpdaterPlugin extends Plugin {
     private static final String KEY_DOWNLOAD_VERSION_CODE = "active_download_version_code";
     private static final String KEY_LAST_CHECK_TIME = "last_check_time";
     private static final String KEY_DISMISSED_VERSION = "dismissed_version_code";
+    private static final String KEY_DISMISSED_DATE = "dismissed_date";
     private static final String KEY_LAST_UPDATED_VERSION_CODE = "last_updated_version_code";
 
     private static final ExecutorService NETWORK_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -100,11 +106,30 @@ public class AppUpdaterPlugin extends Plugin {
         try { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return ctx.getPackageManager().canRequestPackageInstalls(); } catch (Exception ignored) {}
         return true;
     }
+    public static boolean isGooglePlayInstall(Context ctx) {
+        if (!BuildConfig.ENABLE_IN_APP_UPDATER) return true;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            String installer = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                InstallSourceInfo info = pm.getInstallSourceInfo(ctx.getPackageName());
+                if (info != null) installer = info.getInstallingPackageName();
+            } else {
+                installer = pm.getInstallerPackageName(ctx.getPackageName());
+            }
+            return "com.android.vending".equals(installer);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
     private String resolveDefaultUpdateUrl(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
         String custom = prefs.getString(KEY_CUSTOM_UPDATE_URL, "");
         if (custom != null && !custom.trim().isEmpty()) return custom.trim();
         if (BuildConfig.UPDATE_JSON_URL != null && !BuildConfig.UPDATE_JSON_URL.trim().isEmpty()) return BuildConfig.UPDATE_JSON_URL.trim();
+        if (BuildConfig.GITHUB_REPO_SLUG != null && !BuildConfig.GITHUB_REPO_SLUG.trim().isEmpty()) {
+            return "https://raw.githubusercontent.com/" + BuildConfig.GITHUB_REPO_SLUG.trim() + "/main/version.json";
+        }
         if (BuildConfig.UPDATE_FALLBACK_URL != null && !BuildConfig.UPDATE_FALLBACK_URL.trim().isEmpty()) return BuildConfig.UPDATE_FALLBACK_URL.trim();
         return "";
     }
@@ -168,6 +193,7 @@ public class AppUpdaterPlugin extends Plugin {
         ret.put("justUpdated", justUpdated);
         ret.put("previousVersionCode", previousCode);
         ret.put("networkTransport", resolveNetworkTransport(ctx));
+        ret.put("isGooglePlay", isGooglePlayInstall(ctx));
         call.resolve(ret);
     }
 
@@ -181,30 +207,70 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod public void dismissUpdate(PluginCall call) {
-        // Session dismissal is handled in UI so "بعدين" skips this launch only and re-prompts next launch.
-        JSObject ret = new JSObject(); ret.put("dismissed", true); call.resolve(ret);
+        long code = call.getInt("versionCode", 0);
+        Context ctx = getContext().getApplicationContext();
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_DISMISSED_DATE, today).putLong(KEY_DISMISSED_VERSION, code).apply();
+        JSObject ret = new JSObject();
+        ret.put("dismissed", true);
+        ret.put("dismissedDate", today);
+        call.resolve(ret);
     }
 
     @PluginMethod public void checkForUpdate(PluginCall call) {
         Context appCtx = getContext().getApplicationContext();
         String requestedUrl = call.getString("updateUrl", "");
+        boolean forceCheck = Boolean.TRUE.equals(call.getBoolean("force", false));
         long currentCode = getCurrentVersionCode(appCtx);
         String currentName = getCurrentVersionName(appCtx);
         SharedPreferences prefs = appCtx.getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE);
+
+        // Google Play policy compliance: self-updating from outside Google Play is prohibited in Play builds
+        if (isGooglePlayInstall(appCtx)) {
+            JSObject ret = new JSObject();
+            ret.put("configured", true);
+            ret.put("updateAvailable", false);
+            ret.put("isGooglePlay", true);
+            ret.put("currentVersionCode", currentCode);
+            ret.put("currentVersionName", currentName);
+            ret.put("latestVersionCode", currentCode);
+            ret.put("latestVersionName", currentName);
+            ret.put("apkUrl", "");
+            ret.put("changelog", "يتم تحديث التطبيق تلقائيًا عبر متجر Google Play");
+            ret.put("releaseNotes", "يتم تحديث التطبيق تلقائيًا عبر متجر Google Play");
+            ret.put("canInstallPackages", false);
+            ret.put("networkTransport", resolveNetworkTransport(appCtx));
+            call.resolve(ret);
+            return;
+        }
 
         Set<String> candidateSet = new LinkedHashSet<>();
         if (requestedUrl != null && !requestedUrl.trim().isEmpty()) candidateSet.add(requestedUrl.trim());
         String customUrl = prefs.getString(KEY_CUSTOM_UPDATE_URL, "");
         if (customUrl != null && !customUrl.trim().isEmpty()) candidateSet.add(customUrl.trim());
         if (BuildConfig.UPDATE_JSON_URL != null && !BuildConfig.UPDATE_JSON_URL.trim().isEmpty()) candidateSet.add(BuildConfig.UPDATE_JSON_URL.trim());
+
+        // Auto-check GitHub Raw URL for version.json and update.json if repository slug is set
+        if (BuildConfig.GITHUB_REPO_SLUG != null && !BuildConfig.GITHUB_REPO_SLUG.trim().isEmpty()) {
+            String slug = BuildConfig.GITHUB_REPO_SLUG.trim();
+            candidateSet.add("https://raw.githubusercontent.com/" + slug + "/main/version.json");
+            candidateSet.add("https://raw.githubusercontent.com/" + slug + "/main/update.json");
+            candidateSet.add("https://raw.githubusercontent.com/" + slug + "/master/version.json");
+        }
+
         if (BuildConfig.UPDATE_FALLBACK_URL != null && !BuildConfig.UPDATE_FALLBACK_URL.trim().isEmpty()) candidateSet.add(BuildConfig.UPDATE_FALLBACK_URL.trim());
         List<String> candidates = new ArrayList<>(candidateSet);
         if (candidates.isEmpty()) {
             JSObject ret = new JSObject(); ret.put("updateAvailable", false); ret.put("configured", false);
             ret.put("currentVersionCode", currentCode); ret.put("currentVersionName", currentName);
             ret.put("latestVersionCode", currentCode); ret.put("latestVersionName", currentName);
-            ret.put("apkUrl", ""); ret.put("changelog", ""); call.resolve(ret); return;
+            ret.put("apkUrl", ""); ret.put("changelog", ""); ret.put("releaseNotes", ""); call.resolve(ret); return;
         }
+
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        String lastDismissedDate = prefs.getString(KEY_DISMISSED_DATE, "");
+        boolean wasDismissedToday = todayDate.equals(lastDismissedDate);
 
         NETWORK_EXECUTOR.execute(() -> {
             JSONObject parsed = null; String successUrl = ""; String lastError = "";
@@ -215,9 +281,13 @@ public class AppUpdaterPlugin extends Plugin {
                     String cacheBuster = (baseUrl.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
                     URL url = new URL(baseUrl + cacheBuster);
                     conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(true); conn.setConnectTimeout(12_000); conn.setReadTimeout(15_000);
-                    conn.setUseCaches(false); conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
-                    conn.setRequestProperty("Pragma", "no-cache"); conn.setRequestProperty("User-Agent", "AlZahabiAdhanUpdater/" + currentCode);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(6_000);
+                    conn.setReadTimeout(8_000);
+                    conn.setUseCaches(false);
+                    conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+                    conn.setRequestProperty("Pragma", "no-cache");
+                    conn.setRequestProperty("User-Agent", "AlZahabiAdhanUpdater/" + currentCode);
                     int code = conn.getResponseCode();
                     if (code >= 200 && code < 300) {
                         StringBuilder sb = new StringBuilder();
@@ -225,25 +295,72 @@ public class AppUpdaterPlugin extends Plugin {
                             String line; while ((line = reader.readLine()) != null) sb.append(line);
                         }
                         JSONObject candidateJson = new JSONObject(sb.toString().trim());
-                        if (candidateJson.has("latestVersionCode") && candidateJson.has("apkUrl")) { parsed = candidateJson; successUrl = baseUrl; break; }
+                        boolean hasCode = candidateJson.has("versionCode") || candidateJson.has("latestVersionCode");
+                        boolean hasUrl = candidateJson.has("apkUrl") || candidateJson.has("downloadUrl");
+                        if (hasCode && hasUrl) {
+                            parsed = candidateJson;
+                            successUrl = baseUrl;
+                            break;
+                        }
                     } else lastError = "HTTP " + code;
-                } catch (Exception e) { lastError = e.getMessage() != null ? e.getMessage() : "network_error"; }
-                finally { if (conn != null) conn.disconnect(); }
+                } catch (Exception e) {
+                    lastError = e.getMessage() != null ? e.getMessage() : "network_error";
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
             }
-            if (parsed == null) { call.reject(lastError.isEmpty() ? "تعذر الوصول إلى ملف التحديثات" : lastError); return; }
-            // FIX: save check time only on success
+
+            if (parsed == null) {
+                call.reject(lastError.isEmpty() ? "تعذر الوصول إلى ملف التحديثات" : lastError);
+                return;
+            }
+
             prefs.edit().putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis()).apply();
-            long latestCode = parsed.optLong("latestVersionCode", -1L);
-            String latestName = parsed.optString("latestVersionName", String.valueOf(Math.max(latestCode, currentCode)));
-            String apkUrl = parsed.optString("apkUrl", "").trim();
-            if (apkUrl.contains("OWNER/REPO") && BuildConfig.GITHUB_REPO_SLUG != null && !BuildConfig.GITHUB_REPO_SLUG.isEmpty()) apkUrl = apkUrl.replace("OWNER/REPO", BuildConfig.GITHUB_REPO_SLUG);
-            String changelog = parsed.optString("changelog", "");
-            boolean updateAvailable = latestCode > 0L && latestCode > currentCode && !apkUrl.isEmpty();
+
+            long latestCode = -1L;
+            if (parsed.has("versionCode")) latestCode = parsed.optLong("versionCode", -1L);
+            else if (parsed.has("latestVersionCode")) latestCode = parsed.optLong("latestVersionCode", -1L);
+
+            String latestName = "";
+            if (parsed.has("versionName")) latestName = parsed.optString("versionName", "");
+            else if (parsed.has("latestVersionName")) latestName = parsed.optString("latestVersionName", "");
+            if (latestName.isEmpty() && latestCode > 0) latestName = String.valueOf(latestCode);
+
+            String apkUrl = "";
+            if (parsed.has("apkUrl")) apkUrl = parsed.optString("apkUrl", "").trim();
+            else if (parsed.has("downloadUrl")) apkUrl = parsed.optString("downloadUrl", "").trim();
+
+            if (apkUrl.contains("OWNER/REPO") && BuildConfig.GITHUB_REPO_SLUG != null && !BuildConfig.GITHUB_REPO_SLUG.isEmpty()) {
+                apkUrl = apkUrl.replace("OWNER/REPO", BuildConfig.GITHUB_REPO_SLUG.trim());
+            }
+
+            String changelog = "";
+            if (parsed.has("releaseNotes")) changelog = parsed.optString("releaseNotes", "");
+            else if (parsed.has("changelog")) changelog = parsed.optString("changelog", "");
+
+            boolean forceUpdate = parsed.has("forceUpdate")
+                ? parsed.optBoolean("forceUpdate", false)
+                : parsed.optBoolean("isForced", false);
+
+            boolean hasNewerVersion = latestCode > 0L && latestCode > currentCode && !apkUrl.isEmpty();
+            boolean throttled = wasDismissedToday && !forceCheck && !forceUpdate;
+            boolean updateAvailable = hasNewerVersion && !throttled;
+
             JSObject ret = new JSObject();
-            ret.put("configured", true); ret.put("updateAvailable", updateAvailable);
-            ret.put("currentVersionCode", currentCode); ret.put("currentVersionName", currentName);
-            ret.put("latestVersionCode", latestCode); ret.put("latestVersionName", latestName);
-            ret.put("apkUrl", apkUrl); ret.put("changelog", changelog); ret.put("sourceUrl", successUrl);
+            ret.put("configured", true);
+            ret.put("updateAvailable", updateAvailable);
+            ret.put("hasNewerVersion", hasNewerVersion);
+            ret.put("throttled", throttled);
+            ret.put("forceUpdate", forceUpdate);
+            ret.put("isGooglePlay", false);
+            ret.put("currentVersionCode", currentCode);
+            ret.put("currentVersionName", currentName);
+            ret.put("latestVersionCode", latestCode);
+            ret.put("latestVersionName", latestName);
+            ret.put("apkUrl", apkUrl);
+            ret.put("changelog", changelog);
+            ret.put("releaseNotes", changelog);
+            ret.put("sourceUrl", successUrl);
             ret.put("canInstallPackages", canInstallPackages(appCtx));
             ret.put("networkTransport", resolveNetworkTransport(appCtx));
             call.resolve(ret);

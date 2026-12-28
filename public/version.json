@@ -1,0 +1,7 @@
+{
+  "versionCode": 6,
+  "versionName": "1.5",
+  "apkUrl": "https://github.com/OWNER/REPO/releases/latest/download/alzahabi-adhan.apk",
+  "releaseNotes": "تحديث نظام الأذان والمواقيت بدقة كاملة بدون إنترنت، وتفعيل التحديث التلقائي المباشر من GitHub مع الحفاظ على كافة البيانات والإعدادات.",
+  "forceUpdate": false
+}

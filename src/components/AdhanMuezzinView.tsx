@@ -2,11 +2,13 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowLeft,
   BellRing,
+  Calendar,
   Check,
   ChevronDown,
   Clock,
   Cloud,
   Download,
+  Flame,
   MapPin,
   Moon,
   Navigation,
@@ -26,10 +28,12 @@ import {findNearestCity, PRESET_CITIES} from '../data/cities';
 import {
   ADHAN_VOICES_30,
   DOWNLOADABLE_ADHAN_VOICES_20,
+  EID_TAKBEERAT_VOICES_3,
   IQAMAH_VOICES_10,
   OFFLINE_ADHAN_VOICES_10,
-  PRE_ADHAN_VOICES_5,
+  PRE_ADHAN_VOICES_10,
   QIYAM_VOICES_5,
+  TAWASIH_NAQSHABANDI,
   resolveAdhanVoiceById,
   resolveIqamahVoiceById,
   resolvePostAdhanDuaVoiceById,
@@ -58,9 +62,8 @@ import {
   UserLocation,
 } from '../types';
 import {AppAudioManager, registerExclusiveAudio} from '../utils/audioFocus';
-import {NativeAlarmDiagnosticsPanel} from './NativeAlarmDiagnosticsPanel';
 import {useHardwareBack} from '../utils/backNavigation';
-import {getHijriParts} from '../utils/hijri';
+import {getEidStatus, getHijriParts, isRamadanMonth} from '../utils/hijri';
 import {
   detectRuntimePlatform,
   launchNativeAlertPreview,
@@ -103,6 +106,7 @@ import {
 import {AdhanFullScreen} from './AdhanFullScreen';
 import {AdhanLiveModal} from './AdhanLiveModal';
 import {CompactPermissionsBox} from './CompactPermissionsBox';
+import {SheikhAvatar} from './SheikhAvatar';
 
 interface AdhanMuezzinViewProps {
   now: Date;
@@ -385,6 +389,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   const [iqamahVoiceModalOpen, setIqamahVoiceModalOpen] = useState(false);
   const [preAdhanVoiceModalOpen, setPreAdhanVoiceModalOpen] = useState(false);
   const [qiyamVoiceModalOpen, setQiyamVoiceModalOpen] = useState(false);
+  const [ramadanModalOpen, setRamadanModalOpen] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
   const [voiceSearch, setVoiceSearch] = useState('');
@@ -464,6 +469,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   useHardwareBack(iqamahVoiceModalOpen, () => setIqamahVoiceModalOpen(false));
   useHardwareBack(preAdhanVoiceModalOpen, () => setPreAdhanVoiceModalOpen(false));
   useHardwareBack(qiyamVoiceModalOpen, () => setQiyamVoiceModalOpen(false));
+  useHardwareBack(ramadanModalOpen, () => setRamadanModalOpen(false));
   useHardwareBack(cityPickerOpen, () => setCityPickerOpen(false));
   useHardwareBack(showSettingsGuide, () => setShowSettingsGuide(false));
   useHardwareBack(
@@ -472,6 +478,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       !iqamahVoiceModalOpen &&
       !preAdhanVoiceModalOpen &&
       !qiyamVoiceModalOpen &&
+      !ramadanModalOpen &&
       !cityPickerOpen &&
       !showSettingsGuide,
     () => setSubScreen('main'),
@@ -526,6 +533,12 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   const preAdhanMinutes = settings.preAdhanMinutes ?? 10;
   const qiyamEnabled = settings.qiyamEnabled ?? true;
   const qiyamTimeMode = settings.qiyamTimeMode || '10pm';
+  const fajrTawasihEnabled = Boolean(settings.fajrTawasihEnabled);
+  const fajrTawasihMinutes = Math.max(5, Math.min(90, settings.fajrTawasihMinutesBeforeFajr ?? 30));
+  const suhoorEnabled = Boolean(settings.suhoorEnabled);
+  const suhoorMinutes = Math.max(15, Math.min(120, settings.suhoorMinutesBeforeFajr ?? 45));
+  const eidTakbeeratEnabled = Boolean(settings.eidTakbeeratEnabled);
+  const ramadanCannonEnabled = Boolean(settings.ramadanCannonEnabled);
   const autoLocationEnabled = settings.autoLocationEnabled ?? location.isGps;
 
   const selectedAdhanVoice = useMemo(
@@ -583,6 +596,8 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
   );
 
   const hijri = useMemo(() => getHijriParts(now), [now]);
+  const isRamadanNow = useMemo(() => isRamadanMonth(now), [now]);
+  const eidStatus = useMemo(() => getEidStatus(now), [now]);
   const clockParts = useMemo(() => {
     if (timeFormat === '24') {
       const c24 = formatClock24(now);
@@ -648,48 +663,28 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
       : str;
   }, [qiyamComputedDate, qiyamTimeMode, timeFormat]);
 
-  const sevenDailyItems = useMemo(() => {
-    const nowMs = now.getTime();
-    return SEVEN_DAILY_SLOTS.map((slot) => {
-      if (slot.key === 'qiyam') {
-        const formatted =
-          timeFormat === '24'
-            ? formatTime24(qiyamComputedDate)
-            : formatTime12(qiyamComputedDate).replace(/\s*[صم]$/, '');
-        return {
-          ...slot,
-          trackKey: null as TrackablePrayer | null,
-          sheikhLabelAr: '',
-          subtitleAr:
-            qiyamTimeMode === 'before_fajr'
-              ? 'قبل الفجر بـ ٣٠ دقيقة'
-              : qiyamTimeMode === '2am'
-                ? 'الساعة ٢:٠٠ ليلاً'
-                : 'الساعة ١٠:٠٠ مساءً',
-          formatted,
-          isNext: qiyamEnabled && Math.abs(qiyamComputedDate.getTime() - nowMs) < 30 * 60 * 1000,
-          isEnabled: qiyamEnabled,
-        };
-      }
-      if (slot.key === 'sunrise') {
-        const found = hasValidLocation
-          ? dailyData.schedule.find((s) => s.key === 'sunrise')
-          : undefined;
-        const mode = settings.perPrayerAlertMode?.sunrise || 'silent';
-        return {
-          ...slot,
-          trackKey: null as TrackablePrayer | null,
-          sheikhLabelAr: '',
-          formatted: found
-            ? timeFormat === '24'
-              ? formatTime24(found.time)
-              : formatTime12(found.time).replace(/\s*[صم]$/, '')
-            : '--:--',
-          isNext: Boolean(found?.isNext),
-          isEnabled: mode !== 'off',
-        };
-      }
-      const trackKey = slot.key as TrackablePrayer;
+  const fajrTimeItem = useMemo(
+    () => (hasValidLocation ? dailyData.schedule.find((s) => s.key === 'fajr') : undefined),
+    [hasValidLocation, dailyData.schedule],
+  );
+
+  const fajrTawasihTimeLabel = useMemo(() => {
+    if (!fajrTimeItem) return `قبل الفجر بـ ${fajrTawasihMinutes} دقيقة`;
+    const dt = new Date(fajrTimeItem.time.getTime() - fajrTawasihMinutes * 60 * 1000);
+    const str = timeFormat === '24' ? formatTime24(dt) : formatTime12(dt);
+    return `${str} (قبل الفجر بـ ${fajrTawasihMinutes} د)`;
+  }, [fajrTimeItem, fajrTawasihMinutes, timeFormat]);
+
+  const suhoorTimeLabel = useMemo(() => {
+    if (!fajrTimeItem) return `قبل الفجر بـ ${suhoorMinutes} دقيقة`;
+    const dt = new Date(fajrTimeItem.time.getTime() - suhoorMinutes * 60 * 1000);
+    const str = timeFormat === '24' ? formatTime24(dt) : formatTime12(dt);
+    return `${str} (قبل الفجر بـ ${suhoorMinutes} د)`;
+  }, [fajrTimeItem, suhoorMinutes, timeFormat]);
+
+  const fiveDailyItems = useMemo(() => {
+    return FARD_PRAYERS_ORDER.map((prayer) => {
+      const trackKey = prayer.key;
       const found = hasValidLocation
         ? dailyData.schedule.find((s) => s.key === trackKey)
         : undefined;
@@ -700,9 +695,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
         settings.perPrayerAdhan?.[trackKey] || settings.preferredAdhan,
       );
       return {
-        ...slot,
-        trackKey,
+        key: trackKey,
+        nameAr: prayer.nameAr,
         sheikhLabelAr: getShortVoiceLabel(prayerVoice),
+        sheikhNameFull: prayerVoice.muezzinAr,
         formatted: found
           ? timeFormat === '24'
             ? formatTime24(found.time)
@@ -720,10 +716,6 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
     settings.perPrayerAdhan,
     settings.preferredAdhan,
     timeFormat,
-    qiyamComputedDate,
-    qiyamTimeMode,
-    qiyamEnabled,
-    now,
   ]);
 
   const nextPrayerInfo = useMemo(() => {
@@ -1392,88 +1384,56 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </button>
           </div>
 
-          {/* ==================== 7 TIMES HEADER ==================== */}
+          {/* ==================== 5 FARD PRAYERS HEADER ==================== */}
           <div className="flex items-center justify-between px-1 pt-1">
             <h2 className="text-[20px] font-extrabold text-[#F6D365]">
-              مواقيت اليوم السبعة
+              مواقيت الصلاة
             </h2>
             <span className="text-xs font-bold text-[#E6DFC8]/85">
-              تفعيل التنبيه
+              اضغط للتفعيل أو الإيقاف
             </span>
           </div>
 
-          {/* ==================== 7 TIMES LIST (FAJR, SUNRISE, DHUHR, ASR, MAGHRIB, ISHA, QIYAM) ==================== */}
+          {/* ==================== 5 FARD PRAYERS ONLY (NO EXTRA CARDS BELOW) ==================== */}
           <div className="space-y-2.5">
-            {sevenDailyItems.map((item) => (
+            {fiveDailyItems.map((item) => (
               <div
                 key={item.key}
-                className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-all ${
+                role="button"
+                tabIndex={0}
+                onClick={() => handleToggleSlot(item.key)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleToggleSlot(item.key);
+                  }
+                }}
+                aria-pressed={item.isEnabled}
+                aria-label={`${item.nameAr} — ${item.isEnabled ? 'مفعّل' : 'متوقف'}`}
+                className={`flex cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3.5 py-3 transition-all active:scale-[0.99] ${
                   item.isNext
                     ? 'border-[#F6D365]/85 bg-[#153B2D] shadow-[0_0_16px_rgba(246,211,101,0.14)]'
-                    : 'border-[#C9A227]/45 bg-[#113125]/95'
+                    : item.isEnabled
+                      ? 'border-[#C9A227]/45 bg-[#113125]/95'
+                      : 'border-[#C9A227]/20 bg-[#0B2119]/80 opacity-75'
                 }`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (item.key === 'sunrise') {
-                        setStatusToast(
-                          `وقت الشروق اليوم في ${location.city}: ${item.formatted}`,
-                        );
-                        return;
-                      }
-                      if (item.key === 'qiyam') {
-                        void openUnifiedEventScreen('qiyam', 'قيام الليل', selectedQiyamVoice);
-                        return;
-                      }
-                      const trackKey = item.key as TrackablePrayer;
-                      void openUnifiedEventScreen(
-                        'adhan',
-                        `صلاة ${item.nameAr}`,
-                        resolveAdhanVoiceById(
-                          settings.perPrayerAdhan?.[trackKey] ||
-                            settings.preferredAdhan,
-                        ),
-                        trackKey,
-                      );
-                    }}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-right active:opacity-80"
-                  >
-                    <PrayerRowIcon prayer={item.key} />
-                    <div className="min-w-0">
-                      <span className="block truncate text-[18px] font-extrabold text-white">
-                        {item.nameAr}
-                      </span>
-                      {item.trackKey ? (
-                        <span className="block truncate text-[11px] font-bold text-[#FCE38A]/85">
-                          الشيخ: {item.sheikhLabelAr}
-                        </span>
-                      ) : (
-                        item.subtitleAr && (
-                          <span className="block truncate text-[11px] font-semibold text-[#D6CEB8]/80">
-                            {item.subtitleAr}
-                          </span>
-                        )
-                      )}
-                    </div>
-                  </button>
+                  <PrayerRowIcon prayer={item.key} />
+                  <div className="min-w-0">
+                    <span className="block truncate text-[18px] font-extrabold text-white">
+                      {item.nameAr}
+                    </span>
+                    <span className="block truncate text-[11px] font-bold text-[#FCE38A]/85">
+                      {item.isEnabled ? 'التنبيه مفعّل' : 'التنبيه متوقف'}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  {item.trackKey && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVoiceModalTarget(item.trackKey!);
-                        setVoiceSearch('');
-                        setVoiceModalOpen(true);
-                      }}
-                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#C9A227]/55 bg-[#0C241B] px-2 py-1 text-[10px] font-extrabold text-[#F6D365] active:scale-95"
-                    >
-                      <span>تغيير الشيخ</span>
-                    </button>
-                  )}
+                <div
+                  className="flex shrink-0 items-center gap-2.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <span
                     dir="ltr"
                     className="font-mono-num text-[17px] font-extrabold text-white"
@@ -1488,219 +1448,6 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 </div>
               </div>
             ))}
-          </div>
-
-          {/* ==================== UNIFIED EVENT SCREEN LAUNCHERS (SAME SCREEN AS REAL ALARM) ==================== */}
-          <section className="rounded-2xl border border-[#C9A227]/45 bg-[#102E23]/90 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-extrabold text-[#F6D365]">
-                شاشات التجربة الموحدة (نفس الشاشة الحقيقية)
-              </h3>
-              <span className="text-[10px] font-semibold text-[#D6CEB8]/75">
-                تفتح بنفس شاشة المنبه
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void openUnifiedEventScreen(
-                    'pre-adhan',
-                    `صلاة ${nextPrayerInfo.nameAr}`,
-                    selectedPreAdhanVoice,
-                    nextPrayerInfo.key,
-                  )
-                }
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
-              >
-                <BellRing className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>تجربة التنبيه</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleTryAdhan}
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
-              >
-                <Volume2 className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>تجربة الأذان</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void openUnifiedEventScreen(
-                    'iqamah',
-                    `صلاة ${nextPrayerInfo.nameAr}`,
-                    selectedIqamahVoice,
-                    nextPrayerInfo.key,
-                  )
-                }
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
-              >
-                <Clock className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>تجربة الإقامة</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void openUnifiedEventScreen(
-                    'post-adhan-dua',
-                    `صلاة ${nextPrayerInfo.nameAr}`,
-                    selectedDuaVoice,
-                    nextPrayerInfo.key,
-                  )
-                }
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>تجربة الدعاء</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void openUnifiedEventScreen(
-                    'qiyam',
-                    'قيام الليل',
-                    selectedQiyamVoice,
-                  )
-                }
-                className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2.5 text-xs font-bold text-[#FCE38A] active:scale-95"
-              >
-                <Moon className="h-3.5 w-3.5 text-[#F6D365]" />
-                <span>تجربة قيام الليل</span>
-              </button>
-            </div>
-
-            {/* Eid Takbeerat, Iftar Cannon, Fajr Tawasih inside Adhan Tab */}
-            <div className="border-t border-[#C9A227]/25 pt-2.5">
-              <p className="mb-2 text-[11px] font-extrabold text-[#F6D365]">
-                المناسبات والتنبيهات الإسلامية (شاشة + صوت)
-              </p>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void openUnifiedEventScreen('eid', 'تكبيرات العيد')}
-                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
-                >
-                  تكبيرات العيد
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openUnifiedEventScreen('tawasih', 'تواشيح الفجر')}
-                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
-                >
-                  تواشيح الفجر
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openUnifiedEventScreen('iftar', 'مدفع الإفطار')}
-                  className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#C9A227]/45 bg-[#0C241B] px-2 text-[11px] font-bold text-[#FCE38A] active:scale-95"
-                >
-                  مدفع الإفطار
-                </button>
-              </div>
-              <p className="mt-1.5 text-[10px] leading-relaxed text-[#D6CEB8]/70">
-                ملاحظة: «مدفع الإفطار» يستخدم صوت تكبير بديل مدمج لعدم توفر ملف صوت مدفع داخل التطبيق.
-              </p>
-            </div>
-
-            {/* Real 1-Minute AlarmManager Test */}
-            <div className="border-t border-[#C9A227]/25 pt-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-extrabold text-[#F6D365]">
-                  اختبار منبه حقيقي بعد دقيقة (AlarmManager)
-                </p>
-                <select
-                  value={realTestType}
-                  onChange={(e) => setRealTestType(e.target.value as UnifiedAlertEventType)}
-                  aria-label="اختر نوع المنبه للتجربة الحقيقية"
-                  className="rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2 py-1 text-[10px] font-bold text-[#FCE38A] focus:outline-none"
-                >
-                  <option value="adhan">الأذان</option>
-                  <option value="pre-adhan">تنبيه قبل الأذان</option>
-                  <option value="iqamah">الإقامة</option>
-                  <option value="post-adhan-dua">دعاء بعد الأذان</option>
-                  <option value="qiyam">قيام الليل</option>
-                  <option value="eid">تكبيرات العيد</option>
-                  <option value="tawasih">تواشيح الفجر</option>
-                  <option value="iftar">مدفع الإفطار</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                disabled={realTestBusy}
-                onClick={() => void handleScheduleRealOneMinuteTest()}
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#F6D365]/75 bg-[#153D2E] px-3 text-xs font-extrabold text-[#F6D365] active:scale-95 disabled:opacity-60"
-              >
-                <BellRing className="h-3.5 w-3.5" />
-                <span>
-                  {realTestBusy
-                    ? 'جاري جدولة المنبه الحقيقي...'
-                    : 'تجربة منبه حقيقي بعد دقيقة (اقفل التطبيق والشاشة)'}
-                </span>
-              </button>
-              {realTestScheduledAt && (
-                <p className="text-center text-[10px] font-bold text-emerald-300">
-                  تم الجدولة الساعة {new Date(realTestScheduledAt).toLocaleTimeString('ar-EG')} — أغلق التطبيق واقفل الهاتف الآن.
-                </p>
-              )}
-            </div>
-          </section>
-
-          <NativeAlarmDiagnosticsPanel />
-
-          {/* ==================== 3 ACTION BUTTONS BELOW PRAYERS ==================== */}
-          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
-            <button
-              type="button"
-              disabled={activating}
-              onClick={() => void handleActivateAdhanButton()}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-[#FCE38A] bg-gradient-to-l from-[#F6D365] via-[#E5BA4A] to-[#D4A738] px-3 py-2.5 text-sm font-extrabold text-[#0B231A] shadow-[0_8px_22px_rgba(212,167,56,0.28)] transition active:scale-[0.98] disabled:opacity-70"
-            >
-              <span>
-                {activating
-                  ? 'جاري طلب الأذونات...'
-                  : 'تشغيل الأذان'}
-              </span>
-              {settings.adhanEnabled &&
-                permSnapshot?.notifications.granted && (
-                  <Check className="h-4 w-4 shrink-0" />
-                )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleIqamah20}
-              aria-pressed={iqamahEnabled}
-              className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-sm font-extrabold transition active:scale-[0.98] ${
-                iqamahEnabled
-                  ? 'border-[#F6D365] bg-[#174231] text-[#F6D365]'
-                  : 'border-[#C9A227]/45 bg-[#102C21] text-[#E6DFC8]/80'
-              }`}
-            >
-              <span>الإقامة بعد {iqamahMinutes} دقيقة</span>
-              {iqamahEnabled && <Check className="h-4 w-4 shrink-0" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleQiyam}
-              aria-pressed={qiyamEnabled}
-              className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-sm font-extrabold transition active:scale-[0.98] ${
-                qiyamEnabled
-                  ? 'border-[#F6D365] bg-[#174231] text-[#F6D365]'
-                  : 'border-[#C9A227]/45 bg-[#102C21] text-[#E6DFC8]/80'
-              }`}
-            >
-              <span>
-                قيام الليل{' '}
-                {qiyamTimeMode === '2am'
-                  ? '2:00 ص'
-                  : qiyamTimeMode === 'before_fajr'
-                    ? 'قبل الفجر'
-                    : '10:00 م'}
-              </span>
-              {qiyamEnabled && <Check className="h-4 w-4 shrink-0" />}
-            </button>
           </div>
         </div>
       ) : (
@@ -1754,10 +1501,11 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                   setVoiceSearch('');
                   setVoiceModalOpen(true);
                 }}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border border-[#C9A227]/75 bg-[#0C241B] px-3.5 py-1.5 text-xs font-extrabold text-[#F6D365] transition active:scale-95"
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#C9A227]/75 bg-[#0C241B] py-1 pl-3 pr-1.5 text-xs font-extrabold text-[#F6D365] transition active:scale-95"
               >
-                <ChevronDown className="h-4 w-4 shrink-0" />
+                <SheikhAvatar nameOrId={selectedAdhanVoice.muezzinAr} size="sm" />
                 <span>{getShortVoiceLabel(selectedAdhanVoice)}</span>
+                <ChevronDown className="h-4 w-4 shrink-0" />
               </button>
             </div>
 
@@ -1782,13 +1530,16 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                       key={prayer.key}
                       className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/35 bg-[#0C241B] px-3 py-2"
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-white">
-                          صلاة {prayer.nameAr}
-                        </p>
-                        <p className="truncate text-[11px] font-semibold text-[#FCE38A]/85">
-                          {prayerVoice.muezzinAr}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <SheikhAvatar nameOrId={prayerVoice.muezzinAr} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-white">
+                            صلاة {prayer.nameAr}
+                          </p>
+                          <p className="truncate text-[11px] font-semibold text-[#FCE38A]/85">
+                            {prayerVoice.muezzinAr}
+                          </p>
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1858,7 +1609,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                     onClick={() => setPreAdhanVoiceModalOpen(true)}
                     className="rounded-lg border border-[#C9A227]/50 bg-[#0C241B] px-2.5 py-1 text-[11px] font-bold text-[#F6D365]"
                   >
-                    صوت التنبيه (٥ شيوخ)
+                    صوت التنبيه ({PRE_ADHAN_VOICES_10.length} أصوات)
                   </button>
                 </div>
               )}
@@ -2295,6 +2046,163 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             </div>
           </section>
 
+          {/* Card 8: Ramadan & Eid Settings Button (Combines Suhoor, Iftar, Ramadan Cannon, Eid Takbeerat) */}
+          <section className="rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
+            <button
+              type="button"
+              onClick={() => setRamadanModalOpen(true)}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#F6D365]/60 bg-gradient-to-l from-[#184433] to-[#0E2A20] px-4 py-3.5 text-right transition active:scale-[0.98]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F6D365]/70 bg-[#0B231A] text-[#F6D365]">
+                  <Flame className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[#F6D365]">
+                    إعداد شهر رمضان
+                  </p>
+                  <p className="truncate text-[11px] text-[#D6CEB8]/85">
+                    السحور · الإفطار · مدفع رمضان · تكبيرات العيد
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg border border-[#C9A227]/50 bg-[#0B231A] px-2.5 py-1 text-[11px] font-extrabold text-[#FCE38A]">
+                فتح
+              </span>
+            </button>
+          </section>
+
+          {/* Card 9: Fajr Tawashih (Computed before Fajr, inline voice picker when enabled) */}
+          <section className="space-y-3 rounded-2xl border border-[#C9A227]/60 bg-[#102E23]/95 p-3.5 shadow-lg">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <SheikhAvatar nameOrId="الشيخ سيد النقشبندي" size="md" />
+                <div className="min-w-0">
+                  <h2 className="text-base font-extrabold text-[#F6D365]">
+                    تواشيح الفجر
+                  </h2>
+                  <p className="truncate text-[11px] text-[#D6CEB8]/85">
+                    {fajrTawasihEnabled ? fajrTawasihTimeLabel : 'ابتهالات الشيخ النقشبندي قبل الفجر'}
+                  </p>
+                </div>
+              </div>
+              <GoldSwitch
+                checked={fajrTawasihEnabled}
+                onChange={() =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    fajrTawasihEnabled: !prev.fajrTawasihEnabled,
+                    fajrTawasihMinutesBeforeFajr:
+                      prev.fajrTawasihMinutesBeforeFajr ?? 30,
+                  }))
+                }
+                ariaLabel="تفعيل أو إيقاف تواشيح الفجر"
+              />
+            </div>
+
+            {fajrTawasihEnabled && (
+              <div className="space-y-2.5 border-t border-[#C9A227]/25 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-[#FCE38A]">
+                    موعد التشغيل قبل الفجر:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {[15, 20, 30, 45].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            fajrTawasihMinutesBeforeFajr: m,
+                          }))
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          fajrTawasihMinutes === m
+                            ? 'border-[#F6D365] bg-[#F6D365] text-[#0B231A]'
+                            : 'border-[#C9A227]/40 bg-[#0C241B] text-[#E6DFC8]'
+                        }`}
+                      >
+                        {m} د
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {TAWASIH_NAQSHABANDI.map((item) => {
+                    const isSelected = settings.preferredTawasih === item.id;
+                    const isPlayingThis = playingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
+                          isSelected
+                            ? 'border-[#F6D365] bg-[#164030]'
+                            : 'border-[#C9A227]/35 bg-[#0C241B]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              preferredTawasih: item.id,
+                              fajrTawasihEnabled: true,
+                            }))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
+                        >
+                          <SheikhAvatar nameOrId={item.reciterAr} size="sm" />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-extrabold text-white">
+                              {item.titleAr}
+                            </p>
+                            <p className="truncate text-[10px] text-[#FCE38A]/85">
+                              {item.reciterAr} · متاح أوفلاين ✓
+                            </p>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void toggleVoicePreview(
+                                {
+                                  id: item.id,
+                                  nameAr: item.titleAr,
+                                  muezzinAr: item.reciterAr,
+                                  locationAr: 'مصر',
+                                  descAr: '',
+                                  url: item.url,
+                                  fallbackUrl: item.url,
+                                },
+                                adhanVolume,
+                              )
+                            }
+                            aria-label="استماع"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C9A227]/50 bg-[#0B2219] text-[#F6D365]"
+                          >
+                            {isPlayingThis ? (
+                              <Pause className="h-3.5 w-3.5" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          {isSelected && (
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F6D365] text-[#0B231A]">
+                              <Check className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* Save Button */}
           <button
             type="button"
@@ -2443,14 +2351,17 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         <button
                           type="button"
                           onClick={() => applySelectedAdhanVoice(voice)}
-                          className="min-w-0 flex-1 text-right"
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                         >
-                          <p className="truncate text-sm font-extrabold text-white">
-                            {voice.nameAr}
-                          </p>
-                          <p className="truncate text-[11px] font-semibold text-amber-300">
-                            صوت مخصص من الهاتف · {voice.estimatedMb ?? 0.5} ميجا
-                          </p>
+                          <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-extrabold text-white">
+                              {voice.nameAr}
+                            </p>
+                            <p className="truncate text-[11px] font-semibold text-amber-300">
+                              صوت مخصص من الهاتف · {voice.estimatedMb ?? 0.5} ميجا
+                            </p>
+                          </div>
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -2510,14 +2421,17 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         <button
                           type="button"
                           onClick={() => applySelectedAdhanVoice(voice)}
-                          className="min-w-0 flex-1 text-right"
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                         >
-                          <p className="truncate text-sm font-extrabold text-white">
-                            {voice.nameAr}
-                          </p>
-                          <p className="truncate text-[11px] font-semibold text-emerald-300/90">
-                            متاح أوفلاين ✓ · {voice.estimatedMb ?? 0.5} ميجا
-                          </p>
+                          <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-extrabold text-white">
+                              {voice.nameAr}
+                            </p>
+                            <p className="truncate text-[11px] font-semibold text-emerald-300/90">
+                              متاح أوفلاين ✓ · {voice.estimatedMb ?? 0.5} ميجا
+                            </p>
+                          </div>
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -2587,25 +2501,28 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                               }
                               applySelectedAdhanVoice(voice);
                             }}
-                            className="min-w-0 flex-1 text-right"
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                           >
-                            <p className="truncate text-sm font-extrabold text-white">
-                              {voice.nameAr}
-                            </p>
-                            <p className="flex items-center gap-1.5 truncate text-[11px]">
-                              {offlineReady ? (
-                                <span className="font-semibold text-emerald-300">
-                                  متاح أوفلاين ✓
-                                </span>
-                              ) : (
-                                <span className="flex items-center gap-1 text-[#D6CEB8]/80">
-                                  <Cloud className="h-3 w-3 text-[#F6D365]" />
-                                  <span>
-                                    سحابي · {voice.estimatedMb ?? 1.5} ميجا
+                            <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-extrabold text-white">
+                                {voice.nameAr}
+                              </p>
+                              <p className="flex items-center gap-1.5 truncate text-[11px]">
+                                {offlineReady ? (
+                                  <span className="font-semibold text-emerald-300">
+                                    متاح أوفلاين ✓
                                   </span>
-                                </span>
-                              )}
-                            </p>
+                                ) : (
+                                  <span className="flex items-center gap-1 text-[#D6CEB8]/80">
+                                    <Cloud className="h-3 w-3 text-[#F6D365]" />
+                                    <span>
+                                      سحابي · {voice.estimatedMb ?? 1.5} ميجا
+                                    </span>
+                                  </span>
+                                )}
+                              </p>
+                            </div>
                           </button>
 
                           <div className="flex shrink-0 items-center gap-1.5">
@@ -2716,10 +2633,10 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#C9A227]/30 px-4 py-3">
               <div>
                 <h3 className="text-base font-extrabold text-[#F6D365]">
-                  أصوات تنبيه ما قبل الأذان (٥ أصوات أوفلاين)
+                  أصوات تنبيه ما قبل الأذان ({PRE_ADHAN_VOICES_10.length} أصوات أوفلاين)
                 </h3>
                 <p className="text-[10px] text-[#D6CEB8]/75">
-                  أصوات مشايخ حقيقية مدمجة بدون نت
+                  جميع تنبيهات قبل الصلاة مدمجة هنا وتعمل بدون نت
                 </p>
               </div>
               <button
@@ -2824,7 +2741,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 </div>
               )}
 
-              {PRE_ADHAN_VOICES_5.map((voice) => {
+              {PRE_ADHAN_VOICES_10.map((voice) => {
                 const isSelected = selectedPreAdhanVoice.id === voice.id;
                 const isPlayingThis = playingId === voice.id;
                 return (
@@ -2842,18 +2759,22 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         onUpdateSettings((prev) => ({
                           ...prev,
                           preferredPreAdhanSound: voice.id,
+                          preAdhanEnabled: true,
                         }));
                         stopPreviewAudio();
                         setPreAdhanVoiceModalOpen(false);
                       }}
-                      className="min-w-0 flex-1 text-right"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                     >
-                      <p className="truncate text-sm font-extrabold text-white">
-                        {voice.nameAr}
-                      </p>
-                      <p className="truncate text-[11px] font-semibold text-emerald-300/90">
-                        {voice.muezzinAr} · متاح أوفلاين ✓
-                      </p>
+                      <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-white">
+                          {voice.nameAr}
+                        </p>
+                        <p className="truncate text-[11px] font-semibold text-emerald-300/90">
+                          {voice.muezzinAr} · متاح أوفلاين ✓
+                        </p>
+                      </div>
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -2949,22 +2870,25 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                           stopPreviewAudio();
                           setQiyamVoiceModalOpen(false);
                         }}
-                        className="min-w-0 flex-1 text-right"
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                       >
-                        <p className="truncate text-sm font-extrabold text-white">
-                          {voice.nameAr}
-                        </p>
-                        <p className="truncate text-[11px] font-semibold">
-                          {offlineReady ? (
-                            <span className="text-emerald-300">
-                              {voice.muezzinAr} · متاح أوفلاين ✓
-                            </span>
-                          ) : (
-                            <span className="text-[#D6CEB8]/80">
-                              {voice.muezzinAr} · سحابي ({voice.estimatedMb ?? 3.5} ميجا)
-                            </span>
-                          )}
-                        </p>
+                        <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-extrabold text-white">
+                            {voice.nameAr}
+                          </p>
+                          <p className="truncate text-[11px] font-semibold">
+                            {offlineReady ? (
+                              <span className="text-emerald-300">
+                                {voice.muezzinAr} · متاح أوفلاين ✓
+                              </span>
+                            ) : (
+                              <span className="text-[#D6CEB8]/80">
+                                {voice.muezzinAr} · سحابي ({voice.estimatedMb ?? 3.5} ميجا)
+                              </span>
+                            )}
+                          </p>
+                        </div>
                       </button>
 
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -3100,14 +3024,17 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                         stopPreviewAudio();
                         setIqamahVoiceModalOpen(false);
                       }}
-                      className="min-w-0 flex-1 text-right"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
                     >
-                      <p className="truncate text-sm font-extrabold text-white">
-                        {voice.nameAr}
-                      </p>
-                      <p className="truncate text-[11px] text-[#D6CEB8]/80">
-                        {voice.muezzinAr}
-                      </p>
+                      <SheikhAvatar nameOrId={voice.muezzinAr} size="md" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-white">
+                          {voice.nameAr}
+                        </p>
+                        <p className="truncate text-[11px] text-[#D6CEB8]/80">
+                          {voice.muezzinAr}
+                        </p>
+                      </div>
                     </button>
 
                     <button
@@ -3127,6 +3054,253 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== RAMADAN & EID SETTINGS MODAL ==================== */}
+      {ramadanModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="إعداد شهر رمضان"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-3 sm:items-center"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#C9A227] bg-[#0D271E] text-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#C9A227]/30 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-5 w-5 text-[#F6D365]" />
+                <div>
+                  <h3 className="text-base font-extrabold text-[#F6D365]">
+                    إعداد شهر رمضان
+                  </h3>
+                  <p className="text-[10px] text-[#D6CEB8]/80">
+                    السحور · الإفطار · مدفع رمضان · تكبيرات العيد
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  stopPreviewAudio();
+                  setRamadanModalOpen(false);
+                }}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#C9A227]/40 text-[#F6D365]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+              {/* 1) Suhoor Alert */}
+              <div className="space-y-2.5 rounded-2xl border border-[#C9A227]/45 bg-[#102E23] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-white">
+                      تفعيل تنبيه السحور
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#D6CEB8]/85">
+                      {suhoorEnabled
+                        ? `يعمل في رمضان: ${suhoorTimeLabel}`
+                        : 'تنبيه قبل أذان الفجر خلال شهر رمضان المبارك'}
+                    </p>
+                  </div>
+                  <GoldSwitch
+                    checked={suhoorEnabled}
+                    onChange={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        suhoorEnabled: !prev.suhoorEnabled,
+                        suhoorMinutesBeforeFajr:
+                          prev.suhoorMinutesBeforeFajr ?? 45,
+                      }))
+                    }
+                    ariaLabel="تفعيل أو إيقاف تنبيه السحور"
+                  />
+                </div>
+                {suhoorEnabled && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#C9A227]/20 pt-2">
+                    <span className="text-[11px] font-bold text-[#FCE38A]">
+                      قبل أذان الفجر بـ:
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {[30, 45, 60, 90].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              suhoorMinutesBeforeFajr: m,
+                            }))
+                          }
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                            suhoorMinutes === m
+                              ? 'border-[#F6D365] bg-[#F6D365] text-[#0B231A]'
+                              : 'border-[#C9A227]/40 bg-[#0C241B] text-[#E6DFC8]'
+                          }`}
+                        >
+                          {m} د
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2) Ramadan Cannon & Iftar */}
+              <div className="space-y-2.5 rounded-2xl border border-[#C9A227]/45 bg-[#102E23] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-white">
+                      تفعيل تنبيه مدفع رمضان والإفطار
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#D6CEB8]/85">
+                      ينطلق تلقائياً وقت أذان المغرب طوال شهر رمضان
+                    </p>
+                  </div>
+                  <GoldSwitch
+                    checked={ramadanCannonEnabled}
+                    onChange={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        ramadanCannonEnabled: !prev.ramadanCannonEnabled,
+                      }))
+                    }
+                    ariaLabel="تفعيل أو إيقاف مدفع رمضان والإفطار"
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-[#C9A227]/25 bg-[#0C241B] px-3 py-2 text-[11px]">
+                  <span className="font-bold text-[#E6DFC8]">حالة الشهر الحالي:</span>
+                  <span
+                    className={`rounded-lg px-2 py-0.5 font-extrabold ${
+                      isRamadanNow
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {isRamadanNow ? 'رمضان المبارك 🌙' : 'خارج رمضان'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void openUnifiedEventScreen('iftar', 'مدفع الإفطار')}
+                  className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/50 bg-[#0C241B] text-xs font-bold text-[#FCE38A] active:scale-95"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>تجربة تنبيه الإفطار</span>
+                </button>
+              </div>
+
+              {/* 3) Eid Takbeerat (strictly scheduled on actual Eid days) */}
+              <div className="space-y-2.5 rounded-2xl border border-[#C9A227]/45 bg-[#102E23] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-white">
+                      تفعيل تكبيرات العيد
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#D6CEB8]/85">
+                      {eidStatus.detailAr}
+                    </p>
+                  </div>
+                  <GoldSwitch
+                    checked={eidTakbeeratEnabled}
+                    onChange={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        eidTakbeeratEnabled: !prev.eidTakbeeratEnabled,
+                      }))
+                    }
+                    ariaLabel="تفعيل أو إيقاف تكبيرات العيد"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-[#C9A227]/25 bg-[#0C241B] px-3 py-2 text-[11px]">
+                  <span className="font-bold text-[#E6DFC8]">التقويم الهجري:</span>
+                  <span
+                    className={`rounded-lg px-2 py-0.5 font-extrabold ${
+                      eidStatus.isEid
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {eidStatus.labelAr}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  {EID_TAKBEERAT_VOICES_3.map((item) => {
+                    const isSelected = settings.preferredEidTakbeer === item.id;
+                    const isPlayingThis = playingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
+                          isSelected
+                            ? 'border-[#F6D365] bg-[#164030]'
+                            : 'border-[#C9A227]/35 bg-[#0C241B]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              preferredEidTakbeer: item.id,
+                              eidTakbeeratEnabled: true,
+                            }))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-right"
+                        >
+                          <SheikhAvatar nameOrId={item.reciterAr} size="sm" />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-extrabold text-white">
+                              {item.titleAr}
+                            </p>
+                            <p className="truncate text-[10px] text-[#FCE38A]/85">
+                              {item.reciterAr} · متاح أوفلاين ✓
+                            </p>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void toggleVoicePreview(
+                                {
+                                  id: item.id,
+                                  nameAr: item.titleAr,
+                                  muezzinAr: item.reciterAr,
+                                  locationAr: 'مكة المكرمة',
+                                  descAr: '',
+                                  url: item.url,
+                                  fallbackUrl: item.url,
+                                },
+                                adhanVolume,
+                              )
+                            }
+                            aria-label="استماع"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C9A227]/50 bg-[#0B2219] text-[#F6D365]"
+                          >
+                            {isPlayingThis ? (
+                              <Pause className="h-3.5 w-3.5" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          {isSelected && (
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F6D365] text-[#0B231A]">
+                              <Check className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </div>

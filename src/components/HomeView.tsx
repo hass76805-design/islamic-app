@@ -339,7 +339,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     {
       id: 'adhan',
       titleAr: 'المؤذن الإلكتروني',
-      subtitleAr: 'الأذان التلقائي · الخلفية · معاينة الفيديو',
+      subtitleAr: 'الأذان التلقائي · الأصوات · إعدادات رمضان',
       badgeAr: '10 أوفلاين',
       icon: <BellRing className="h-5 w-5" />,
       accent: 'gold',
@@ -351,15 +351,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onNavigateTab('adhan');
         }
       },
-    },
-    {
-      id: 'audio_sections',
-      titleAr: 'الصوتيات الإسلامية',
-      subtitleAr: 'الأذان · العيد · الكهف · التواشيح · التنبيهات',
-      badgeAr: 'أوفلاين ✓',
-      icon: <AudioLines className="h-5 w-5" />,
-      accent: 'gold',
-      onClick: () => onOpenMoreSubPage('audio_sections'),
     },
     {
       id: 'quran_audio',

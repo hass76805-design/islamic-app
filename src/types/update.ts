@@ -18,17 +18,22 @@ export interface AppVersionInfo {
   networkTransport?: NetworkTransportKind;
   justUpdated?: boolean;
   previousVersionCode?: number;
+  isGooglePlay?: boolean;
 }
 
 export interface UpdateCheckResult {
   configured: boolean;
   updateAvailable: boolean;
+  hasNewerVersion?: boolean;
   currentVersionCode: number;
   currentVersionName: string;
   latestVersionCode: number;
   latestVersionName: string;
   apkUrl: string;
   changelog: string;
+  releaseNotes?: string;
+  forceUpdate?: boolean;
+  isGooglePlay?: boolean;
   sourceUrl?: string;
   canInstallPackages?: boolean;
   networkTransport?: NetworkTransportKind;

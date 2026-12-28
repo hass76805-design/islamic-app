@@ -17,7 +17,6 @@ import {
   CatalogAudioEntry,
   EID_TAKBEERAT_CATALOG,
   FAJR_TAWASIH_CATALOG,
-  FRIDAY_KAHF_CATALOG,
   IFTAR_CANNON_CATALOG,
   PRE_PRAYER_ALERTS_CATALOG,
   QIYAM_CATALOG,
@@ -35,7 +34,6 @@ type AudioSectionTab =
   | 'adhan'
   | 'iftar_cannon'
   | 'eid_takbeerat'
-  | 'friday_kahf'
   | 'fajr_tawasih'
   | 'pre_prayer'
   | 'qiyam';
@@ -48,7 +46,6 @@ const SECTION_TABS: Array<{
   {id: 'adhan', labelAr: 'أصوات الأذان', icon: <Volume2 className="h-4 w-4" />},
   {id: 'iftar_cannon', labelAr: 'مدفع الإفطار', icon: <Flame className="h-4 w-4" />},
   {id: 'eid_takbeerat', labelAr: 'تكبيرات العيد', icon: <Sparkles className="h-4 w-4" />},
-  {id: 'friday_kahf', labelAr: 'سورة الكهف', icon: <BookOpen className="h-4 w-4" />},
   {id: 'fajr_tawasih', labelAr: 'تواشيح الفجر', icon: <Moon className="h-4 w-4" />},
   {id: 'pre_prayer', labelAr: 'تنبيهات قبل الصلاة', icon: <BellRing className="h-4 w-4" />},
   {id: 'qiyam', labelAr: 'قيام الليل', icon: <Moon className="h-4 w-4" />},
@@ -350,24 +347,6 @@ export const IslamicAudioSectionsView: React.FC<
                   eidTakbeeratEnabled: true,
                 })),
               'التكبير المفضل',
-            ),
-          )}
-        </div>
-      )}
-
-      {activeTab === 'friday_kahf' && (
-        <div className="space-y-2.5">
-          {FRIDAY_KAHF_CATALOG.map((entry) =>
-            renderEntryCard(
-              entry,
-              settings.preferredFridayKahf === entry.id,
-              () =>
-                onUpdateSettings((s) => ({
-                  ...s,
-                  preferredFridayKahf: entry.id,
-                  fridayKahfReminder: true,
-                })),
-              'المختار للجمعة',
             ),
           )}
         </div>

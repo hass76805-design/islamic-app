@@ -36,12 +36,13 @@ import {INITIAL_QURAN_SEED} from './data/initialSeedData';
 import {findNearestCity} from './data/cities';
 import {
   ADHAN_VOICES_30,
-  FRIDAY_KAHF_VOICES_3,
+  EID_TAKBEERAT_VOICES_3,
   IQAMAH_VOICES_10,
   MUEZZIN_POPUP_VOICES_5,
   POST_ADHAN_DUA,
   POST_ADHAN_DUA_VOICES_10,
   PRE_ADHAN_VOICES_10,
+  TAWASIH_NAQSHABANDI,
   QIYAM_VOICES_5,
   getPreAdhanAudioUrl,
   resolveAdhanVoiceById,
@@ -81,7 +82,7 @@ import {
   pushNavigationState,
   setRootBackHandler,
 } from './utils/backNavigation';
-import {getDateKey, getHijriParts} from './utils/hijri';
+import {getDateKey, getEidStatus, getHijriParts} from './utils/hijri';
 import {
   BackgroundOfflineProgress,
   cancelFullOfflineBackgroundDownload,
@@ -121,6 +122,7 @@ import {
   checkForAppUpdate,
   CURRENT_WEB_VERSION_CODE,
   CURRENT_WEB_VERSION_NAME,
+  dismissAppUpdate,
   getApkDownloadStatus,
   getAppVersionInfo,
   installDownloadedApk,
@@ -343,9 +345,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   customIshaAngle: 17.5,
   prayerOffsets: {...DEFAULT_PRAYER_OFFSETS},
   ramadanCannonEnabled: true,
+  suhoorEnabled: false,
+  suhoorMinutesBeforeFajr: 45,
   fajrTawasihEnabled: false,
+  fajrTawasihMinutesBeforeFajr: 30,
   eidTakbeeratEnabled: false,
-  fridayKahfReminder: true,
+  fridayKahfReminder: false,
   postPrayerAzkarEnabled: true,
   backgroundAlertsEnabled: true,
   lockScreenKeepAlive: true,
@@ -767,12 +772,13 @@ function AppContent({
       }
       autoUpdateCheckedRef.current = true;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      void checkForAppUpdate({force: true})
+      void checkForAppUpdate({force: false})
         .then((res) => {
           if (!active || updatePromptHandledThisLaunch) return;
           if (
             res.updateAvailable &&
-            res.latestVersionCode > res.currentVersionCode
+            res.latestVersionCode > res.currentVersionCode &&
+            !res.isGooglePlay
           ) {
             setAvailableUpdate(res);
           }
@@ -795,8 +801,12 @@ function AppContent({
     setManualUpdateNotice(null);
     setUpdateError(null);
     try {
-      const res = await checkForAppUpdate();
-      if (
+      const res = await checkForAppUpdate({force: true});
+      if (res.isGooglePlay) {
+        setManualUpdateNotice(
+          `التطبيق يعمل بنسخة متجر Google Play ويتم تحديثه تلقائيًا بأمان عبر المتجر (v${res.currentVersionName} · كود ${res.currentVersionCode}) ✓`,
+        );
+      } else if (
         res.updateAvailable &&
         res.latestVersionCode > res.currentVersionCode
       ) {
@@ -807,7 +817,7 @@ function AppContent({
         );
       } else if (!res.configured) {
         setManualUpdateNotice(
-          'أدخل رابط update.json على GitHub أو حدّث التطبيق عبر GitHub Release ليتم الفحص.',
+          'أدخل رابط version.json على GitHub أو حدّث التطبيق عبر GitHub Release ليتم الفحص.',
         );
       } else {
         setManualUpdateNotice(
@@ -1844,9 +1854,12 @@ function AppContent({
       0,
       Math.min(1, (settings.iqamahVolume ?? 100) / 100),
     );
-    const activeKahfVoice =
-      FRIDAY_KAHF_VOICES_3.find((k) => k.id === settings.preferredFridayKahf) ||
-      FRIDAY_KAHF_VOICES_3[0];
+    const activeTawasihVoice =
+      TAWASIH_NAQSHABANDI.find((t) => t.id === settings.preferredTawasih) ||
+      TAWASIH_NAQSHABANDI[0];
+    const activeEidVoice =
+      EID_TAKBEERAT_VOICES_3.find((e) => e.id === settings.preferredEidTakbeer) ||
+      EID_TAKBEERAT_VOICES_3[0];
 
     const alerts: Array<{
       tag: string;
@@ -2058,21 +2071,77 @@ function AppContent({
         }
       }
 
-      // Friday Surah Al-Kahf reminder at 09:30 AM
-      if (settings.fridayKahfReminder && targetDate.getDay() === 5) {
-        const kahfTime = new Date(targetDate);
-        kahfTime.setHours(9, 30, 0, 0);
-        if (kahfTime.getTime() > nowMs) {
+      const targetHijri = getHijriParts(targetDate);
+      const targetFajrItem = schedule.find((s) => s.key === 'fajr');
+
+      // Fajr Tawashih at its real computed time before Fajr
+      if (settings.fajrTawasihEnabled && targetFajrItem && activeTawasihVoice) {
+        const tawasihMin = Math.max(
+          5,
+          Math.min(90, settings.fajrTawasihMinutesBeforeFajr ?? 30),
+        );
+        const tawasihTs = targetFajrItem.time.getTime() - tawasihMin * 60 * 1000;
+        if (tawasihTs > nowMs) {
           alerts.push({
-            tag: `kahf-${dayKey}`,
-            title: 'جمعة مباركة — سورة الكهف',
-            body: `تلاوة سورة الكهف (${activeKahfVoice.reciterAr})`,
-            prayerName: 'سورة الكهف',
-            voiceId: activeKahfVoice.id,
-            timestamp: kahfTime.getTime(),
-            audioUrl: activeKahfVoice.url,
-            type: 'kahf',
+            tag: `tawasih-${dayKey}`,
+            title: `تواشيح الفجر — ${activeTawasihVoice.reciterAr}`,
+            body: `قبل أذان الفجر بـ ${tawasihMin} دقيقة — ${activeTawasihVoice.titleAr}`,
+            prayerName: 'تواشيح الفجر',
+            voiceId: activeTawasihVoice.id,
+            timestamp: tawasihTs,
+            audioUrl: activeTawasihVoice.url,
+            type: 'tawasih',
+            dateKey: dayKey,
+            prayerKey: 'fajr',
+            volume: adhanVolRatio,
           });
+        }
+      }
+
+      // Ramadan Suhoor reminder (computed relative to Fajr, ONLY during Ramadan)
+      if (settings.suhoorEnabled && targetHijri.month === 9 && targetFajrItem) {
+        const suhoorMin = Math.max(
+          15,
+          Math.min(120, settings.suhoorMinutesBeforeFajr ?? 45),
+        );
+        const suhoorTs = targetFajrItem.time.getTime() - suhoorMin * 60 * 1000;
+        if (suhoorTs > nowMs) {
+          alerts.push({
+            tag: `suhoor-${dayKey}`,
+            title: 'تنبيه السحور — رمضان مبارك',
+            body: `تبقى ${suhoorMin} دقيقة على أذان الفجر — تسحروا فإن في السحور بركة`,
+            prayerName: 'السحور',
+            voiceId: 'pre-istighfar',
+            timestamp: suhoorTs,
+            audioUrl: '/audio/pre-istighfar.mp3',
+            type: 'pre-adhan',
+            dateKey: dayKey,
+            prayerKey: 'fajr',
+            volume: adhanVolRatio,
+          });
+        }
+      }
+
+      // Eid Takbeerat (ONLY on actual Eid days: 1–3 Shawwal and 10–13 Dhu al-Hijjah)
+      if (settings.eidTakbeeratEnabled && activeEidVoice) {
+        const eidStatus = getEidStatus(targetDate);
+        if (eidStatus.isEid) {
+          const eidTime = new Date(targetDate);
+          eidTime.setHours(6, 30, 0, 0);
+          if (eidTime.getTime() > nowMs) {
+            alerts.push({
+              tag: `eid-${dayKey}`,
+              title: `${eidStatus.labelAr} — تكبيرات العيد`,
+              body: activeEidVoice.titleAr,
+              prayerName: 'تكبيرات العيد',
+              voiceId: activeEidVoice.id,
+              timestamp: eidTime.getTime(),
+              audioUrl: activeEidVoice.url,
+              type: 'eid',
+              dateKey: dayKey,
+              volume: adhanVolRatio,
+            });
+          }
         }
       }
     }
@@ -2235,10 +2304,11 @@ function AppContent({
     settings.perPrayerAdhan,
     settings.preferredTawasih,
     settings.preferredEidTakbeer,
-    settings.preferredFridayKahf,
     settings.fajrTawasihEnabled,
+    settings.fajrTawasihMinutesBeforeFajr,
+    settings.suhoorEnabled,
+    settings.suhoorMinutesBeforeFajr,
     settings.postPrayerAzkarEnabled,
-    settings.fridayKahfReminder,
     settings.eidTakbeeratEnabled,
     settings.salawatReminderEnabled,
     settings.salawatIntervalMinutes,
@@ -2307,9 +2377,12 @@ function AppContent({
       5,
       settings.postAdhanDuaDelaySeconds ?? 135,
     );
-    const activeKahfVoice =
-      FRIDAY_KAHF_VOICES_3.find((v) => v.id === settings.preferredFridayKahf) ||
-      FRIDAY_KAHF_VOICES_3[0];
+    const activeTawasihVoice =
+      TAWASIH_NAQSHABANDI.find((v) => v.id === settings.preferredTawasih) ||
+      TAWASIH_NAQSHABANDI[0];
+    const activeEidVoice =
+      EID_TAKBEERAT_VOICES_3.find((v) => v.id === settings.preferredEidTakbeer) ||
+      EID_TAKBEERAT_VOICES_3[0];
 
     // Only trigger audio for alerts actually occurring live after app launch (no launch-time catch-up chatter)
     const isDueWithinWindow = (targetSec: number, windowSec = 90) =>
@@ -2580,20 +2653,101 @@ function AppContent({
       }
     }
 
+    const fajrTodayForExtras = schedule.find((s) => s.key === 'fajr');
+
+    // Live Fajr Tawashih trigger (computed before Fajr)
     if (
       settings.adhanEnabled &&
-      settings.fridayKahfReminder &&
-      now.getDay() === 5 &&
-      now.getHours() >= 9
+      settings.fajrTawasihEnabled &&
+      fajrTodayForExtras &&
+      activeTawasihVoice
     ) {
-      const kahfKey = `kahf-${todayStr}`;
-      if (!triggeredAlertsRef.current.has(kahfKey)) {
-        triggeredAlertsRef.current.add(kahfKey);
+      const tawasihMin = Math.max(
+        5,
+        Math.min(90, settings.fajrTawasihMinutesBeforeFajr ?? 30),
+      );
+      const tawasihSec = Math.floor(
+        (fajrTodayForExtras.time.getTime() - tawasihMin * 60 * 1000) / 1000,
+      );
+      const tawasihKey = `tawasih-${todayStr}-${tawasihMin}`;
+      if (
+        isDueWithinWindow(tawasihSec, 300) &&
+        !triggeredAlertsRef.current.has(tawasihKey)
+      ) {
+        markAlertHandled(tawasihKey);
+        showSystemNotification(
+          `تواشيح الفجر — ${activeTawasihVoice.reciterAr}`,
+          `قبل أذان الفجر بـ ${tawasihMin} دقيقة — ${activeTawasihVoice.titleAr}`,
+          tawasihKey,
+        );
         setAdhanBanner({
-          text: `جمعة مباركة — سورة الكهف (${activeKahfVoice.reciterAr})`,
-          actionLabel: 'استماع لسورة الكهف',
-          onAction: () => playManagedAudio(activeKahfVoice.url),
+          text: `تواشيح الفجر (${activeTawasihVoice.titleAr})`,
+          actionLabel: 'استماع',
+          onAction: () => playManagedAudio(activeTawasihVoice.url),
         });
+        if (!getIsAdhanPlaying()) {
+          playManagedAudio(activeTawasihVoice.url);
+        }
+      }
+    }
+
+    // Live Ramadan Suhoor trigger (ONLY during Ramadan, computed before Fajr)
+    if (
+      settings.adhanEnabled &&
+      settings.suhoorEnabled &&
+      hijri.month === 9 &&
+      fajrTodayForExtras
+    ) {
+      const suhoorMin = Math.max(
+        15,
+        Math.min(120, settings.suhoorMinutesBeforeFajr ?? 45),
+      );
+      const suhoorSec = Math.floor(
+        (fajrTodayForExtras.time.getTime() - suhoorMin * 60 * 1000) / 1000,
+      );
+      const suhoorKey = `suhoor-${todayStr}-${suhoorMin}`;
+      if (
+        isDueWithinWindow(suhoorSec, 300) &&
+        !triggeredAlertsRef.current.has(suhoorKey)
+      ) {
+        markAlertHandled(suhoorKey);
+        showSystemNotification(
+          'تنبيه السحور — رمضان مبارك',
+          `تبقى ${suhoorMin} دقيقة على أذان الفجر — تسحروا فإن في السحور بركة`,
+          suhoorKey,
+        );
+        setAdhanBanner({
+          text: `وقت السحور — متبقي ${suhoorMin} دقيقة على الفجر`,
+          actionLabel: 'تنبيه صوتي',
+          onAction: () => playManagedAudio('/audio/pre-istighfar.mp3'),
+        });
+        if (!getIsAdhanPlaying()) {
+          playManagedAudio('/audio/pre-istighfar.mp3');
+        }
+      }
+    }
+
+    // Live Eid Takbeerat trigger (ONLY on actual Eid days)
+    if (settings.adhanEnabled && settings.eidTakbeeratEnabled && activeEidVoice) {
+      const eidStatus = getEidStatus(now);
+      if (eidStatus.isEid && now.getHours() === 6 && now.getMinutes() >= 30) {
+        const eidKey = `eid-${todayStr}`;
+        if (!triggeredAlertsRef.current.has(eidKey)) {
+          markAlertHandled(eidKey);
+          showSystemNotification(
+            `${eidStatus.labelAr} — تكبيرات العيد`,
+            activeEidVoice.titleAr,
+            eidKey,
+          );
+          setAdhanBanner({
+            text: `${eidStatus.labelAr} — ${activeEidVoice.titleAr}`,
+            actionLabel: 'استماع',
+            onAction: () => playManagedAudio(activeEidVoice.url),
+          });
+          if (!getIsAdhanPlaying()) {
+            playManagedAudio(activeEidVoice.url);
+          }
+        }
       }
     }
 
@@ -2657,16 +2811,17 @@ function AppContent({
     settings.preferredPreAdhanSound,
     settings.preferredTawasih,
     settings.preferredEidTakbeer,
-    settings.preferredFridayKahf,
     settings.preAdhanEnabled,
     settings.preAdhanMinutes,
     settings.preferredAdhan,
     settings.perPrayerAdhan,
     settings.ramadanCannonEnabled,
+    settings.suhoorEnabled,
+    settings.suhoorMinutesBeforeFajr,
     settings.fajrTawasihEnabled,
+    settings.fajrTawasihMinutesBeforeFajr,
     settings.eidTakbeeratEnabled,
     settings.postPrayerAzkarEnabled,
-    settings.fridayKahfReminder,
     settings.salawatReminderEnabled,
     settings.salawatIntervalMinutes,
     settings.preferredSalawatTrack,
@@ -3803,6 +3958,9 @@ function AppContent({
             onLater={() => {
               updatePromptHandledThisLaunch = true;
               setUpdateModalOpen(false);
+              if (availableUpdate) {
+                void dismissAppUpdate(availableUpdate.latestVersionCode);
+              }
             }}
             onInstallNow={() => void handleInstallDownloadedUpdate()}
             onOpenInstallPermission={() => void handleOpenUnknownAppsPermission()}
@@ -3822,8 +3980,22 @@ export default function App() {
     () => ({
       ...DEFAULT_SETTINGS,
       ...rawSettings,
-      fajrTawasihEnabled: false,
-      eidTakbeeratEnabled: false,
+      fajrTawasihEnabled: rawSettings?.fajrTawasihEnabled ?? false,
+      fajrTawasihMinutesBeforeFajr:
+        typeof rawSettings?.fajrTawasihMinutesBeforeFajr === 'number' &&
+        rawSettings.fajrTawasihMinutesBeforeFajr >= 5 &&
+        rawSettings.fajrTawasihMinutesBeforeFajr <= 90
+          ? rawSettings.fajrTawasihMinutesBeforeFajr
+          : 30,
+      suhoorEnabled: rawSettings?.suhoorEnabled ?? false,
+      suhoorMinutesBeforeFajr:
+        typeof rawSettings?.suhoorMinutesBeforeFajr === 'number' &&
+        rawSettings.suhoorMinutesBeforeFajr >= 15 &&
+        rawSettings.suhoorMinutesBeforeFajr <= 120
+          ? rawSettings.suhoorMinutesBeforeFajr
+          : 45,
+      eidTakbeeratEnabled: rawSettings?.eidTakbeeratEnabled ?? false,
+      fridayKahfReminder: false,
       preferredPreAdhanSound:
         rawSettings?.preferredPreAdhanSound &&
         PRE_ADHAN_VOICES_10.some(

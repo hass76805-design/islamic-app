@@ -18,14 +18,16 @@ android {
         applicationId "com.alzahabi.adhan.app"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 5
-        versionName "1.4"
-        def ciUpdateUrl = System.getenv("UPDATE_JSON_URL") ?: ""
-        def ciFallbackUrl = System.getenv("UPDATE_FALLBACK_URL") ?: ""
+        versionCode 6
+        versionName "1.5"
         def ciRepoSlug = System.getenv("GITHUB_REPOSITORY") ?: ""
+        def ciUpdateUrl = System.getenv("UPDATE_JSON_URL") ?: (ciRepoSlug ? "https://raw.githubusercontent.com/${ciRepoSlug}/main/version.json" : "")
+        def ciFallbackUrl = System.getenv("UPDATE_FALLBACK_URL") ?: (ciRepoSlug ? "https://raw.githubusercontent.com/${ciRepoSlug}/main/update.json" : "")
+        def isPlayStoreBuild = (project.hasProperty("playstore") || System.getenv("BUILD_TARGET") == "playstore")
         buildConfigField "String", "UPDATE_JSON_URL", "\"${ciUpdateUrl}\""
         buildConfigField "String", "UPDATE_FALLBACK_URL", "\"${ciFallbackUrl}\""
         buildConfigField "String", "GITHUB_REPO_SLUG", "\"${ciRepoSlug}\""
+        buildConfigField "boolean", "ENABLE_IN_APP_UPDATER", "${!isPlayStoreBuild}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -1,6 +1,10 @@
 {
-  "latestVersionCode": 4,
-  "latestVersionName": "1.3",
-  "apkUrl": "https://github.com/OWNER/REPO/releases/download/latest-apk/alzahabi-adhan.apk",
-  "changelog": "إصلاح مقارنة التحديث برقم versionCode فقط لعدم تكرار إشعار التحديث بعد التثبيت، وإلزام فحص الأذونات الستة الحقيقية مع زر إعادة طلب الأذونات من الإعدادات."
+  "versionCode": 6,
+  "versionName": "1.5",
+  "latestVersionCode": 6,
+  "latestVersionName": "1.5",
+  "apkUrl": "https://github.com/OWNER/REPO/releases/latest/download/alzahabi-adhan.apk",
+  "releaseNotes": "تحديث نظام الأذان والمواقيت بدقة كاملة بدون إنترنت، وتفعيل التحديث التلقائي المباشر من GitHub مع الحفاظ على كافة البيانات والإعدادات.",
+  "changelog": "تحديث نظام الأذان والمواقيت بدقة كاملة بدون إنترنت، وتفعيل التحديث التلقائي المباشر من GitHub مع الحفاظ على كافة البيانات والإعدادات.",
+  "forceUpdate": false
 }

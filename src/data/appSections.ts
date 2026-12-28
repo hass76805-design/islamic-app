@@ -441,11 +441,11 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
   },
   audio_sections: {
     id: 'audio_sections',
-    labelAr: 'الصوتيات الإسلامية (أوفلاين)',
-    descAr: 'أصوات الأذان، تكبيرات العيد، سورة الكهف، تواشيح النقشبندي، وتنبيهات قبل الصلاة',
-    moreDescAr: '6 أقسام صوتية أوفلاين: الأذان، مدفع الإفطار، العيد، الكهف، التواشيح، التنبيهات',
+    labelAr: 'تم دمجه مع الأذان',
+    descAr: 'تم نقل كافة أصوات وتنبيهات هذا القسم إلى قسم المؤذن الإلكتروني',
+    moreDescAr: 'تم نقل كافة أصوات وتنبيهات هذا القسم إلى قسم المؤذن الإلكتروني',
     iconKey: 'audio_lines',
-    inMoreMenu: true,
+    inMoreMenu: false,
     estimatedMb: 18,
     estimatedMinutes: 1,
   },
@@ -453,7 +453,6 @@ const APP_SECTIONS_MAP: Record<OfflineSectionId, AppSectionDefinition> = {
 
 const APP_SECTION_ORDER: OfflineSectionId[] = [
   'adhan',
-  'audio_sections',
   'quran',
   'quran_audio',
   'hifz',
@@ -481,7 +480,6 @@ const APP_SECTION_ORDER: OfflineSectionId[] = [
 
 const MORE_MENU_ORDER: MoreMenuSectionId[] = [
   'adhan',
-  'audio_sections',
   'quran_audio',
   'electronic_rug',
   'permissions',
@@ -543,6 +541,7 @@ export function getMoreMenuSections(): AppSectionDefinition[] {
 
 export function normalizeLegacySectionId(rawId: string): OfflineSectionId | null {
   if (rawId === 'voicetest') return 'voice_test';
+  if (rawId === 'audio_sections') return 'adhan';
   if (rawId in APP_SECTIONS_MAP) return rawId as OfflineSectionId;
   if (dynamicSections.some((s) => s.id === rawId)) {
     return rawId as OfflineSectionId;

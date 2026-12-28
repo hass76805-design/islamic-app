@@ -15,8 +15,8 @@ export type {
   UpdateDownloadProgress,
 } from '../types/update';
 
-export const CURRENT_WEB_VERSION_CODE = 5;
-export const CURRENT_WEB_VERSION_NAME = '1.4';
+export const CURRENT_WEB_VERSION_CODE = 6;
+export const CURRENT_WEB_VERSION_NAME = '1.5';
 export const APP_PACKAGE_ID = 'com.alzahabi.adhan.app';
 
 interface AppUpdaterNativePlugin {
@@ -67,6 +67,8 @@ function getConfiguredUpdateUrls(explicitUrl?: string): string[] {
     | undefined;
   if (envPrimary && envPrimary.trim()) urls.push(envPrimary.trim());
   if (envFallback && envFallback.trim()) urls.push(envFallback.trim());
+  urls.push('/version.json');
+  urls.push('/update.json');
   return Array.from(new Set(urls));
 }
 
@@ -78,7 +80,13 @@ function isAndroidNativeUpdaterReady(): boolean {
 }
 
 export async function dismissAppUpdate(versionCode: number): Promise<void> {
-  // Session-only dismissal handled in App.tsx state; still call native stub for compatibility.
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('alzahabi_update_dismissed_day_v1', today);
+      window.localStorage.setItem('alzahabi_update_dismissed_code_v1', String(versionCode));
+    }
+  } catch {}
   if (isAndroidNativeUpdaterReady()) {
     try {
       await AppUpdaterNative.dismissUpdate({versionCode});
@@ -156,7 +164,7 @@ export async function checkForAppUpdate(opts?: {
   updateUrl?: string;
   force?: boolean;
 }): Promise<UpdateCheckResult> {
-  const force = Boolean(opts?.force ?? true);
+  const force = Boolean(opts?.force ?? false);
 
   if (isAndroidNativeUpdaterReady()) {
     const nativeRes = await AppUpdaterNative.checkForUpdate({
@@ -166,51 +174,97 @@ export async function checkForAppUpdate(opts?: {
     const currentCode = Number(nativeRes.currentVersionCode || 0);
     const latestCode = Number(nativeRes.latestVersionCode || 0);
     const apkUrl = String(nativeRes.apkUrl || '').trim();
+    const isGooglePlay = Boolean(nativeRes.isGooglePlay);
+    const throttled = Boolean(nativeRes.throttled);
+    const forceUpdate = Boolean(nativeRes.forceUpdate);
+    const hasNewerVersion = latestCode > currentCode && Boolean(apkUrl);
+    const updateAvailable = !isGooglePlay && hasNewerVersion && (!throttled || force);
+
     return {
       ...nativeRes,
       currentVersionCode: currentCode,
       latestVersionCode: latestCode,
       apkUrl,
-      updateAvailable: latestCode > currentCode && Boolean(apkUrl),
+      isGooglePlay,
+      throttled,
+      forceUpdate,
+      hasNewerVersion,
+      updateAvailable,
+      releaseNotes: nativeRes.releaseNotes || nativeRes.changelog,
       networkTransport: nativeRes.networkTransport || (await getNetworkTransport()),
     };
   }
 
-  // Web/Preview fallback reading update.json cleanly
+  // Web/Preview fallback reading version.json and update.json cleanly
   const candidates = getConfiguredUpdateUrls(opts?.updateUrl);
   if (candidates.length === 0) {
+    candidates.push('/version.json');
     candidates.push('/update.json');
   }
 
   const transport = await getNetworkTransport();
+  const today = new Date().toISOString().slice(0, 10);
+  let dismissedToday = false;
+  try {
+    if (typeof window !== 'undefined') {
+      dismissedToday = window.localStorage.getItem('alzahabi_update_dismissed_day_v1') === today;
+    }
+  } catch {}
 
   for (const baseUrl of candidates) {
     try {
       const sep = baseUrl.includes('?') ? '&' : '?';
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 6000);
       const resp = await fetch(`${baseUrl}${sep}t=${Date.now()}`, {
         cache: 'no-store',
+        signal: controller.signal,
       });
+      window.clearTimeout(timeoutId);
       if (!resp.ok) continue;
+
       const json = (await resp.json()) as {
+        versionCode?: number;
         latestVersionCode?: number;
+        versionName?: string;
         latestVersionName?: string;
         apkUrl?: string;
+        downloadUrl?: string;
         changelog?: string;
+        releaseNotes?: string;
+        forceUpdate?: boolean;
+        isForced?: boolean;
       };
-      if (typeof json.latestVersionCode !== 'number') continue;
-      const apkUrl = String(json.apkUrl || '').trim();
+
+      const remoteCode = typeof json.versionCode === 'number'
+        ? json.versionCode
+        : typeof json.latestVersionCode === 'number'
+          ? json.latestVersionCode
+          : -1;
+      if (remoteCode <= 0) continue;
+
+      const remoteName = String(json.versionName || json.latestVersionName || remoteCode);
+      const apkUrl = String(json.apkUrl || json.downloadUrl || '').trim();
+      const notes = String(json.releaseNotes || json.changelog || '');
+      const forceUpdate = Boolean(json.forceUpdate || json.isForced);
+      const hasNewerVersion = remoteCode > CURRENT_WEB_VERSION_CODE && Boolean(apkUrl);
+      const throttled = dismissedToday && !force && !forceUpdate;
+      const updateAvailable = hasNewerVersion && !throttled;
+
       return {
         configured: true,
-        updateAvailable:
-          json.latestVersionCode > CURRENT_WEB_VERSION_CODE && Boolean(apkUrl),
+        updateAvailable,
+        hasNewerVersion,
+        throttled,
+        forceUpdate,
+        isGooglePlay: false,
         currentVersionCode: CURRENT_WEB_VERSION_CODE,
         currentVersionName: CURRENT_WEB_VERSION_NAME,
-        latestVersionCode: json.latestVersionCode,
-        latestVersionName: String(
-          json.latestVersionName || json.latestVersionCode,
-        ),
+        latestVersionCode: remoteCode,
+        latestVersionName: remoteName,
         apkUrl,
-        changelog: String(json.changelog || ''),
+        changelog: notes,
+        releaseNotes: notes,
         sourceUrl: baseUrl,
         canInstallPackages: true,
         networkTransport: transport,
@@ -223,12 +277,17 @@ export async function checkForAppUpdate(opts?: {
   return {
     configured: false,
     updateAvailable: false,
+    hasNewerVersion: false,
+    throttled: false,
+    forceUpdate: false,
+    isGooglePlay: false,
     currentVersionCode: CURRENT_WEB_VERSION_CODE,
     currentVersionName: CURRENT_WEB_VERSION_NAME,
     latestVersionCode: CURRENT_WEB_VERSION_CODE,
     latestVersionName: CURRENT_WEB_VERSION_NAME,
     apkUrl: '',
     changelog: '',
+    releaseNotes: '',
     canInstallPackages: true,
     networkTransport: transport,
   };

@@ -231,3 +231,35 @@ export function getHijriMonthGrid(hYear: number, hMonth: number) {
     days,
   };
 }
+
+export function isRamadanMonth(date: Date = new Date()): boolean {
+  return getHijriParts(date).month === 9;
+}
+
+export function getEidStatus(date: Date = new Date()): {
+  isEid: boolean;
+  labelAr: string;
+  detailAr: string;
+} {
+  const parts = getHijriParts(date);
+  if (parts.month === 10 && parts.day >= 1 && parts.day <= 3) {
+    return {
+      isEid: true,
+      labelAr: 'عيد الفطر المبارك',
+      detailAr: `اليوم ${parts.day} شوال ${parts.year} هـ — تعمل تكبيرات العيد تلقائياً`,
+    };
+  }
+  if (parts.month === 12 && parts.day >= 10 && parts.day <= 13) {
+    return {
+      isEid: true,
+      labelAr: 'عيد الأضحى المبارك',
+      detailAr: `اليوم ${parts.day} ذو الحجة ${parts.year} هـ — تعمل تكبيرات العيد تلقائياً`,
+    };
+  }
+  return {
+    isEid: false,
+    labelAr: 'خارج أيام العيد',
+    detailAr: 'تعمل تلقائياً في أيام عيد الفطر (1–3 شوال) وعيد الأضحى (10–13 ذو الحجة)',
+  };
+}
+

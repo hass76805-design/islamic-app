@@ -78,7 +78,6 @@ import {WhoIsAllahView} from './WhoIsAllahView';
 import {PermissionsView} from './PermissionsView';
 import {ElectronicRugView} from './ElectronicRugView';
 import {QuranAudioView} from './QuranAudioView';
-import {IslamicAudioSectionsView} from './IslamicAudioSectionsView';
 import {AppVersionInfo, UpdateDownloadProgress} from '../services/appUpdater';
 
 interface MoreViewProps {
@@ -294,7 +293,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           </h2>
         </div>
 
-        {subPage === 'adhan' && (
+        {(subPage === 'adhan' || subPage === 'audio_sections') && (
           <AdhanMuezzinView
             now={now}
             location={location}
@@ -308,12 +307,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
         )}
         {subPage === 'quran_audio' && (
           <QuranAudioView preferredReciter={settings.preferredReciter} />
-        )}
-        {subPage === 'audio_sections' && (
-          <IslamicAudioSectionsView
-            settings={settings}
-            onUpdateSettings={onUpdateSettings}
-          />
         )}
         {subPage === 'books' && <BooksView />}
         {subPage === 'rafiqi' && (
@@ -545,8 +538,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 className="text-[11px] font-bold text-[#9A7415] underline dark:text-[#C9A227]"
               >
                 {showCustomUpdateUrl
-                  ? 'إخفاء رابط update.json'
-                  : 'تعديل رابط update.json (اختياري)'}
+                  ? 'إخفاء رابط version.json'
+                  : 'تعديل رابط version.json (اختياري)'}
               </button>
 
               {showCustomUpdateUrl && (
@@ -556,7 +549,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                     dir="ltr"
                     value={customUpdateUrlInput}
                     onChange={(e) => setCustomUpdateUrlInput(e.target.value)}
-                    placeholder="https://raw.githubusercontent.com/.../main/update.json"
+                    placeholder="https://raw.githubusercontent.com/.../main/version.json"
                     className="min-h-[40px] flex-1 rounded-xl border border-[#C9A227]/50 bg-slate-50 px-3 text-[11px] text-slate-900 outline-none dark:bg-[#0B0B0B] dark:text-white"
                   />
                   <button

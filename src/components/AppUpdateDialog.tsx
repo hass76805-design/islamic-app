@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  ExternalLink,
   Info,
   RefreshCw,
   ShieldAlert,
@@ -77,39 +78,45 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
               <Sparkles className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-black leading-snug text-[#FCE38A]">
-                يوجد تحديث جديد - هل تريد التحديث؟
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-black leading-snug text-[#FCE38A]">
+                  يوجد تحديث جديد
+                </h2>
+                {update.forceUpdate && (
+                  <span className="rounded-md border border-rose-500/50 bg-rose-950/80 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-300">
+                    إجباري
+                  </span>
+                )}
+              </div>
               <p className="mt-0.5 text-[11px] font-bold text-zinc-400">
-                الإصدار الحالي: v{update.currentVersionName} ← الجديد: v
-                {update.latestVersionName}
+                الإصدار الحالي: v{update.currentVersionName} (كود {update.currentVersionCode}) ← الجديد: v{update.latestVersionName} (كود {update.latestVersionCode})
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onLater}
-            aria-label="إغلاق"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-zinc-400 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!update.forceUpdate && (
+            <button
+              type="button"
+              onClick={onLater}
+              aria-label="إغلاق التحديث مؤقتاً"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-zinc-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        {showDetails && (
-          <div className="mt-3.5 rounded-2xl border border-[#C9A227]/35 bg-[#100D04] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
-            <p className="mb-1 text-[11px] font-extrabold text-[#C9A227]">
-              التفاصيل وما الجديد في التحديث:
-            </p>
-            <p className="whitespace-pre-line">
-              {update.changelog ||
-                `تحسينات في الأداء واستقرار الأذان (كود الإصدار ${update.latestVersionCode}).`}
-            </p>
-            <p className="mt-2 text-[10px] font-bold text-emerald-300">
-              سيتم التثبيت مع الحفاظ الكامل على موقعك وإعدادات الأذان وأذوناتك.
-            </p>
-          </div>
-        )}
+        {/* Release Notes Banner */}
+        <div className="mt-3 rounded-2xl border border-[#C9A227]/35 bg-[#100D04] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
+          <p className="mb-1 text-[11px] font-extrabold text-[#C9A227]">
+            ما الجديد في هذا التحديث:
+          </p>
+          <p className="whitespace-pre-line text-[11px] text-[#E6DFC8]">
+            {update.releaseNotes || update.changelog || `تحسينات عامة واستقرار المنبهات بدقة كاملة.`}
+          </p>
+          <p className="mt-2 text-[10px] font-bold text-emerald-300">
+            ✓ سيتم التثبيت فوق النسخة الحالية مع الحفاظ التام على موقعك وبياناتك وإعداداتك.
+          </p>
+        </div>
 
         {cellularConfirmOpen && !isDownloading && !isDownloaded && (
           <div className="mt-3.5 space-y-2 rounded-2xl border border-amber-500/60 bg-amber-950/30 p-3 text-xs font-bold text-amber-200">
@@ -204,13 +211,23 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
         )}
 
         {errorMessage && (
-          <p className="mt-3 rounded-xl border border-rose-500/50 bg-rose-950/30 px-3 py-2 text-xs font-bold text-rose-300">
-            {errorMessage}
-          </p>
+          <div className="mt-3 space-y-2 rounded-xl border border-rose-500/50 bg-rose-950/40 p-3 text-xs font-bold text-rose-300">
+            <p>{errorMessage}</p>
+            {update.apkUrl && (
+              <button
+                type="button"
+                onClick={() => window.open(update.apkUrl, '_blank')}
+                className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#C9A227]/20 px-3 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>التحميل المباشر عبر المتصفح كبديل</span>
+              </button>
+            )}
+          </div>
         )}
 
-        {/* 3 Required Action Buttons: تحديث الآن / بعدين / التفاصيل */}
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        {/* Action Buttons: تحديث الآن / لاحقاً / فتح في المتصفح */}
+        <div className={`mt-4 grid gap-2 ${update.forceUpdate ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {isDownloaded ? (
             <button
               type="button"
@@ -232,27 +249,26 @@ export const AppUpdateDialog: React.FC<AppUpdateDialogProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onLater}
-            className="inline-flex min-h-[46px] items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-black px-2 text-xs font-extrabold text-[#FCE38A] active:scale-95"
-          >
-            بعدين
-          </button>
+          {!update.forceUpdate && (
+            <button
+              type="button"
+              onClick={onLater}
+              className="inline-flex min-h-[46px] items-center justify-center rounded-2xl border border-[#C9A227]/60 bg-black px-2 text-xs font-extrabold text-[#FCE38A] active:scale-95"
+            >
+              لاحقاً
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setShowDetails((prev) => !prev)}
-            className="inline-flex min-h-[46px] items-center justify-center gap-1 rounded-2xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-extrabold text-zinc-200 active:scale-95"
-          >
-            <Info className="h-3.5 w-3.5 text-[#C9A227]" />
-            <span>التفاصيل</span>
-            {showDetails ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
+          {update.apkUrl && (
+            <button
+              type="button"
+              onClick={() => window.open(update.apkUrl, '_blank')}
+              className="inline-flex min-h-[46px] items-center justify-center gap-1 rounded-2xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-extrabold text-zinc-300 active:scale-95"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-[#C9A227]" />
+              <span>في المتصفح</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
