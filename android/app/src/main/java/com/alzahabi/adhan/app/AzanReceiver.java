@@ -74,6 +74,8 @@ public class AzanReceiver extends BroadcastReceiver {
                         nm.cancel(AzanService.ALERT_NOTIFICATION_ID);
                         nm.cancel(AzanService.PRE_ADHAN_NOTIFICATION_ID);
                         nm.cancel(AzanService.IQAMAH_NOTIFICATION_ID);
+                        nm.cancel(AzanService.DUA_NOTIFICATION_ID);
+                        nm.cancel(AzanService.EVENT_NOTIFICATION_ID);
                     }
                 } catch (Throwable t) {
                     Log.e(TAG, "Cancel notification error", t);
@@ -115,9 +117,9 @@ public class AzanReceiver extends BroadcastReceiver {
 
             boolean isSnooze = intent.getBooleanExtra("isSnooze", false);
             boolean isRealTest = intent.getBooleanExtra("isRealTest", false);
-            String dateKey = safeString(intent.getStringExtra("dateKey"), AlarmScheduler.todayDateKey());
+            String dateKey = safeNonBlank(intent.getStringExtra("dateKey"), AlarmScheduler.todayDateKey());
             String prayerKey = safeString(intent.getStringExtra("prayerKey"), "");
-            String prayerName = safeString(intent.getStringExtra("prayerName"), "الصلاة");
+            String prayerName = safeNonBlank(intent.getStringExtra("prayerName"), "الصلاة");
             String voiceId = safeString(intent.getStringExtra("voiceId"), "");
             String voiceName = AdhanVoiceCatalog.resolveVoiceName(type, voiceId);
             String shownKey = AlarmScheduler.buildShownKey(dateKey, type, prayerKey);
@@ -138,13 +140,13 @@ public class AzanReceiver extends BroadcastReceiver {
             Intent serviceIntent = new Intent(appCtx, AzanService.class);
             serviceIntent.setAction(AzanService.ACTION_PLAY);
             serviceIntent.putExtra("reqCode", intent.getIntExtra("reqCode", 0));
-            serviceIntent.putExtra("tag", safeString(intent.getStringExtra("tag"), "alert"));
+            serviceIntent.putExtra("tag", safeNonBlank(intent.getStringExtra("tag"), "alert"));
             serviceIntent.putExtra("type", type);
-            serviceIntent.putExtra("title", safeString(intent.getStringExtra("title"), "الإسلامي الذهبي"));
-            serviceIntent.putExtra("body", safeString(intent.getStringExtra("body"), "حان وقت التنبيه"));
+            serviceIntent.putExtra("title", safeNonBlank(intent.getStringExtra("title"), "الإسلامي الذهبي"));
+            serviceIntent.putExtra("body", safeNonBlank(intent.getStringExtra("body"), "حان وقت التنبيه"));
             serviceIntent.putExtra("prayerName", prayerName);
             serviceIntent.putExtra("voiceId", voiceId);
-            serviceIntent.putExtra("audioUrl", safeString(intent.getStringExtra("audioUrl"), AdhanVoiceCatalog.resolveAssetPath(type, voiceId, "")));
+            serviceIntent.putExtra("audioUrl", safeNonBlank(intent.getStringExtra("audioUrl"), AdhanVoiceCatalog.resolveAssetPath(type, voiceId, "")));
             serviceIntent.putExtra("dateKey", dateKey);
             serviceIntent.putExtra("prayerKey", prayerKey);
             serviceIntent.putExtra("timestamp", intent.getLongExtra("timestamp", System.currentTimeMillis()));
@@ -184,14 +186,21 @@ public class AzanReceiver extends BroadcastReceiver {
             SalawatScheduler.cancel(appCtx);
             return;
         }
-        String voiceId = safeString(intent.getStringExtra("voiceId"), NativeSettingsStore.getSalawatVoiceId(appCtx));
-        String audioUrl = safeString(intent.getStringExtra("audioUrl"), NativeSettingsStore.getSalawatAudioUrl(appCtx));
+        String voiceId = safeNonBlank(intent.getStringExtra("voiceId"), NativeSettingsStore.getSalawatVoiceId(appCtx));
+        String audioUrl = safeNonBlank(intent.getStringExtra("audioUrl"), NativeSettingsStore.getSalawatAudioUrl(appCtx));
         String voiceName = AdhanVoiceCatalog.resolveVoiceName("salawat", voiceId);
 
         SalawatScheduler.scheduleNext(appCtx);
 
         if (AlarmScheduler.isPhoneCallActive(appCtx)) {
             AlarmEventLog.record(appCtx, "salawat", "الصلاة على النبي ﷺ", voiceName, "SKIPPED_CALL", "تم التخطي لوجود مكالمة جارية");
+            return;
+        }
+
+        String activeType = AppAudioManager.getInstance().getActiveAlertType();
+        if ("adhan".equals(activeType) || "iqamah".equals(activeType) || "post-adhan-dua".equals(activeType)) {
+            Log.i(TAG, "Skipping salawat because " + activeType + " is currently active");
+            AlarmEventLog.record(appCtx, "salawat", "الصلاة على النبي ﷺ", voiceName, "SKIPPED_BUSY", "تم التخطي لعدم مقاطعة " + activeType);
             return;
         }
 
@@ -227,5 +236,9 @@ public class AzanReceiver extends BroadcastReceiver {
 
     private static String safeString(String value, String fallback) {
         return value != null ? value : fallback;
+    }
+
+    private static String safeNonBlank(String value, String fallback) {
+        return (value != null && !value.trim().isEmpty()) ? value.trim() : fallback;
     }
 }
