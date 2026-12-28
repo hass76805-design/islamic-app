@@ -14,6 +14,7 @@ object SalawatScheduler {
     const val REQ_CODE_SALAWAT = 9400
     private const val SHOW_INTENT_REQ_OFFSET = 500_000
     private const val KEY_NEXT_AT_MS = "salawat_next_at_ms"
+    private const val KEY_LAST_INTERVAL_MIN = "salawat_last_interval_min"
 
     @JvmStatic
     fun syncFromSettings(context: Context): Long {
@@ -22,11 +23,24 @@ object SalawatScheduler {
             cancel(appCtx)
             return 0L
         }
-        val nextAt = NativeSettingsStore.prefs(appCtx)
-            .getLong(KEY_NEXT_AT_MS, 0L)
-        if (nextAt > System.currentTimeMillis() + 5_000L && isBooked(appCtx)) {
+
+        val currentInterval = NativeSettingsStore.getSalawatIntervalMinutes(appCtx).coerceAtLeast(1)
+        val prefs = NativeSettingsStore.prefs(appCtx)
+        val savedInterval = prefs.getInt(KEY_LAST_INTERVAL_MIN, -1)
+        val nextAt = prefs.getLong(KEY_NEXT_AT_MS, 0L)
+        val now = System.currentTimeMillis()
+
+        // If user changed the interval, reschedule cleanly from now
+        if (savedInterval != currentInterval) {
+            return scheduleNext(appCtx)
+        }
+
+        // Keep existing future booking only if it's actually still booked
+        if (nextAt > now + 5_000L && isBooked(appCtx)) {
             return nextAt
         }
+
+        // Stale or missing booking: reschedule once without firing immediately
         return scheduleNext(appCtx)
     }
 
@@ -42,7 +56,11 @@ object SalawatScheduler {
         val intervalMin = NativeSettingsStore.getSalawatIntervalMinutes(appCtx).coerceAtLeast(1)
         val voiceId = NativeSettingsStore.getSalawatVoiceId(appCtx)
         val audioUrl = NativeSettingsStore.getSalawatAudioUrl(appCtx)
-        val triggerAtMs = System.currentTimeMillis() + intervalMin * 60_000L
+        val now = System.currentTimeMillis()
+        val triggerAtMs = now + intervalMin * 60_000L
+
+        // Cancel any previous pending alarm before booking the next one
+        cancelAlarmOnly(appCtx, am)
 
         val pi = buildPendingIntent(appCtx, voiceId, audioUrl, PendingIntent.FLAG_UPDATE_CURRENT)
             ?: return 0L
@@ -63,12 +81,14 @@ object SalawatScheduler {
                 )
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
             }
+
             NativeSettingsStore.prefs(appCtx).edit()
                 .putLong(KEY_NEXT_AT_MS, triggerAtMs)
+                .putInt(KEY_LAST_INTERVAL_MIN, intervalMin)
                 .apply()
             Log.i(TAG, "Salawat alarm scheduled in $intervalMin min at $triggerAtMs ($voiceId)")
             return triggerAtMs
@@ -86,18 +106,27 @@ object SalawatScheduler {
         }
     }
 
+    private fun cancelAlarmOnly(context: Context, am: AlarmManager) {
+        try {
+            val existing = buildPendingIntent(context, "", "", PendingIntent.FLAG_NO_CREATE)
+            if (existing != null) {
+                am.cancel(existing)
+                existing.cancel()
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Cancel pending Salawat alarm warning", t)
+        }
+    }
+
     @JvmStatic
     fun cancel(context: Context) {
         val appCtx = context.applicationContext
         try {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val existing = buildPendingIntent(appCtx, "", "", PendingIntent.FLAG_NO_CREATE)
-            if (existing != null) {
-                am.cancel(existing)
-                existing.cancel()
-            }
+            cancelAlarmOnly(appCtx, am)
             NativeSettingsStore.prefs(appCtx).edit()
                 .remove(KEY_NEXT_AT_MS)
+                .remove(KEY_LAST_INTERVAL_MIN)
                 .apply()
         } catch (t: Throwable) {
             Log.w(TAG, "Cancel Salawat alarm warning", t)
