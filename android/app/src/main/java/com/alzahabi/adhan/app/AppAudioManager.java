@@ -14,10 +14,9 @@ import android.util.Log;
 import java.io.File;
 
 /**
- * Application-wide Singleton AudioManager.
- * Strictly guarantees ONLY ONE audio stream plays at a time:
- * before starting any sound (Adhan, Pre-Adhan, Iqamah, Qiyam, Salawat, Test),
- * stop() and release() are mandatorily invoked on any active MediaPlayer.
+ * Application-wide Singleton AudioManager with strict priority protection:
+ * - High-priority alerts (adhan, iqamah, post-adhan-dua) are NOT cut off by salawat.
+ * - Mandatory stop/release before starting any equal-or-higher priority session.
  */
 public final class AppAudioManager {
 
@@ -26,6 +25,8 @@ public final class AppAudioManager {
 
     private MediaPlayer mediaPlayer;
     private volatile boolean isPlaying = false;
+    private volatile String activeAlertType = "";
+    private volatile long activeSessionId = 0L;
     private AudioManager systemAudioManager;
     private AudioFocusRequest focusRequest;
 
@@ -54,7 +55,36 @@ public final class AppAudioManager {
         }
     }
 
+    public synchronized String getActiveAlertType() {
+        return isPlaying() ? activeAlertType : "";
+    }
+
+    private int priorityOf(String type) {
+        if (type == null) return 1;
+        switch (type) {
+            case "adhan":
+                return 100;
+            case "iqamah":
+                return 90;
+            case "post-adhan-dua":
+                return 80;
+            case "qiyam":
+            case "tawasih":
+            case "eid":
+            case "iftar":
+                return 70;
+            case "pre-adhan":
+                return 60;
+            case "salawat":
+                return 10;
+            default:
+                return 50;
+        }
+    }
+
     public synchronized void stopAndRelease() {
+        activeSessionId++;
+        activeAlertType = "";
         if (mediaPlayer != null) {
             try {
                 if (mediaPlayer.isPlaying()) {
@@ -103,15 +133,25 @@ public final class AppAudioManager {
             return;
         }
 
-        // MANDATORY: stop() and release() any previously playing sound before creating the next one
+        String safeType = (alertType != null && !alertType.trim().isEmpty()) ? alertType.trim() : "adhan";
+
+        // Protect active Adhan / Iqamah / Post-Adhan Dua from being cut off by Salawat
+        if (isPlaying() && priorityOf(safeType) < priorityOf(activeAlertType)) {
+            Log.i(TAG, "Skipping " + safeType + " because higher-priority " + activeAlertType + " is active");
+            if (onFinished != null) onFinished.run();
+            return;
+        }
+
+        // Stop any previous equal-or-lower priority stream before creating the next one
         stopAndRelease();
 
         Context appCtx = context.getApplicationContext();
         float clampedVol = Math.max(0.0f, Math.min(1.0f, volume));
-        String safeType = (alertType != null && !alertType.isEmpty()) ? alertType : "adhan";
+        final long sessionId = ++activeSessionId;
+        activeAlertType = safeType;
 
         try {
-            requestFocus(appCtx, audioUsage, contentType);
+            requestFocus(appCtx, audioUsage, contentType, sessionId);
 
             MediaPlayer mp = new MediaPlayer();
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -131,8 +171,11 @@ public final class AppAudioManager {
                     mp.release();
                 } catch (Exception ignored) {
                 }
-                isPlaying = false;
-                abandonFocus();
+                if (activeSessionId == sessionId) {
+                    isPlaying = false;
+                    activeAlertType = "";
+                    abandonFocus();
+                }
                 if (onFinished != null) onFinished.run();
                 return;
             }
@@ -142,7 +185,7 @@ public final class AppAudioManager {
 
             mp.setOnPreparedListener(player -> {
                 synchronized (AppAudioManager.this) {
-                    if (mediaPlayer != player) {
+                    if (mediaPlayer != player || activeSessionId != sessionId) {
                         try {
                             player.release();
                         } catch (Exception ignored) {
@@ -162,9 +205,11 @@ public final class AppAudioManager {
             });
 
             mp.setOnCompletionListener(player -> {
+                boolean shouldNotify = false;
                 synchronized (AppAudioManager.this) {
-                    if (mediaPlayer == player) {
+                    if (mediaPlayer == player && activeSessionId == sessionId) {
                         stopAndRelease();
+                        shouldNotify = true;
                     } else {
                         try {
                             player.release();
@@ -172,14 +217,16 @@ public final class AppAudioManager {
                         }
                     }
                 }
-                if (onFinished != null) onFinished.run();
+                if (shouldNotify && onFinished != null) onFinished.run();
             });
 
             mp.setOnErrorListener((player, what, extra) -> {
                 Log.e(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
+                boolean shouldNotify = false;
                 synchronized (AppAudioManager.this) {
-                    if (mediaPlayer == player) {
+                    if (mediaPlayer == player && activeSessionId == sessionId) {
                         stopAndRelease();
+                        shouldNotify = true;
                     } else {
                         try {
                             player.release();
@@ -187,14 +234,16 @@ public final class AppAudioManager {
                         }
                     }
                 }
-                if (onFinished != null) onFinished.run();
+                if (shouldNotify && onFinished != null) onFinished.run();
                 return true;
             });
 
             mp.prepareAsync();
         } catch (Exception e) {
             Log.e(TAG, "play() failed", e);
-            stopAndRelease();
+            if (activeSessionId == sessionId) {
+                stopAndRelease();
+            }
             if (onFinished != null) onFinished.run();
         }
     }
@@ -206,6 +255,7 @@ public final class AppAudioManager {
             AssetFileDescriptor afd = ctx.getAssets().openFd("public/" + clean);
             mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             afd.close();
+            Log.i(TAG, "Playing asset: public/" + clean);
             return true;
         } catch (Exception ignored) {
             return false;
@@ -226,6 +276,7 @@ public final class AppAudioManager {
                 if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 4096) {
                     try {
                         mp.setDataSource(downloadedFile.getAbsolutePath());
+                        Log.i(TAG, "Playing downloaded adhan file: " + downloadedFile.getName());
                         return true;
                     } catch (Exception ignored) {
                     }
@@ -242,6 +293,7 @@ public final class AppAudioManager {
             if (audioUrl != null && audioUrl.startsWith("/") && new File(audioUrl).exists()) {
                 try {
                     mp.setDataSource(audioUrl);
+                    Log.i(TAG, "Playing local file: " + audioUrl);
                     return true;
                 } catch (Exception ignored) {
                 }
@@ -256,7 +308,6 @@ public final class AppAudioManager {
                 }
             }
 
-            // No silent impersonation of another Sheikh's voice when an explicit voiceId asset is missing.
             boolean hasExplicitVoice = voiceId != null && !voiceId.trim().isEmpty();
             boolean isKnown = hasExplicitVoice && AdhanVoiceCatalog.isKnownVoiceId(alertType, voiceId);
             if (hasExplicitVoice) {
@@ -279,7 +330,7 @@ public final class AppAudioManager {
                 }
             }
 
-            // Post-adhan dua has a single authentic Hisn Al-Muslim file
+            // Post-adhan dua single verified file
             if ("post-adhan-dua".equals(alertType) && (!hasExplicitVoice || "dua-hisn".equals(voiceId) || "dua-makkah".equals(voiceId))) {
                 if (tryOpenAsset(ctx, mp, "audio/post-adhan-dua.mp3")) return true;
             }
@@ -289,7 +340,7 @@ public final class AppAudioManager {
                 if (tryOpenAsset(ctx, mp, "audio/pre-takbeer.mp3")) return true;
             }
 
-            // Never impersonate another sheikh: fall back to system alarm/notification tone only
+            // System alarm/notification fallback only (never another sheikh)
             Uri fallbackUri = "adhan".equals(alertType)
                 ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 : RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -298,6 +349,7 @@ public final class AppAudioManager {
             }
             if (fallbackUri != null) {
                 mp.setDataSource(ctx, fallbackUri);
+                Log.w(TAG, "Using system fallback tone for type=" + alertType + " voiceId=" + voiceId);
                 return true;
             }
         } catch (Exception ignored) {
@@ -305,10 +357,27 @@ public final class AppAudioManager {
         return false;
     }
 
-    private void requestFocus(Context ctx, int usage, int contentType) {
+    private void requestFocus(Context ctx, int usage, int contentType, long sessionId) {
         try {
             systemAudioManager = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (systemAudioManager == null) return;
+            AudioManager.OnAudioFocusChangeListener listener = focusChange -> {
+                synchronized (AppAudioManager.this) {
+                    if (activeSessionId != sessionId || mediaPlayer == null) return;
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        try {
+                            mediaPlayer.setVolume(0.25f, 0.25f);
+                        } catch (Exception ignored) {
+                        }
+                    } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                        try {
+                            mediaPlayer.setVolume(1.0f, 1.0f);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            };
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                     .setAudioAttributes(
@@ -317,52 +386,12 @@ public final class AppAudioManager {
                             .setContentType(contentType)
                             .build()
                     )
-                    .setOnAudioFocusChangeListener(focusChange -> {
-                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                            synchronized (AppAudioManager.this) {
-                                if (mediaPlayer != null && isPlaying) {
-                                    try {
-                                        mediaPlayer.setVolume(0.25f, 0.25f);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            }
-                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                            synchronized (AppAudioManager.this) {
-                                if (mediaPlayer != null && isPlaying) {
-                                    try {
-                                        mediaPlayer.setVolume(1.0f, 1.0f);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            }
-                        }
-                    })
+                    .setOnAudioFocusChangeListener(listener)
                     .build();
                 systemAudioManager.requestAudioFocus(focusRequest);
             } else {
                 systemAudioManager.requestAudioFocus(
-                    focusChange -> {
-                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                            synchronized (AppAudioManager.this) {
-                                if (mediaPlayer != null && isPlaying) {
-                                    try {
-                                        mediaPlayer.setVolume(0.25f, 0.25f);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            }
-                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                            synchronized (AppAudioManager.this) {
-                                if (mediaPlayer != null && isPlaying) {
-                                    try {
-                                        mediaPlayer.setVolume(1.0f, 1.0f);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    listener,
                     usage == AudioAttributes.USAGE_ALARM
                         ? AudioManager.STREAM_ALARM
                         : AudioManager.STREAM_MUSIC,
