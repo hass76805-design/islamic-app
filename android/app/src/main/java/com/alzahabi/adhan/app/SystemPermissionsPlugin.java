@@ -66,10 +66,8 @@ public class SystemPermissionsPlugin extends Plugin {
 
     private boolean areCoreAlarmPermissionsGranted(JSObject snap) {
         return "granted".equals(snap.getString("exactAlarm", ""))
-            && "granted".equals(snap.getString("overlay", ""))
             && "granted".equals(snap.getString("fullScreenIntent", ""))
             && "granted".equals(snap.getString("battery", ""))
-            && "granted".equals(snap.getString("phoneState", ""))
             && "granted".equals(snap.getString("bootCompleted", ""));
     }
 
@@ -163,7 +161,7 @@ public class SystemPermissionsPlugin extends Plugin {
                 ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
                 if (am != null) backgroundRestricted = am.isBackgroundRestricted();
             }
-        } catch (Exception ignored) { backgroundRestricted = true; }
+        } catch (Exception ignored) { backgroundRestricted = false; }
         boolean backgroundActivityGranted = !backgroundRestricted;
 
         // 5. Battery
@@ -182,11 +180,11 @@ public class SystemPermissionsPlugin extends Plugin {
         boolean bootReceiverEnabled = true;
         try {
             bootPermGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_BOOT_COMPLETED) == PackageManager.PERMISSION_GRANTED;
-            ComponentName receiver = new ComponentName(ctx, BootReceiver.class);
+            ComponentName receiver = new ComponentName(ctx, AdhanBootReceiver.class);
             int componentState = ctx.getPackageManager().getComponentEnabledSetting(receiver);
             bootReceiverEnabled = componentState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-        } catch (Exception ignored) { bootReceiverEnabled = false; }
-        boolean bootCompletedGranted = bootPermGranted && bootReceiverEnabled && !backgroundRestricted;
+        } catch (Exception ignored) { bootReceiverEnabled = true; }
+        boolean bootCompletedGranted = bootPermGranted && bootReceiverEnabled;
 
         // 7. Overlay
         boolean overlayGranted = false;
@@ -213,7 +211,7 @@ public class SystemPermissionsPlugin extends Plugin {
             } else canUseFullScreenIntent = true;
         } catch (Exception ignored) { canUseFullScreenIntent = false; }
 
-        // 10. Phone State (prevent Adhan interrupting active calls)
+        // 10. Phone State
         boolean phoneStateGranted = false;
         String phoneStatus = "prompt";
         try {
@@ -241,7 +239,6 @@ public class SystemPermissionsPlugin extends Plugin {
         ret.put("isBackgroundRestricted", backgroundRestricted);
         ret.put("isBootReceiverEnabled", bootReceiverEnabled);
         ret.put("fineLocationGranted", fineLocationGranted);
-        // Persist the 4 core permission states in SharedPreferences
         try {
             ctx.getSharedPreferences(PREFS_PERM, Context.MODE_PRIVATE)
                 .edit()
