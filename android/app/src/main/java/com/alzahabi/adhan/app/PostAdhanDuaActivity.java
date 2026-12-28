@@ -29,6 +29,7 @@ public class PostAdhanDuaActivity extends Activity {
 
     private String prayerName = "الصلاة";
     private boolean isPreview = false;
+    private boolean closeReceiverRegistered = false;
 
     private final BroadcastReceiver closeReceiver = new BroadcastReceiver() {
         @Override
@@ -51,6 +52,7 @@ public class PostAdhanDuaActivity extends Activity {
                 new IntentFilter(ACTION_CLOSE),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             );
+            closeReceiverRegistered = true;
             bindIntent(getIntent());
             setupViews();
         } catch (Throwable t) {
@@ -67,13 +69,19 @@ public class PostAdhanDuaActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        configureLockScreenWindow();
         bindIntent(intent);
         setupViews();
     }
 
     @Override
     protected void onDestroy() {
-        try { unregisterReceiver(closeReceiver); } catch (Throwable ignored) {}
+        if (closeReceiverRegistered) {
+            try {
+                unregisterReceiver(closeReceiver);
+            } catch (Throwable ignored) {}
+            closeReceiverRegistered = false;
+        }
         try {
             if (getWindow() != null) {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -88,7 +96,9 @@ public class PostAdhanDuaActivity extends Activity {
                 setShowWhenLocked(true);
                 setTurnScreenOn(true);
                 KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                if (km != null) km.requestDismissKeyguard(this, null);
+                if (km != null) {
+                    km.requestDismissKeyguard(this, null);
+                }
             }
             if (getWindow() != null) {
                 getWindow().addFlags(
