@@ -49,7 +49,7 @@
         </activity>
 
         <receiver
-            android:name=".AdhanBootReceiver"
+            android:name=".BootReceiver"
             android:directBootAware="true"
             android:enabled="true"
             android:exported="true">
@@ -64,12 +64,12 @@
         </receiver>
 
         <receiver
-            android:name=".AdhanAlarmReceiver"
+            android:name=".AzanReceiver"
             android:enabled="true"
             android:exported="false" />
 
         <service
-            android:name=".AdhanForegroundService"
+            android:name=".AzanService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
