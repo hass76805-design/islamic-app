@@ -617,4 +617,3 @@ object AlarmScheduler {
         NativeSettingsStore.prefs(context).edit().putString(key, arr.toString()).apply()
     }
 }
-  
