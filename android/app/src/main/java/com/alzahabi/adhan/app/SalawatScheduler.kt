@@ -15,37 +15,54 @@ object SalawatScheduler {
     private const val SHOW_INTENT_REQ_OFFSET = 500_000
     private const val KEY_NEXT_AT_MS = "salawat_next_at_ms"
     private const val KEY_LAST_INTERVAL_MIN = "salawat_last_interval_min"
+    private const val KEY_LAST_VOICE_ID = "salawat_last_voice_id"
+    private const val KEY_LAST_AUDIO_URL = "salawat_last_audio_url"
+
+    private val lock = Any()
 
     @JvmStatic
     fun syncFromSettings(context: Context): Long {
         val appCtx = context.applicationContext
-        if (!NativeSettingsStore.isSalawatEnabled(appCtx)) {
-            cancel(appCtx)
-            return 0L
+        synchronized(lock) {
+            if (!NativeSettingsStore.isSalawatEnabled(appCtx)) {
+                cancelLocked(appCtx)
+                return 0L
+            }
+
+            val currentInterval = NativeSettingsStore.getSalawatIntervalMinutes(appCtx).coerceAtLeast(1)
+            val currentVoice = NativeSettingsStore.getSalawatVoiceId(appCtx)
+            val currentUrl = NativeSettingsStore.getSalawatAudioUrl(appCtx)
+
+            val prefs = NativeSettingsStore.prefs(appCtx)
+            val savedInterval = prefs.getInt(KEY_LAST_INTERVAL_MIN, -1)
+            val savedVoice = prefs.getString(KEY_LAST_VOICE_ID, null)
+            val savedUrl = prefs.getString(KEY_LAST_AUDIO_URL, null)
+            val nextAt = prefs.getLong(KEY_NEXT_AT_MS, 0L)
+            val now = System.currentTimeMillis()
+
+            val settingsChanged = savedInterval != currentInterval ||
+                savedVoice != currentVoice ||
+                savedUrl != currentUrl
+
+            if (!settingsChanged && nextAt > now + 5_000L && isBookedLocked(appCtx)) {
+                return nextAt
+            }
+
+            return scheduleNextLocked(appCtx)
         }
-
-        val currentInterval = NativeSettingsStore.getSalawatIntervalMinutes(appCtx).coerceAtLeast(1)
-        val prefs = NativeSettingsStore.prefs(appCtx)
-        val savedInterval = prefs.getInt(KEY_LAST_INTERVAL_MIN, -1)
-        val nextAt = prefs.getLong(KEY_NEXT_AT_MS, 0L)
-        val now = System.currentTimeMillis()
-
-        if (savedInterval != currentInterval) {
-            return scheduleNext(appCtx)
-        }
-
-        if (nextAt > now + 5_000L && isBooked(appCtx)) {
-            return nextAt
-        }
-
-        return scheduleNext(appCtx)
     }
 
     @JvmStatic
     fun scheduleNext(context: Context): Long {
         val appCtx = context.applicationContext
+        synchronized(lock) {
+            return scheduleNextLocked(appCtx)
+        }
+    }
+
+    private fun scheduleNextLocked(appCtx: Context): Long {
         if (!NativeSettingsStore.isSalawatEnabled(appCtx)) {
-            cancel(appCtx)
+            cancelLocked(appCtx)
             return 0L
         }
 
@@ -85,11 +102,14 @@ object SalawatScheduler {
             NativeSettingsStore.prefs(appCtx).edit()
                 .putLong(KEY_NEXT_AT_MS, triggerAtMs)
                 .putInt(KEY_LAST_INTERVAL_MIN, intervalMin)
+                .putString(KEY_LAST_VOICE_ID, voiceId)
+                .putString(KEY_LAST_AUDIO_URL, audioUrl)
                 .apply()
             Log.i(TAG, "Salawat alarm scheduled in $intervalMin min at $triggerAtMs ($voiceId)")
             return triggerAtMs
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to schedule Salawat alarm", t)
+            NativeSettingsStore.prefs(appCtx).edit().remove(KEY_NEXT_AT_MS).apply()
             AlarmEventLog.record(
                 appCtx,
                 "salawat",
@@ -117,12 +137,20 @@ object SalawatScheduler {
     @JvmStatic
     fun cancel(context: Context) {
         val appCtx = context.applicationContext
+        synchronized(lock) {
+            cancelLocked(appCtx)
+        }
+    }
+
+    private fun cancelLocked(appCtx: Context) {
         try {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             cancelAlarmOnly(appCtx, am)
             NativeSettingsStore.prefs(appCtx).edit()
                 .remove(KEY_NEXT_AT_MS)
                 .remove(KEY_LAST_INTERVAL_MIN)
+                .remove(KEY_LAST_VOICE_ID)
+                .remove(KEY_LAST_AUDIO_URL)
                 .apply()
         } catch (t: Throwable) {
             Log.w(TAG, "Cancel Salawat alarm warning", t)
@@ -132,6 +160,12 @@ object SalawatScheduler {
     @JvmStatic
     fun isBooked(context: Context): Boolean {
         val appCtx = context.applicationContext
+        synchronized(lock) {
+            return isBookedLocked(appCtx)
+        }
+    }
+
+    private fun isBookedLocked(appCtx: Context): Boolean {
         return try {
             buildPendingIntent(appCtx, "", "", PendingIntent.FLAG_NO_CREATE) != null
         } catch (_: Throwable) {
