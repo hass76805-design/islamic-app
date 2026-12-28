@@ -248,9 +248,9 @@ export const AUDIO_SECTIONS_CATALOG: AudioSectionMeta[] = [
       {
         id: 'nas-4',
         sectionId: 'nasheed',
-        title: 'نشيد الصلاة الإبراهيمية الخاشعة',
-        speaker: 'الشيخ سعد الغامدي',
-        duration: '01:55',
+        title: 'الصلاة الإبراهيمية كاملة',
+        speaker: 'تسجيل صوتي',
+        duration: '00:34',
         url: '/audio/salawat-2.mp3',
         estimatedMb: 0.4,
       },

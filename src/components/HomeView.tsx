@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import {PRESET_CITIES} from '../data/cities';
+import {OFFLINE_ADHAN_VOICES_10, RECITERS_50} from '../data/reciters';
 import {
   AppSettings,
   KhatmaPlan,
@@ -340,7 +341,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'adhan',
       titleAr: 'المؤذن الإلكتروني',
       subtitleAr: 'الأذان التلقائي · الأصوات · إعدادات رمضان',
-      badgeAr: '10 أوفلاين',
+      badgeAr: `${OFFLINE_ADHAN_VOICES_10.length} أوفلاين`,
       icon: <BellRing className="h-5 w-5" />,
       accent: 'gold',
       onClick: () => {
@@ -355,8 +356,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     {
       id: 'quran_audio',
       titleAr: 'القرآن بصوت',
-      subtitleAr: '50 شيخًا · 114 سورة MP3',
-      badgeAr: '50 شيخًا',
+      subtitleAr: `${RECITERS_50.length} شيخًا · 114 سورة MP3`,
+      badgeAr: `${RECITERS_50.length} شيخًا`,
       icon: <Headphones className="h-5 w-5" />,
       accent: 'gold',
       onClick: () => onOpenMoreSubPage('quran_audio'),
@@ -414,7 +415,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'salawat',
       titleAr: 'صلِّ على النبي ﷺ',
       subtitleAr: 'مسبحة وتذكير دوري تلقائي',
-      badgeAr: 'كل ساعة',
+      badgeAr:
+        (settings.salawatIntervalMinutes || 10) === 60
+          ? 'كل ساعة'
+          : `كل ${settings.salawatIntervalMinutes || 10} د`,
       icon: <Heart className="h-5 w-5" />,
       onClick: () => onOpenMoreSubPage('salawat'),
     },

@@ -97,7 +97,8 @@ object NativeSettingsStore {
             if (obj.has("salawatReminderEnabled") || obj.has("salawatIntervalMinutes") || obj.has("preferredSalawatTrack")) {
                 val enabled = obj.optBoolean("salawatReminderEnabled", prefs(appCtx).getBoolean(KEY_SALAWAT_ENABLED, false))
                 val interval = obj.optInt("salawatIntervalMinutes", prefs(appCtx).getInt(KEY_SALAWAT_INTERVAL_MIN, 10)).coerceIn(1, 180)
-                val voiceId = obj.optString("preferredSalawatTrack", prefs(appCtx).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy") ?: "salawat-alafasy")
+                val rawVoiceId = obj.optString("preferredSalawatTrack", prefs(appCtx).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy") ?: "salawat-alafasy")
+                val voiceId = if (rawVoiceId == "salawat-abdulbasit" || rawVoiceId.isBlank()) "salawat-alafasy" else rawVoiceId
                 val audioUrl = obj.optString("salawatAudioUrl", AdhanVoiceCatalog.resolveAssetPath("salawat", voiceId, ""))
                 saveSalawatConfig(appCtx, enabled, interval, voiceId, audioUrl)
             }
@@ -135,7 +136,7 @@ object NativeSettingsStore {
     fun saveSalawatConfig(context: Context, enabled: Boolean, intervalMinutes: Int, voiceId: String, audioUrl: String) {
         val appCtx = context.applicationContext
         val safeInterval = intervalMinutes.coerceIn(1, 180)
-        val safeVoice = voiceId.ifBlank { "salawat-alafasy" }
+        val safeVoice = if (voiceId.isBlank() || voiceId == "salawat-abdulbasit") "salawat-alafasy" else voiceId
         val safeUrl = AdhanVoiceCatalog.resolveAssetPath("salawat", safeVoice, audioUrl)
         prefs(appCtx).edit()
             .putBoolean(KEY_SALAWAT_ENABLED, enabled)
@@ -157,7 +158,8 @@ object NativeSettingsStore {
 
     @JvmStatic
     fun getSalawatVoiceId(context: Context): String {
-        return prefs(context).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy").orEmpty().ifBlank { "salawat-alafasy" }
+        val stored = prefs(context).getString(KEY_SALAWAT_VOICE_ID, "salawat-alafasy").orEmpty()
+        return if (stored.isBlank() || stored == "salawat-abdulbasit") "salawat-alafasy" else stored
     }
 
     @JvmStatic
@@ -218,7 +220,7 @@ object NativeSettingsStore {
         ).ifBlank { "pre-sheikh-alafasy" }
         val duaEnabled = obj.optBoolean("postAdhanDuaEnabled", true)
         val duaDelaySeconds = obj.optInt("postAdhanDuaDelaySeconds", 120).coerceIn(30, 600)
-        val duaVoice = obj.optString("preferredPostAdhanDua", "dua-makkah").ifBlank { "dua-makkah" }
+        val duaVoice = obj.optString("preferredPostAdhanDua", "dua-hisn").ifBlank { "dua-hisn" }
         val iqamahGlobal = obj.optBoolean("iqamahEnabled", obj.optBoolean("iqamahAlertEnabled", true))
 
         val perPrayerAdhanObj = obj.optJSONObject("perPrayerAdhan")

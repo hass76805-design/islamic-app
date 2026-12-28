@@ -1007,9 +1007,9 @@ export const PRE_ADHAN_VOICES_10: AdhanVoice[] = [
   {
     id: 'pre-sheikh-hisn',
     nameAr: 'استغفار ودعاء التهيؤ للصلاة — حصن المسلم',
-    muezzinAr: 'حصن المسلم',
+    muezzinAr: 'حصن المسلم (حمد الدريهم)',
     locationAr: 'أدعية مأثورة — متاح أوفلاين ✓',
-    descAr: 'تهيئة القلب بالاستغفار والذكر قبل دخول وقت الصلاة',
+    descAr: 'تهيئة القلب بالاستغفار والذكر قبل دخول وقت الصلاة — قراءة حمد الدريهم',
     url: '/audio/pre-istighfar.mp3',
     fallbackUrl: '/audio/pre-istighfar.mp3',
     isOfflineBundled: true,
@@ -1063,9 +1063,9 @@ export const QIYAM_VOICES_5: AdhanVoice[] = [
   {
     id: 'qiyam-qunut-hisn',
     nameAr: 'دعاء القنوت والتهجد — حصن المسلم',
-    muezzinAr: 'حصن المسلم',
+    muezzinAr: 'حصن المسلم (حمد الدريهم)',
     locationAr: 'دعاء قيام الليل — متاح أوفلاين ✓',
-    descAr: 'أدعية القنوت والاستغفار في جوف الليل المحفوظة محلياً',
+    descAr: 'أدعية القنوت والاستغفار في جوف الليل — قراءة حمد الدريهم',
     url: '/audio/qiyam-qunut-hisn.mp3',
     fallbackUrl: '/audio/qiyam-qunut-hisn.mp3',
     isOfflineBundled: true,
@@ -1172,64 +1172,31 @@ export const POST_ADHAN_DUA = {
 
 export const POST_ADHAN_DUA_VOICES_10: AdhanVoice[] = [
   {
-    id: 'dua-makkah',
-    nameAr: 'دعاء ما بعد الأذان — الشيخ علي ملا (الحرم المكي)',
-    muezzinAr: 'الشيخ علي أحمد ملا',
-    locationAr: 'مكة المكرمة',
-    descAr: 'اللهم رب هذه الدعوة التامة والصلاة القائمة',
+    id: 'dua-hisn',
+    nameAr: 'دعاء ما بعد الأذان — حصن المسلم (حمد الدريهم)',
+    muezzinAr: 'حصن المسلم (حمد الدريهم)',
+    locationAr: 'الأذكار المأثورة — متاح أوفلاين ✓',
+    descAr: 'اللهم رب هذه الدعوة التامة والصلاة القائمة — قراءة حمد الدريهم',
     url: '/audio/post-adhan-dua.mp3',
     fallbackUrl: '/audio/post-adhan-dua.mp3',
-  },
-  {
-    id: 'dua-alafasy',
-    nameAr: 'دعاء وصلاة بعد الأذان — الشيخ مشاري العفاسي',
-    muezzinAr: 'الشيخ مشاري راشد العفاسي',
-    locationAr: 'الكويت',
-    descAr: 'الصلاة على النبي ﷺ والدعاء بعد الأذان بصوت العفاسي',
-    url: '/audio/salawat-1.mp3',
-    fallbackUrl: '/audio/post-adhan-dua.mp3',
-  },
-  {
-    id: 'dua-ghamdi',
-    nameAr: 'دعاء الإبراهيمية بعد الأذان — الشيخ سعد الغامدي',
-    muezzinAr: 'الشيخ سعد الغامدي',
-    locationAr: 'الدمام',
-    descAr: 'الصلاة الإبراهيمية والدعاء المأثور بصوت الشيخ سعد الغامدي',
-    url: '/audio/salawat-2.mp3',
-    fallbackUrl: '/audio/post-adhan-dua.mp3',
-  },
-  {
-    id: 'dua-abdulbasit',
-    nameAr: 'صلاة ودعاء بعد الأذان — الشيخ عبد الباسط عبد الصمد',
-    muezzinAr: 'الشيخ عبد الباسط عبد الصمد',
-    locationAr: 'مصر',
-    descAr: 'دعاء وصلوات خاشعة بصوت الشيخ عبد الباسط عبد الصمد',
-    url: '/audio/salawat-3.mp3',
-    fallbackUrl: '/audio/post-adhan-dua.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.3,
   },
   {
     id: 'dua-istighfar',
-    nameAr: 'أذكار واستغفار بعد الأذان — حصن المسلم',
-    muezzinAr: 'حصن المسلم',
-    locationAr: 'الأذكار المأثورة',
-    descAr: 'أذكار وأدعية بعد الأذان بين الأذان والإقامة',
+    nameAr: 'أذكار واستغفار بعد الأذان — حصن المسلم (حمد الدريهم)',
+    muezzinAr: 'حصن المسلم (حمد الدريهم)',
+    locationAr: 'الأذكار المأثورة — متاح أوفلاين ✓',
+    descAr: 'أذكار وأدعية بعد الأذان بين الأذان والإقامة — قراءة حمد الدريهم',
     url: '/audio/pre-istighfar.mp3',
-    fallbackUrl: '/audio/post-adhan-dua.mp3',
-  },
-  {
-    id: 'dua-hisn',
-    nameAr: 'الدعاء النبوي المأثور — حصن المسلم',
-    muezzinAr: 'حصن المسلم',
-    locationAr: 'الأذكار المأثورة',
-    descAr: 'اللهم رب هذه الدعوة التامة مع الآيات والذكر',
-    url: '/audio/post-adhan-dua.mp3',
-    fallbackUrl: '/audio/post-adhan-dua.mp3',
+    fallbackUrl: '/audio/pre-istighfar.mp3',
+    isOfflineBundled: true,
+    estimatedMb: 0.5,
   },
 ];
 
 export function resolvePostAdhanDuaVoiceById(id?: string | null): AdhanVoice {
   if (!id) return POST_ADHAN_DUA_VOICES_10[0];
-  if (id === 'dua-muaiqly') return POST_ADHAN_DUA_VOICES_10[3];
   return (
     POST_ADHAN_DUA_VOICES_10.find((v) => v.id === id) ||
     POST_ADHAN_DUA_VOICES_10[0]
@@ -1253,7 +1220,7 @@ export interface SalawatAudioTrack {
   url: string;
 }
 
-// ٣ أصوات شيوخ حقيقيين فقط — صيغة قصيرة مختصرة: «صلي على النبي ﷺ» (بدون الصيغة الإبراهيمية الكاملة وبدون أي صوت آلي)
+// الأصوات المتاحة للصلاة على النبي ﷺ (تم استبعاد salawat-abdulbasit لعدم وجود ملف موثّق للشيخ عبد الباسط)
 export const SALAWAT_AUDIO_TRACKS: SalawatAudioTrack[] = [
   {
     id: 'salawat-alafasy',
@@ -1272,15 +1239,6 @@ export const SALAWAT_AUDIO_TRACKS: SalawatAudioTrack[] = [
     reciterAr: 'الشيخ سعد الغامدي',
     virtueAr: 'أولى الناس بي يوم القيامة أكثرهم عليَّ صلاة (الترمذي)',
     url: '/audio/salawat-ghamdi.mp3',
-  },
-  {
-    id: 'salawat-abdulbasit',
-    formulaId: 'short',
-    titleAr: 'صلي على النبي ﷺ — عبد الباسط',
-    textAr: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ',
-    reciterAr: 'الشيخ عبد الباسط عبد الصمد',
-    virtueAr: 'البخيل من ذكرت عنده فلم يصلِّ عليَّ (الترمذي)',
-    url: '/audio/salawat-abdulbasit.mp3',
   },
 ];
 

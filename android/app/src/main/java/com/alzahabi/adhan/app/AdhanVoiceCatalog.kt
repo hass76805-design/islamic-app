@@ -55,40 +55,40 @@ object AdhanVoiceCatalog {
     )
 
     private val postAdhanDuaVoices: Map<String, VoiceEntry> = linkedMapOf(
-        "dua-makkah" to VoiceEntry("dua-makkah", "audio/post-adhan-dua.mp3", "دعاء بعد الأذان - المسجد الحرام"),
-        "dua-hisn" to VoiceEntry("dua-hisn", "audio/post-adhan-dua.mp3", "دعاء بعد الأذان - حصن المسلم"),
-        "dua-shaarawi" to VoiceEntry("dua-shaarawi", "audio/post-adhan-dua.mp3", "دعاء بعد الأذان - الشيخ الشعراوي"),
-        "dua-alafasy" to VoiceEntry("dua-alafasy", "audio/salawat-1.mp3", "دعاء وصلاة على النبي - العفاسي"),
-        "dua-ghamdi" to VoiceEntry("dua-ghamdi", "audio/salawat-2.mp3", "دعاء وصلاة على النبي - الغامدي"),
-        "dua-abdulbasit" to VoiceEntry("dua-abdulbasit", "audio/salawat-3.mp3", "دعاء وصلاة على النبي - عبد الباسط"),
-        "dua-istighfar" to VoiceEntry("dua-istighfar", "audio/pre-istighfar.mp3", "استغفار وذكر بعد الأذان")
+        "dua-hisn" to VoiceEntry("dua-hisn", "audio/post-adhan-dua.mp3", "دعاء ما بعد الأذان — حصن المسلم (حمد الدريهم)"),
+        "dua-istighfar" to VoiceEntry("dua-istighfar", "audio/pre-istighfar.mp3", "أذكار واستغفار — حصن المسلم (حمد الدريهم)")
     )
 
     private val qiyamVoices: Map<String, VoiceEntry> = linkedMapOf(
-        "qiyam-qunut-hisn" to VoiceEntry("qiyam-qunut-hisn", "audio/qiyam-qunut-hisn.mp3", "دعاء القنوت وقيام الليل"),
+        "qiyam-qunut-hisn" to VoiceEntry("qiyam-qunut-hisn", "audio/qiyam-qunut-hisn.mp3", "دعاء القنوت وقيام الليل — حصن المسلم (حمد الدريهم)"),
         "qiyam-alafasy-muzzammil" to VoiceEntry("qiyam-alafasy-muzzammil", "audio/qiyam-alafasy-muzzammil.mp3", "مشاري العفاسي - سورة المزمل")
     )
 
     private val salawatVoices: Map<String, VoiceEntry> = linkedMapOf(
-        "salawat-alafasy" to VoiceEntry("salawat-alafasy", "audio/salawat-alafasy.mp3", "صلِّ على النبي - مشاري العفاسي"),
-        "salawat-ghamdi" to VoiceEntry("salawat-ghamdi", "audio/salawat-ghamdi.mp3", "صلِّ على النبي - سعد الغامدي"),
-        "salawat-abdulbasit" to VoiceEntry("salawat-abdulbasit", "audio/salawat-abdulbasit.mp3", "صلِّ على النبي - عبد الباسط"),
-        "salawat-1" to VoiceEntry("salawat-1", "audio/salawat-1.mp3", "صلاة على النبي 1"),
-        "salawat-2" to VoiceEntry("salawat-2", "audio/salawat-2.mp3", "صلاة على النبي 2"),
-        "salawat-3" to VoiceEntry("salawat-3", "audio/salawat-3.mp3", "صلاة على النبي 3")
+        "salawat-alafasy" to VoiceEntry("salawat-alafasy", "audio/salawat-alafasy.mp3", "صلِّ على النبي — مشاري العفاسي"),
+        "salawat-ghamdi" to VoiceEntry("salawat-ghamdi", "audio/salawat-ghamdi.mp3", "صلِّ على النبي — سعد الغامدي"),
+        "salawat-ibrahimiyyah" to VoiceEntry("salawat-ibrahimiyyah", "audio/salawat-2.mp3", "الصلاة الإبراهيمية كاملة")
     )
 
     private val eidVoices: Map<String, VoiceEntry> = linkedMapOf(
-        "eid-makkah-1" to VoiceEntry("eid-makkah-1", "audio/eid-makkah-1.mp3", "تكبيرات العيد - الحرم المكي 1"),
-        "eid-makkah-2" to VoiceEntry("eid-makkah-2", "audio/eid-makkah-2.mp3", "تكبيرات العيد - الحرم المكي 2"),
+        "eid-makkah-1" to VoiceEntry("eid-makkah-1", "audio/eid-makkah-1.mp3", "تكبيرات العيد - علي أحمد ملا (الحرم المكي)"),
+        "eid-makkah-2" to VoiceEntry("eid-makkah-2", "audio/eid-makkah-2.mp3", "تكبيرات العيد - مؤذنو الحرم المكي"),
         "eid-jamaa" to VoiceEntry("eid-jamaa", "audio/eid-jamaa.mp3", "تكبيرات العيد الجماعية")
     )
 
     private val tawasihVoices: Map<String, VoiceEntry> = linkedMapOf(
-        "tawasih-naqshabandi-1" to VoiceEntry("tawasih-naqshabandi-1", "audio/tawasih-naqshabandi-1.mp3", "تواشيح النقشبندي 1"),
-        "tawasih-naqshabandi-2" to VoiceEntry("tawasih-naqshabandi-2", "audio/tawasih-naqshabandi-2.mp3", "تواشيح النقشبندي 2"),
-        "tawasih-naqshabandi-3" to VoiceEntry("tawasih-naqshabandi-3", "audio/tawasih-naqshabandi-3.mp3", "تواشيح النقشبندي 3")
+        "tawasih-naqshabandi-1" to VoiceEntry("tawasih-naqshabandi-1", "audio/tawasih-naqshabandi-1.mp3", "ابتهال ببابك - الشيخ سيد النقشبندي"),
+        "tawasih-naqshabandi-2" to VoiceEntry("tawasih-naqshabandi-2", "audio/tawasih-naqshabandi-2.mp3", "ابتهال أغيب - الشيخ سيد النقشبندي"),
+        "tawasih-naqshabandi-3" to VoiceEntry("tawasih-naqshabandi-3", "audio/tawasih-naqshabandi-3.mp3", "ابتهال يا ربي إن عظمت ذنوبي - الشيخ سيد النقشبندي")
     )
+
+    @JvmStatic
+    fun isKnownVoiceId(alertType: String?, voiceId: String?): Boolean {
+        val type = alertType?.trim().orEmpty().ifEmpty { "adhan" }
+        val vid = voiceId?.trim().orEmpty()
+        if (vid.isEmpty()) return false
+        return lookupEntry(type, vid) != null
+    }
 
     @JvmStatic
     fun resolveAssetPath(alertType: String?, voiceId: String?, providedUrl: String?): String {
@@ -103,7 +103,7 @@ object AdhanVoiceCatalog {
         }
 
         // If a safe non-http local asset path was explicitly passed and respects type isolation, use it
-        if (url.isNotEmpty() && !url.startsWith("http")) {
+        if (url.isNotEmpty() && !url.startsWith("http") && !url.contains("salawat-abdulbasit")) {
             val clean = url.removePrefix("/")
             val isAdhanPath = clean.contains("adhan-sounds/") || clean.contains("adhan-")
             if (type == "adhan" || !isAdhanPath) {
@@ -123,10 +123,10 @@ object AdhanVoiceCatalog {
         return when (type) {
             "pre-adhan" -> "مشاري العفاسي - آية الصلاة"
             "iqamah" -> "إقامة المسجد الحرام"
-            "post-adhan-dua" -> "دعاء بعد الأذان - الشيخ الشعراوي"
-            "qiyam" -> "دعاء القنوت وقيام الليل"
-            "salawat" -> "صلِّ على النبي - مشاري العفاسي"
-            "eid" -> "تكبيرات العيد - الحرم المكي"
+            "post-adhan-dua" -> "دعاء ما بعد الأذان — حصن المسلم (حمد الدريهم)"
+            "qiyam" -> "دعاء القنوت وقيام الليل — حصن المسلم (حمد الدريهم)"
+            "salawat" -> "صلِّ على النبي — مشاري العفاسي"
+            "eid" -> "تكبيرات العيد - علي أحمد ملا (الحرم المكي)"
             "tawasih" -> "تواشيح النقشبندي"
             "iftar" -> "تكبير الإفطار"
             else -> "أذان المسجد الحرام - مكة المكرمة"

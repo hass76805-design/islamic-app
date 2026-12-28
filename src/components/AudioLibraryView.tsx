@@ -133,7 +133,7 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
             مكتبة التلاوات والأذان
           </h2>
           <p className="mt-1 text-xs text-slate-600 dark:text-zinc-300">
-            30 سورة مشهورة بـ 30 قارئًا · {OFFLINE_ADHAN_VOICES_10.length} أصوات أذان أصلية أوفلاين
+            {FAMOUS_SURAHS_30.length} سورة مشهورة · {RECITERS_30.length} قارئًا · {OFFLINE_ADHAN_VOICES_10.length} أصوات أذان أصلية أوفلاين
           </p>
         </div>
 
@@ -147,7 +147,7 @@ export const AudioLibraryView: React.FC<AudioLibraryViewProps> = ({
                 : 'text-slate-700 dark:text-white'
             }`}
           >
-            30 سورة مشهورة
+            {FAMOUS_SURAHS_30.length} سورة مشهورة
           </button>
           <button
             type="button"

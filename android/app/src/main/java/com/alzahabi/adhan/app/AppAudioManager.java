@@ -256,108 +256,43 @@ public final class AppAudioManager {
                 }
             }
 
-            // Strictly isolated fallbacks per alertType
-            if ("pre-adhan".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/pre-adhan/alafasy-nisa-103.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/pre-adhan/illa-salati.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/pre-istighfar.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
+            // No silent impersonation of another Sheikh's voice when an explicit voiceId asset is missing.
+            boolean hasExplicitVoice = voiceId != null && !voiceId.trim().isEmpty();
+            boolean isKnown = hasExplicitVoice && AdhanVoiceCatalog.isKnownVoiceId(alertType, voiceId);
+            if (hasExplicitVoice) {
+                Log.e(
+                    TAG,
+                    "Missing or unverified audio asset for type=" + alertType
+                        + " voiceId=" + voiceId
+                        + " (known=" + isKnown + "). Refusing to substitute another sheikh's voice."
+                );
             }
 
-            if ("iqamah".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/iqamah-makkah.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/iqamah-madinah.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
+            // Adhan default reliability fallback ONLY when no specific other sheikh was requested
+            if ("adhan".equals(alertType) && (!hasExplicitVoice || "muezzin-makkah".equals(voiceId) || "makkah".equals(voiceId))) {
+                if (tryOpenAsset(ctx, mp, "adhan-sounds/makkah.mp3")) return true;
+                int rawAdhanId = ctx.getResources().getIdentifier("adhan", "raw", ctx.getPackageName());
+                if (rawAdhanId != 0) {
+                    Uri rawUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/" + rawAdhanId);
+                    mp.setDataSource(ctx, rawUri);
                     return true;
                 }
-                return false;
             }
 
-            if ("post-adhan-dua".equals(alertType)) {
+            // Post-adhan dua has a single authentic Hisn Al-Muslim file
+            if ("post-adhan-dua".equals(alertType) && (!hasExplicitVoice || "dua-hisn".equals(voiceId) || "dua-makkah".equals(voiceId))) {
                 if (tryOpenAsset(ctx, mp, "audio/post-adhan-dua.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
             }
 
-            if ("salawat".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/salawat-alafasy.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/salawat-ghamdi.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/salawat-abdulbasit.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
-            }
-
-            if ("qiyam".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/qiyam-qunut-hisn.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/qiyam-alafasy-muzzammil.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
-            }
-
-            if ("eid".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/eid-makkah-1.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/eid-makkah-2.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/eid-jamaa.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
-            }
-
-            if ("tawasih".equals(alertType)) {
-                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-1.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-2.mp3")) return true;
-                if (tryOpenAsset(ctx, mp, "audio/tawasih-naqshabandi-3.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
-            }
-
-            if ("iftar".equals(alertType)) {
+            // Iftar uses the verified Takbeer file when no specific voiceId is requested
+            if ("iftar".equals(alertType) && !hasExplicitVoice) {
                 if (tryOpenAsset(ctx, mp, "audio/pre-takbeer.mp3")) return true;
-                Uri notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (notifUri != null) {
-                    mp.setDataSource(ctx, notifUri);
-                    return true;
-                }
-                return false;
             }
 
-            // Adhan ONLY fallback path
-            if (tryOpenAsset(ctx, mp, "adhan-sounds/makkah.mp3")) return true;
-
-            int rawAdhanId = ctx.getResources().getIdentifier("adhan", "raw", ctx.getPackageName());
-            if (rawAdhanId != 0) {
-                Uri rawUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/" + rawAdhanId);
-                mp.setDataSource(ctx, rawUri);
-                return true;
-            }
-
-            Uri fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            // Never impersonate another sheikh: fall back to system alarm/notification tone only
+            Uri fallbackUri = "adhan".equals(alertType)
+                ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                : RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             if (fallbackUri == null) {
                 fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             }

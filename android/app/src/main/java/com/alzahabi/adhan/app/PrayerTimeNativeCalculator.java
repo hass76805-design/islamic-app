@@ -77,8 +77,8 @@ public final class PrayerTimeNativeCalculator {
             String preferredAdhan = cfg.optString("preferredAdhan", "muezzin-makkah");
             String preferredIqamah = cfg.optString("preferredIqamah", "iqamah-makkah");
             String preferredPreAdhan = cfg.optString("preferredPreAdhanSound", "pre-sheikh-alafasy");
-            String preferredPostDua = cfg.optString("preferredPostAdhanDua", "dua-makkah");
-            String preferredQiyam = cfg.optString("preferredQiyamSound", "qiyam-muzzammil-alafasy");
+            String preferredPostDua = cfg.optString("preferredPostAdhanDua", "dua-hisn");
+            String preferredQiyam = cfg.optString("preferredQiyamSound", "qiyam-qunut-hisn");
 
             JSONArray out = new JSONArray();
             long nowMs = System.currentTimeMillis();
@@ -158,7 +158,7 @@ public final class PrayerTimeNativeCalculator {
                         if (duaTs > nowMs + 1500L) {
                             JSONObject dua = new JSONObject();
                             dua.put("tag", "dua-" + dayKey + "-" + capKey);
-                            dua.put("title", "دعاء بعد أذان " + pNameAr + " — الشيخ الشعراوي");
+                            dua.put("title", "دعاء بعد أذان " + pNameAr + " — حصن المسلم");
                             dua.put("body", "اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لعرض جميع الأدعية بعد الصلاة");
                             dua.put("prayerName", pNameAr);
                             dua.put("voiceId", preferredPostDua);
@@ -224,7 +224,7 @@ public final class PrayerTimeNativeCalculator {
                         qiyam.put("prayerName", "قيام الليل");
                         qiyam.put("voiceId", preferredQiyam);
                         qiyam.put("timestamp", qiyamTs);
-                        qiyam.put("audioUrl", "/audio/qiyam-alafasy-muzzammil.mp3");
+                        qiyam.put("audioUrl", "/audio/qiyam-qunut-hisn.mp3");
                         qiyam.put("type", "qiyam");
                         qiyam.put("dayOffset", dayOffset);
                         qiyam.put("volume", adhanVol);

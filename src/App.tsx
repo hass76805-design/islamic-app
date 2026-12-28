@@ -324,7 +324,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   iqamahMinutes: 20,
   iqamahMinutesByPrayer: {...DEFAULT_IQAMAH_MINUTES_BY_PRAYER},
   postAdhanDuaEnabled: true,
-  preferredPostAdhanDua: 'dua-makkah',
+  preferredPostAdhanDua: 'dua-hisn',
   postAdhanDuaDelaySeconds: 135,
   qiyamEnabled: true,
   qiyamTimeMode: '10pm',
@@ -2146,9 +2146,9 @@ function AppContent({
       }
     }
 
-    // Recurring audio-only Salawat reminder (every 10 minutes) — NO top visual notification
+    // Recurring audio-only Salawat reminder (user-selectable interval) — NO top visual notification
     if (settings.salawatReminderEnabled) {
-      const intervalMin = settings.salawatIntervalMinutes || 10;
+      const intervalMin = Math.min(180, Math.max(1, Math.round(settings.salawatIntervalMinutes || 10)));
       const intervalMs = intervalMin * 60 * 1000;
       const anchorMs = getOrInitSalawatAnchor(intervalMin);
       const firstFutureSlot = Math.max(
@@ -2205,19 +2205,19 @@ function AppContent({
       adhanVolume: adhanVolRatio,
       iqamahVolume: iqamahVolRatio,
       postAdhanDuaEnabled: Boolean(settings.postAdhanDuaEnabled ?? true),
-      preferredPostAdhanDua: settings.preferredPostAdhanDua || 'dua-makkah',
+      preferredPostAdhanDua: settings.preferredPostAdhanDua || 'dua-hisn',
       postAdhanDuaDelaySeconds: settings.postAdhanDuaDelaySeconds ?? 120,
       customFajrAngle: settings.customFajrAngle ?? 18.0,
       customIshaAngle: settings.customIshaAngle ?? 17.0,
       salawatReminderEnabled: Boolean(settings.salawatReminderEnabled),
-      salawatIntervalMinutes: settings.salawatIntervalMinutes || 10,
+      salawatIntervalMinutes: Math.min(180, Math.max(1, Math.round(settings.salawatIntervalMinutes || 10))),
       preferredSalawatTrack: activeSalawatTrack.id,
       salawatAudioUrl: activeSalawatTrack.url,
     });
     void syncAlertsToNativePlatform(alerts);
     void setNativeSalawatConfig(
       Boolean(settings.salawatReminderEnabled),
-      settings.salawatIntervalMinutes || 10,
+      Math.min(180, Math.max(1, Math.round(settings.salawatIntervalMinutes || 10))),
       activeSalawatTrack.url,
       activeSalawatTrack.id,
     );
@@ -2752,7 +2752,7 @@ function AppContent({
     }
 
     if (settings.salawatReminderEnabled) {
-      const intervalMin = settings.salawatIntervalMinutes || 10;
+      const intervalMin = Math.min(180, Math.max(1, Math.round(settings.salawatIntervalMinutes || 10)));
       const intervalMs = intervalMin * 60 * 1000;
       const anchorMs = getOrInitSalawatAnchor(intervalMin);
       const elapsedSinceAnchor = now.getTime() - anchorMs;
@@ -4046,7 +4046,11 @@ export default function App() {
       prayerConfirmReminderEnabled:
         rawSettings?.prayerConfirmReminderEnabled ?? true,
       salawatReminderEnabled: rawSettings?.salawatReminderEnabled ?? true,
-      salawatIntervalMinutes: rawSettings?.salawatIntervalMinutes || 10,
+      salawatIntervalMinutes:
+        typeof rawSettings?.salawatIntervalMinutes === 'number' &&
+        Number.isFinite(rawSettings.salawatIntervalMinutes)
+          ? Math.min(180, Math.max(1, Math.round(rawSettings.salawatIntervalMinutes)))
+          : DEFAULT_SETTINGS.salawatIntervalMinutes,
       preferredSalawatTrack:
         rawSettings?.preferredSalawatTrack &&
         SALAWAT_AUDIO_TRACKS.some(

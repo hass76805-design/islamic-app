@@ -1488,7 +1488,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="block text-sm font-bold text-[#EFE9D6]">
-                  صوت المؤذن العام (٣٠ صوت)
+                  صوت المؤذن العام ({ADHAN_VOICES_30.length} صوت)
                 </span>
                 <span className="block text-[11px] text-[#D6CEB8]/75">
                   تعيين شيخ واحد لجميع الصلوات الخمس
@@ -1791,7 +1791,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                     onClick={() => setQiyamVoiceModalOpen(true)}
                     className="flex-1 rounded-xl border border-[#C9A227]/50 bg-[#0C241B] px-3 py-2 text-xs font-bold text-[#F6D365]"
                   >
-                    اختيار صوت قيام الليل (٥ أصوات)
+                    اختيار صوت قيام الليل ({QIYAM_VOICES_5.length})
                   </button>
                   <button
                     type="button"
@@ -2277,7 +2277,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 </h3>
                 <p className="text-[10px] text-[#D6CEB8]/75">
                   {voiceModalTarget === 'all'
-                    ? '١٠ أصوات مدمجة بدون نت + ٢٠ صوت اختياري للتحميل'
+                    ? `${OFFLINE_ADHAN_VOICES_10.length} أصوات مدمجة بدون نت + ${DOWNLOADABLE_ADHAN_VOICES_20.length} صوت اختياري للتحميل`
                     : 'يتم تطبيق الصوت على هذا الفرض فقط دون تغيير باقي الصلوات'}
                 </p>
               </div>
@@ -2400,7 +2400,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-1">
                     <h4 className="text-xs font-extrabold text-[#F6D365]">
-                      ١٠ أصوات أذان أوفلاين (مدمجة داخل التطبيق)
+                      {OFFLINE_ADHAN_VOICES_10.length} أصوات أذان أوفلاين (مدمجة داخل التطبيق)
                     </h4>
                     <span className="text-[10px] font-bold text-emerald-300">
                       جاهزة فوراً
@@ -2466,7 +2466,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
                   <div className="flex items-center justify-between px-1">
                     <h4 className="flex items-center gap-1 text-xs font-extrabold text-[#FCE38A]">
                       <Cloud className="h-3.5 w-3.5 text-[#F6D365]" />
-                      <span>٢٠ صوت أذان إضافي (تحميل اختياري)</span>
+                      <span>{DOWNLOADABLE_ADHAN_VOICES_20.length} صوت أذان إضافي (تحميل اختياري)</span>
                     </h4>
                     <span className="text-[10px] font-semibold text-[#D6CEB8]/75">
                       يعمل أوفلاين بعد الحفظ
@@ -2816,7 +2816,7 @@ export const AdhanMuezzinView: React.FC<AdhanMuezzinViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#C9A227]/30 px-4 py-3">
               <div>
                 <h3 className="text-base font-extrabold text-[#F6D365]">
-                  أصوات قيام الليل (٢ أوفلاين + ٣ للتحميل)
+                  أصوات قيام الليل ({QIYAM_VOICES_5.length} أوفلاين)
                 </h3>
                 <p className="text-[10px] text-[#D6CEB8]/75">
                   ابتهالات وتلاوات سورة المزمل لقيام الليل

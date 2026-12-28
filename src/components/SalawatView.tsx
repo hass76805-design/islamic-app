@@ -43,8 +43,32 @@ interface SalawatViewProps {
 }
 
 const TARGET_OPTIONS = [10, 33, 100, 1000, 0] as const;
-const SALAWAT_INTERVAL_MINUTES = 10;
+const SALAWAT_INTERVAL_PRESETS = [5, 10, 15, 20, 30, 45, 60, 120] as const;
+const MIN_SALAWAT_INTERVAL = 1;
+const MAX_SALAWAT_INTERVAL = 180;
 const SALAWAT_ANCHOR_STORAGE_KEY = 'alzahabi_salawat_anchor_v1';
+
+function clampIntervalMinutes(value?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 10;
+  return Math.min(MAX_SALAWAT_INTERVAL, Math.max(MIN_SALAWAT_INTERVAL, Math.round(value)));
+}
+
+function formatIntervalAr(minutes: number): string {
+  const m = clampIntervalMinutes(minutes);
+  if (m === 1) return 'كل دقيقة';
+  if (m === 2) return 'كل دقيقتين';
+  if (m === 60) return 'كل ساعة';
+  if (m === 120) return 'كل ساعتين';
+  if (m === 180) return 'كل 3 ساعات';
+  if (m >= 3 && m <= 10) return `كل ${m} دقائق`;
+  return `كل ${m} دقيقة`;
+}
+
+function formatPresetChipAr(minutes: number): string {
+  if (minutes === 60) return 'ساعة';
+  if (minutes === 120) return 'ساعتان';
+  return `${minutes} د`;
+}
 
 interface SalawatStats {
   count: number;
@@ -128,12 +152,12 @@ function playShortSalawatOnce(track: SalawatAudioTrack) {
   });
 }
 
-function writeSalawatAnchor(ts = Date.now()) {
+function writeSalawatAnchor(intervalMinutes: number, ts = Date.now()) {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(
       SALAWAT_ANCHOR_STORAGE_KEY,
-      JSON.stringify({ts, interval: SALAWAT_INTERVAL_MINUTES}),
+      JSON.stringify({ts, interval: clampIntervalMinutes(intervalMinutes)}),
     );
   } catch {
     // ignore storage errors
@@ -149,7 +173,7 @@ function clearSalawatAnchor() {
   }
 }
 
-function readSalawatAnchor(): number | null {
+function readSalawatAnchor(intervalMinutes: number): number | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(SALAWAT_ANCHOR_STORAGE_KEY);
@@ -157,7 +181,7 @@ function readSalawatAnchor(): number | null {
     const parsed = JSON.parse(raw) as {ts?: number; interval?: number};
     if (
       typeof parsed.ts === 'number' &&
-      parsed.interval === SALAWAT_INTERVAL_MINUTES
+      parsed.interval === clampIntervalMinutes(intervalMinutes)
     ) {
       return parsed.ts;
     }
@@ -245,8 +269,16 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
 
   const lastTapRef = useRef(0);
   const reminderEnabled = Boolean(settings.salawatReminderEnabled);
+  const intervalMinutes = clampIntervalMinutes(settings.salawatIntervalMinutes);
+  const [customMinutesInput, setCustomMinutesInput] = useState<string>(() =>
+    String(intervalMinutes),
+  );
   const activeTrack = resolveSalawatTrackById(settings.preferredSalawatTrack);
   const nativeAndroid = isNativeCapacitorAndroid();
+
+  useEffect(() => {
+    setCustomMinutesInput(String(intervalMinutes));
+  }, [intervalMinutes]);
 
   useEffect(() => {
     for (const track of SALAWAT_AUDIO_TRACKS) {
@@ -295,18 +327,18 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     };
   }, []);
 
-  // Live 10-minute countdown to next silent voice playback
+  // Live countdown to next silent voice playback based on user-selected interval
   useEffect(() => {
     if (!reminderEnabled) {
       setNextReminderText('');
       return;
     }
-    const intervalMs = SALAWAT_INTERVAL_MINUTES * 60 * 1000;
+    const intervalMs = intervalMinutes * 60 * 1000;
     const updateCountdown = () => {
-      let anchor = readSalawatAnchor();
+      let anchor = readSalawatAnchor(intervalMinutes);
       if (!anchor) {
         anchor = Date.now();
-        writeSalawatAnchor(anchor);
+        writeSalawatAnchor(intervalMinutes, anchor);
       }
       const elapsed = Math.max(0, Date.now() - anchor);
       const remainder = intervalMs - (elapsed % intervalMs);
@@ -315,7 +347,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     updateCountdown();
     const id = window.setInterval(updateCountdown, 1000);
     return () => window.clearInterval(id);
-  }, [reminderEnabled]);
+  }, [reminderEnabled, intervalMinutes]);
 
   const requestSectionPermissionsSequence = async () => {
     setRequestingPerms(true);
@@ -361,36 +393,72 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     if (reminderEnabled) {
       await setNativeSalawatConfig(
         true,
-        SALAWAT_INTERVAL_MINUTES,
+        intervalMinutes,
         track.url,
         track.id,
       );
     }
   };
 
+  const handleChangeInterval = async (rawValue: number) => {
+    const nextInterval = clampIntervalMinutes(rawValue);
+    setCustomMinutesInput(String(nextInterval));
+    if (reminderEnabled) {
+      writeSalawatAnchor(nextInterval, Date.now());
+    }
+    onUpdateSettings((prev) => ({
+      ...prev,
+      salawatIntervalMinutes: nextInterval,
+    }));
+    await setNativeSalawatConfig(
+      reminderEnabled,
+      nextInterval,
+      activeTrack.url,
+      activeTrack.id,
+    );
+    setStatusMessage(
+      reminderEnabled
+        ? `تم تحديث المدة ✓ سيعمل التذكير ${formatIntervalAr(nextInterval)}`
+        : `تم حفظ المدة (${formatIntervalAr(nextInterval)}) — اضغط «شغل التذكير» للتفعيل`,
+    );
+    window.setTimeout(() => setStatusMessage(null), 3500);
+  };
+
+  const handleApplyCustomInterval = async () => {
+    const parsed = Number.parseInt(customMinutesInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < MIN_SALAWAT_INTERVAL || parsed > MAX_SALAWAT_INTERVAL) {
+      setStatusMessage(
+        `أدخل عدد دقائق صحيح بين ${MIN_SALAWAT_INTERVAL} و ${MAX_SALAWAT_INTERVAL} دقيقة`,
+      );
+      window.setTimeout(() => setStatusMessage(null), 3500);
+      return;
+    }
+    await handleChangeInterval(parsed);
+  };
+
   const handleStartReminder = async () => {
     playShortSalawatOnce(activeTrack);
-    writeSalawatAnchor(Date.now());
+    writeSalawatAnchor(intervalMinutes, Date.now());
 
     onUpdateSettings((prev) => ({
       ...prev,
       preferredSalawatTrack: activeTrack.id,
       salawatReminderEnabled: true,
-      salawatIntervalMinutes: SALAWAT_INTERVAL_MINUTES,
+      salawatIntervalMinutes: intervalMinutes,
       backgroundAlertsEnabled: true,
       lockScreenKeepAlive: true,
     }));
 
     await setNativeSalawatConfig(
       true,
-      SALAWAT_INTERVAL_MINUTES,
+      intervalMinutes,
       activeTrack.url,
       activeTrack.id,
     );
     await requestSectionPermissionsSequence();
 
     setStatusMessage(
-      `تم التشغيل ✓ سيذكّرك ${activeTrack.reciterAr} بالصلاة على النبي ﷺ كل ١٠ دقائق بالصوت فقط حتى لو أغلقت التطبيق أو أعدت تشغيل الهاتف`,
+      `تم التشغيل ✓ سيذكّرك ${activeTrack.reciterAr} بالصلاة على النبي ﷺ ${formatIntervalAr(intervalMinutes)} بالصوت فقط حتى لو أغلقت التطبيق أو أعدت تشغيل الهاتف`,
     );
     window.setTimeout(() => setStatusMessage(null), 5500);
   };
@@ -402,12 +470,12 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
     onUpdateSettings((prev) => ({
       ...prev,
       salawatReminderEnabled: false,
-      salawatIntervalMinutes: SALAWAT_INTERVAL_MINUTES,
+      salawatIntervalMinutes: intervalMinutes,
     }));
 
     await setNativeSalawatConfig(
       false,
-      SALAWAT_INTERVAL_MINUTES,
+      intervalMinutes,
       activeTrack.url,
       activeTrack.id,
     );
@@ -485,11 +553,15 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
             صلي على النبي ﷺ
           </p>
           <p className="mt-1 text-xs font-semibold text-zinc-300">
-            صيغة قصيرة مختصرة بصوت ٣ شيوخ حقيقيين كل ١٠ دقائق بدون أي إشعارات ظاهرة
+            صيغة قصيرة مختصرة ({SALAWAT_AUDIO_TRACKS.length} أصوات متاحة) · {formatIntervalAr(intervalMinutes)} بدون إشعارات ظاهرة
           </p>
 
-          {/* 3 Real Sheikh Voices Selector */}
-          <div className="mt-3 grid grid-cols-3 gap-1.5">
+          {/* Dynamic Sheikh Voices Selector */}
+          <div
+            className={`mt-3 grid gap-1.5 ${
+              SALAWAT_AUDIO_TRACKS.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+            }`}
+          >
             {SALAWAT_AUDIO_TRACKS.map((track) => {
               const selected = activeTrack.id === track.id;
               return (
@@ -504,7 +576,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
                   }`}
                 >
                   <Volume2 className="mb-1 h-3.5 w-3.5" />
-                  <span className="text-[10px] font-extrabold leading-tight">
+                  <span className="text-[11px] font-extrabold leading-tight">
                     {track.reciterAr.replace('الشيخ ', '')}
                   </span>
                 </button>
@@ -532,6 +604,62 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
               </>
             )}
           </button>
+
+          {/* User-Selectable Interval (Presets + Custom Minutes 1..180) */}
+          <div className="mt-3.5 space-y-2 border-t border-[#C9A227]/25 pt-3 text-right">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#FCE38A]">
+                <Clock className="h-3.5 w-3.5" />
+                <span>مدة التكرار</span>
+              </span>
+              <span className="text-[11px] font-bold text-emerald-300">
+                {formatIntervalAr(intervalMinutes)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {SALAWAT_INTERVAL_PRESETS.map((preset) => {
+                const selected = intervalMinutes === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => void handleChangeInterval(preset)}
+                    className={`min-h-[34px] rounded-xl border px-2 text-xs font-extrabold transition active:scale-95 ${
+                      selected
+                        ? 'border-[#FCE38A] bg-[#C9A227] text-black'
+                        : 'border-[#C9A227]/35 bg-black text-zinc-200 hover:border-[#C9A227]'
+                    }`}
+                  >
+                    {formatPresetChipAr(preset)}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={MIN_SALAWAT_INTERVAL}
+                max={MAX_SALAWAT_INTERVAL}
+                inputMode="numeric"
+                value={customMinutesInput}
+                onChange={(e) => setCustomMinutesInput(e.target.value)}
+                aria-label="عدد الدقائق المخصص"
+                className="font-mono-num min-h-[38px] w-24 rounded-xl border border-[#C9A227]/45 bg-black px-3 text-center text-sm font-bold text-[#FCE38A] outline-none focus:border-[#FCE38A]"
+              />
+              <span className="text-[11px] font-semibold text-zinc-300">
+                دقيقة ({MIN_SALAWAT_INTERVAL}–{MAX_SALAWAT_INTERVAL})
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleApplyCustomInterval()}
+                className="mr-auto min-h-[38px] rounded-xl border border-[#C9A227] bg-[#C9A227]/20 px-3 text-xs font-extrabold text-[#FCE38A] transition active:scale-95"
+              >
+                حفظ المدة
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Exact Two Buttons Requested: "شغل التذكير" & "وقف" */}
@@ -569,7 +697,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
           <div className="flex items-center justify-between rounded-2xl border border-emerald-500/45 bg-emerald-950/30 px-3.5 py-2.5 text-xs">
             <span className="flex items-center gap-1.5 font-bold text-emerald-300">
               <Volume2 className="h-4 w-4 shrink-0" />
-              <span>يعمل تلقائيًا بالصوت فقط كل ١٠ دقائق</span>
+              <span>يعمل تلقائيًا بالصوت فقط {formatIntervalAr(intervalMinutes)}</span>
             </span>
             {nextReminderText && (
               <span
@@ -582,7 +710,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
           </div>
         ) : (
           <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs font-semibold text-zinc-400">
-            اضغط «شغل التذكير» لتشغيل صوت «صلي على النبي» كل ١٠ دقائق في الخلفية
+            اضغط «شغل التذكير» لتشغيل صوت «صلي على النبي» {formatIntervalAr(intervalMinutes)} في الخلفية
           </div>
         )}
 
@@ -634,7 +762,7 @@ export const SalawatView: React.FC<SalawatViewProps> = ({
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/35 bg-[#0C0A04] px-3 py-2.5">
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-[#C9A227]" />
-              <span className="font-bold">٢. المنبه الدقيق (كل ١٠ دقائق)</span>
+              <span className="font-bold">٢. المنبه الدقيق ({formatIntervalAr(intervalMinutes)})</span>
             </div>
             <button
               type="button"

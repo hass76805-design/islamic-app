@@ -18,7 +18,7 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 /**
- * Dedicated full-screen Activity strictly for Post-Adhan Dua (Sheikh Al-Shaarawi).
+ * Dedicated full-screen Activity strictly for Post-Adhan Dua (Hisn Al-Muslim — Hamad Al-Duraihim).
  * Tapping "فتح صفحة جميع الأدعية بعد الصلاة" opens MainActivity directly on the Post-Prayer Duas screen.
  */
 public class PostAdhanDuaActivity extends Activity {
@@ -128,8 +128,8 @@ public class PostAdhanDuaActivity extends Activity {
 
         if (tvBadge != null) {
             tvBadge.setText(isPreview
-                ? "🤲 معاينة · دعاء بعد الأذان والإقامة — الشيخ الشعراوي"
-                : "🤲 دعاء بعد الأذان والإقامة — الشيخ الشعراوي");
+                ? "🤲 معاينة · دعاء بعد الأذان والإقامة — حصن المسلم (حمد الدريهم)"
+                : "🤲 دعاء بعد الأذان والإقامة — حصن المسلم (حمد الدريهم)");
         }
         if (tvTitle != null) {
             tvTitle.setText("دعاء ما بعد أذان " + prayerName);
