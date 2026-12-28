@@ -454,4 +454,3 @@ public class AzanService extends Service {
         return value != null ? value : fallback;
     }
 }
-
