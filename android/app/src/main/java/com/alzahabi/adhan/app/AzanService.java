@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -168,7 +169,7 @@ public class AzanService extends Service {
                         if ("adhan".equals(type)) {
                             postPostAdhanDuaNotification(prayerName);
                         }
-                        mainHandler.postDelayed(this::finishServiceGracefully, 2_000L);
+                        mainHandler.postDelayed(this::finishServiceGracefully, 3_500L);
                     } catch (Throwable t) {
                         Log.e(TAG, "onAudioFinished cleanup failed", t);
                         finishServiceGracefully();
@@ -178,7 +179,7 @@ public class AzanService extends Service {
         } catch (Throwable t) {
             Log.e(TAG, "playAudioSafe failed; continuing without audio", t);
             AlarmEventLog.record(this, type, prayerName, AdhanVoiceCatalog.resolveVoiceName(type, voiceId), "FAILED", safeString(t.getMessage(), "تعذر تشغيل الصوت"));
-            mainHandler.postDelayed(this::finishServiceGracefully, 2_000L);
+            mainHandler.postDelayed(this::finishServiceGracefully, 2_500L);
         }
     }
 
@@ -186,6 +187,25 @@ public class AzanService extends Service {
         releaseWakeLock();
         stopForegroundCompat();
         stopSelf();
+    }
+
+    private boolean canUseFullScreenIntent(NotificationManager nm) {
+        if (Build.VERSION.SDK_INT < 34) return true;
+        try {
+            return nm.canUseFullScreenIntent();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void launchActivityIfAllowed(Intent activityIntent) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                startActivity(activityIntent);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Direct activity launch blocked by OS; relying on fullScreenIntent", t);
+        }
     }
 
     private void postFullScreenAlertNotification(
@@ -263,20 +283,12 @@ public class AzanService extends Service {
                 .setContentIntent(fullScreenPi)
                 .addAction(0, "إغلاق", stopPi);
 
-            boolean canFullScreen = true;
-            if (Build.VERSION.SDK_INT >= 34) {
-                try {
-                    canFullScreen = nm.canUseFullScreenIntent();
-                } catch (Throwable t) {
-                    canFullScreen = false;
-                }
-            }
-
-            if (canFullScreen) {
+            if (canUseFullScreenIntent(nm)) {
                 builder.setFullScreenIntent(fullScreenPi, true);
             }
 
             nm.notify(notifId, builder.build());
+            launchActivityIfAllowed(activityIntent);
         } catch (Throwable t) {
             Log.e(TAG, "postFullScreenAlertNotification failed", t);
         }
@@ -304,16 +316,21 @@ public class AzanService extends Service {
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_DUA_ID)
                 .setSmallIcon(resolveSmallIcon())
                 .setContentTitle("دعاء بعد أذان " + prayerName + " — الشيخ الشعراوي")
-                .setContentText("اللهم رب هذه الدعوة التامة والصلاة القائمة — اضغط لفتح شاشة الدعاء")
+                .setContentText("اللهم رب هذه الدعوة التامة والصلاة القائمة")
                 .setStyle(new NotificationCompat.BigTextStyle()
-                    .bigText("اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة وابعثه مقامًا محمودًا الذي وعدته — اضغط لفتح شاشة دعاء ما بعد الأذان."))
+                    .bigText("اللهم رب هذه الدعوة التامة والصلاة القائمة آت محمدًا الوسيلة والفضيلة وابعثه مقامًا محمودًا الذي وعدته."))
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(contentPi);
 
+            if (canUseFullScreenIntent(nm)) {
+                builder.setFullScreenIntent(contentPi, true);
+            }
+
             nm.notify(DUA_NOTIFICATION_ID, builder.build());
+            launchActivityIfAllowed(openDuaIntent);
         } catch (Throwable t) {
             Log.e(TAG, "postPostAdhanDuaNotification failed", t);
         }
