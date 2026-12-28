@@ -30,17 +30,14 @@ object SalawatScheduler {
         val nextAt = prefs.getLong(KEY_NEXT_AT_MS, 0L)
         val now = System.currentTimeMillis()
 
-        // If user changed the interval, reschedule cleanly from now
         if (savedInterval != currentInterval) {
             return scheduleNext(appCtx)
         }
 
-        // Keep existing future booking only if it's actually still booked
         if (nextAt > now + 5_000L && isBooked(appCtx)) {
             return nextAt
         }
 
-        // Stale or missing booking: reschedule once without firing immediately
         return scheduleNext(appCtx)
     }
 
@@ -59,7 +56,6 @@ object SalawatScheduler {
         val now = System.currentTimeMillis()
         val triggerAtMs = now + intervalMin * 60_000L
 
-        // Cancel any previous pending alarm before booking the next one
         cancelAlarmOnly(appCtx, am)
 
         val pi = buildPendingIntent(appCtx, voiceId, audioUrl, PendingIntent.FLAG_UPDATE_CURRENT)
