@@ -1,8 +1,8 @@
 package com.alzahabi.adhan.app
 
 /**
- * Single source of truth mapping every voiceId to its exact authentic bundled MP3 asset
- * under assets/public/... and real Arabic display name.
+ * Single source of truth mapping every voiceId to its exact bundled MP3 asset
+ * under assets/public/... and Arabic display name.
  * Zero robotic TTS voices; zero fabricated or missing file paths.
  */
 object AdhanVoiceCatalog {
@@ -102,6 +102,11 @@ object AdhanVoiceCatalog {
             return mapped.assetPath
         }
 
+        // Reject explicit non-matching voiceIds from falling back to arbitrary providedUrl
+        if (vid.isNotEmpty()) {
+            return defaultAssetForType(type)
+        }
+
         // If a safe non-http local asset path was explicitly passed and respects type isolation, use it
         if (url.isNotEmpty() && !url.startsWith("http") && !url.contains("salawat-abdulbasit")) {
             val clean = url.removePrefix("/")
@@ -163,3 +168,4 @@ object AdhanVoiceCatalog {
         }
     }
 }
+
