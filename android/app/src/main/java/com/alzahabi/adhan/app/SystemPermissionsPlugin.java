@@ -180,7 +180,7 @@ public class SystemPermissionsPlugin extends Plugin {
         boolean bootReceiverEnabled = true;
         try {
             bootPermGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_BOOT_COMPLETED) == PackageManager.PERMISSION_GRANTED;
-            ComponentName receiver = new ComponentName(ctx, AdhanBootReceiver.class);
+            ComponentName receiver = new ComponentName(ctx, BootReceiver.class);
             int componentState = ctx.getPackageManager().getComponentEnabledSetting(receiver);
             bootReceiverEnabled = componentState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
         } catch (Exception ignored) { bootReceiverEnabled = true; }
