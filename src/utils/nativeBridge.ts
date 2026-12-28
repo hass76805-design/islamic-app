@@ -187,13 +187,9 @@ function stableNumericNotificationId(tag: string): number {
     hash ^= tag.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  // Positive signed 32-bit int (avoid 0)
   return (Math.abs(hash) % 2147483000) + 1;
 }
 
-/**
- * Ensures the branded "الإسلامي الذهبي" notification channels exist on Android 8+
- */
 export async function ensureBrandedNativeChannels(): Promise<void> {
   if (detectRuntimePlatform() !== 'capacitor-android') return;
   if (!Capacitor.isPluginAvailable('LocalNotifications')) return;
@@ -224,19 +220,16 @@ export async function ensureBrandedNativeChannels(): Promise<void> {
   }
 }
 
-/**
- * Schedules upcoming prayer, pre-adhan, iqamah, azkar, and hourly Salawat alerts
- * natively across Electron Desktop (Windows/Mac), Android (AlarmManager + LocalNotifications),
- * and iOS (UNUserNotificationCenter 64-slot queue).
- */
 function normalizeBundledAudioUrl(url: string | undefined, type: string): string {
-  if (url && url.startsWith('/') && !url.startsWith('//')) return url;
-  if (url && url.startsWith('http')) return url;
+  const trimmed = (url || '').trim();
+  if (trimmed && trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (trimmed && trimmed.startsWith('http')) return trimmed;
+  if (trimmed) return trimmed.startsWith('adhan-sounds/') || trimmed.startsWith('audio/') ? `/${trimmed}` : trimmed;
   if (type === 'iqamah') return '/audio/iqamah-makkah.mp3';
   if (type === 'qiyam') return '/audio/qiyam-qunut-hisn.mp3';
   if (type === 'pre-adhan') return '/audio/pre-adhan/alafasy-nisa-103.mp3';
-  if (type === 'adhan' || type === 'test-adhan') return '/adhan-sounds/makkah.mp3';
-  return url || '';
+  if (type === 'adhan' || type === 'test-adhan') return '';
+  return '';
 }
 
 export async function downloadNativeVoiceFile(
@@ -306,7 +299,6 @@ export async function syncAlertsToNativePlatform(
     )
     .sort((a, b) => a.timestamp - b.timestamp);
 
-  // Persist locally so Android BackgroundRunner / BootReceiver / Desktop offline restarts always have it
   try {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(
@@ -318,7 +310,6 @@ export async function syncAlertsToNativePlatform(
     // ignore storage quota
   }
 
-  // 1. Electron Desktop (Windows + macOS)
   const desktop = getDesktopBridge();
   if (desktop) {
     try {
@@ -328,11 +319,8 @@ export async function syncAlertsToNativePlatform(
     }
   }
 
-  // 2. Capacitor Native Android & iOS
   const platform = detectRuntimePlatform();
   if (platform === 'capacitor-android' || platform === 'capacitor-ios') {
-    let androidNativeScheduled = 0;
-
     if (platform === 'capacitor-android') {
       await ensureBrandedNativeChannels();
       if (Capacitor.isPluginAvailable('NativeAdhanScheduler')) {
@@ -340,10 +328,9 @@ export async function syncAlertsToNativePlatform(
           if (futureAlerts.length === 0) {
             await NativeAdhanScheduler.cancelAllAlerts();
           } else {
-            const res = await NativeAdhanScheduler.scheduleAllAlerts({
+            await NativeAdhanScheduler.scheduleAllAlerts({
               alertsJson: JSON.stringify(futureAlerts.slice(0, 180)),
             });
-            androidNativeScheduled = res?.scheduled || 0;
           }
         } catch {
           // fallback to Capacitor LocalNotifications below
@@ -393,8 +380,6 @@ export async function syncAlertsToNativePlatform(
             return;
           }
 
-          // Never show top visual notifications for Salawat (audio-only requirement),
-          // and on Android NEVER duplicate prayer alarms — NativeAdhanScheduler / AlarmManager owns them exclusively.
           const nonSalawatAlerts = futureAlerts.filter(
             (item) => item.type !== 'salawat',
           );
@@ -410,7 +395,6 @@ export async function syncAlertsToNativePlatform(
                 )
               : nonSalawatAlerts;
 
-          // iOS hard-caps pending local notifications at 64; prioritize critical prayer alerts first.
           const iosPriority = (t: string): number => {
             if (t === 'adhan' || t === 'iqamah' || t === 'qiyam') return 0;
             if (t === 'pre-adhan' || t === 'post-adhan-dua') return 1;
@@ -722,9 +706,6 @@ export interface NativeNotificationTriggerPayload {
   prayerKey?: string;
 }
 
-/**
- * Listens for native Android/iOS Capacitor LocalNotifications received or tapped events
- */
 export function subscribeNativeLocalNotificationEvents(
   onTrigger: (payload: NativeNotificationTriggerPayload) => void,
 ): () => void {
@@ -803,7 +784,6 @@ export async function scheduleTestAdhanIn30Seconds(opts: {
   const scheduledAt = Date.now() + delaySeconds * 1000;
   const platform = detectRuntimePlatform();
   const alertType = opts.type || 'adhan';
-
   const localAudioUrl = normalizeBundledAudioUrl(opts.audioUrl, alertType);
 
   if (
