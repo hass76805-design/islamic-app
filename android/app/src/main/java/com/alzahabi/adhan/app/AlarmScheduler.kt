@@ -34,6 +34,7 @@ object AlarmScheduler {
     private const val KEY_BOOKED_REGISTRY_JSON = "booked_alarm_registry_v3"
     private const val KEY_SHOWN_KEYS_JSON = "shown_alarm_keys_v3"
     private const val KEY_DISMISSED_KEYS_JSON = "dismissed_prayer_keys_v3"
+    private const val KEY_SALAWAT_NEXT_AT_MS = "salawat_next_at_ms"
 
     private const val REQ_MIDNIGHT_RESET = 9900
     private const val REQ_REAL_TEST_BASE = 9500
@@ -289,7 +290,7 @@ object AlarmScheduler {
         val config = NativeSettingsStore.loadPrayerConfig(appCtx)
         val preVoice = config?.preAdhanVoiceId ?: "pre-sheikh-alafasy"
         val adhanVoice = config?.defaultAdhanVoiceId ?: "muezzin-makkah"
-        val duaVoice = config?.postAdhanDuaVoiceId ?: "dua-makkah"
+        val duaVoice = config?.postAdhanDuaVoiceId ?: "dua-hisn"
         val iqVoice = config?.defaultIqamahVoiceId ?: "iqamah-makkah"
         val now = System.currentTimeMillis()
         val today = todayDateKey()
@@ -333,19 +334,21 @@ object AlarmScheduler {
     @JvmStatic
     fun getUpcomingAlarmsJson(context: Context, limit: Int): JSONArray {
         val appCtx = context.applicationContext
-        val raw = NativeSettingsStore.prefs(appCtx).getString(KEY_BOOKED_REGISTRY_JSON, "[]") ?: "[]"
+        val prefs = NativeSettingsStore.prefs(appCtx)
+        val raw = prefs.getString(KEY_BOOKED_REGISTRY_JSON, "[]") ?: "[]"
         val out = JSONArray()
         val now = System.currentTimeMillis()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
 
         if (NativeSettingsStore.isSalawatEnabled(appCtx)) {
+            val nextSalawatAt = prefs.getLong(KEY_SALAWAT_NEXT_AT_MS, now)
             out.put(JSONObject().apply {
                 put("reqCode", SalawatScheduler.REQ_CODE_SALAWAT)
                 put("type", "salawat")
                 put("prayerName", "الصلاة على النبي ﷺ (كل ${NativeSettingsStore.getSalawatIntervalMinutes(appCtx)} د)")
-                put("timeText", "دوري تلقائي")
+                put("timeText", fmt.format(Date(nextSalawatAt)))
                 put("voiceName", AdhanVoiceCatalog.resolveVoiceName("salawat", NativeSettingsStore.getSalawatVoiceId(appCtx)))
-                put("triggerAtMs", now)
+                put("triggerAtMs", nextSalawatAt)
                 put("useAlarmClock", true)
                 put("bookedInSystem", SalawatScheduler.isBooked(appCtx))
             })
@@ -460,7 +463,7 @@ object AlarmScheduler {
             val showPi = PendingIntent.getActivity(context, SHOW_INTENT_REQ_OFFSET + reqCode, showIntent, pendingFlags())
             am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
         } else {
             am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
         }
