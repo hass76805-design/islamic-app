@@ -53,10 +53,10 @@
             android:label="الإسلامي الذهبي — الأذان"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:theme="@style/AppTheme.AdhanFullScreen"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".PreAdhanActivity"
@@ -65,10 +65,10 @@
             android:label="الإسلامي الذهبي — تنبيه قبل الصلاة"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:theme="@style/AppTheme.AdhanFullScreen"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".IqamahActivity"
@@ -77,10 +77,10 @@
             android:label="الإسلامي الذهبي — الإقامة"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:theme="@style/AppTheme.AdhanFullScreen"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".PostAdhanDuaActivity"
@@ -89,10 +89,10 @@
             android:label="الإسلامي الذهبي — دعاء بعد الصلاة"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:theme="@style/AppTheme.AdhanFullScreen"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".IslamicEventActivity"
@@ -101,10 +101,10 @@
             android:label="الإسلامي الذهبي — تنبيه إسلامي"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:theme="@style/AppTheme.AdhanFullScreen"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:ignore="LockedOrientationActivity" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
