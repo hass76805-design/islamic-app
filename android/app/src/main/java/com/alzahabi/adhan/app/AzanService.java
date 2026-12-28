@@ -39,7 +39,7 @@ public class AzanService extends Service {
     private static final String CHANNEL_IQAMAH_ID = "alzahabi_iqamah_channel_v1";
     private static final String CHANNEL_DUA_ID = "alzahabi_dua_channel_v1";
     private static final String CHANNEL_EVENT_ID = "alzahabi_event_channel_v1";
-    private static final long WAKE_LOCK_TIMEOUT_MS = 240_000L;
+    private static final long WAKE_LOCK_TIMEOUT_MS = 180_000L;
 
     private PowerManager.WakeLock wakeLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -69,6 +69,8 @@ public class AzanService extends Service {
             return START_NOT_STICKY;
         }
 
+        mainHandler.removeCallbacksAndMessages(null);
+
         try {
             acquireWakeLock();
 
@@ -79,6 +81,8 @@ public class AzanService extends Service {
             String voiceId = safeString(intent.getStringExtra("voiceId"), "");
             String audioUrl = safeString(intent.getStringExtra("audioUrl"), "");
             float volume = intent.getFloatExtra("volume", 1.0f);
+
+            try { AppAudioManager.getInstance().stopAndRelease(); } catch (Throwable ignored) {}
 
             playAudioSafe(type, prayerName, audioUrl, voiceId, volume);
 
@@ -330,7 +334,6 @@ public class AzanService extends Service {
             }
 
             nm.notify(DUA_NOTIFICATION_ID, builder.build());
-            launchActivityIfAllowed(openDuaIntent);
         } catch (Throwable t) {
             Log.e(TAG, "postPostAdhanDuaNotification failed", t);
         }
@@ -451,3 +454,4 @@ public class AzanService extends Service {
         return value != null ? value : fallback;
     }
 }
+
