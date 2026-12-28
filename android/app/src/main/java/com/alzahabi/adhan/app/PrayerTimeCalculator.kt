@@ -109,7 +109,7 @@ object PrayerTimeCalculator {
         var asrH = fixHour(asr * 24.0 + shift)
         var maghribH = fixHour(sunset * 24.0 + shift)
         var ishaH = if (params.ishaFixedMinutes > 0) {
-            maghribH + params.ishaFixedMinutes / 60.0
+            fixHour(maghribH + params.ishaFixedMinutes / 60.0)
         } else {
             fixHour(isha * 24.0 + shift)
         }
@@ -123,7 +123,7 @@ object PrayerTimeCalculator {
         maghribH += dstAddHours
         ishaH += dstAddHours
 
-        // Apply user per-prayer offsets (minutes)
+        // Apply user per-prayer offsets (negative values advance prayer earlier than TV)
         fajrH += (config.offsetsMinutes["fajr"] ?: 0) / 60.0
         dhuhrH += (config.offsetsMinutes["dhuhr"] ?: 0) / 60.0
         asrH += (config.offsetsMinutes["asr"] ?: 0) / 60.0
