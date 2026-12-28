@@ -257,7 +257,8 @@ public final class AppAudioManager {
             afd.close();
             Log.i(TAG, "Playing asset: public/" + clean);
             return true;
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Failed opening asset public/" + clean + ": " + e.getMessage());
             return false;
         }
     }
@@ -278,7 +279,8 @@ public final class AppAudioManager {
                         mp.setDataSource(downloadedFile.getAbsolutePath());
                         Log.i(TAG, "Playing downloaded adhan file: " + downloadedFile.getName());
                         return true;
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed playing downloaded file " + downloadedFile.getName() + ": " + e.getMessage());
                     }
                 }
             }
@@ -295,7 +297,8 @@ public final class AppAudioManager {
                     mp.setDataSource(audioUrl);
                     Log.i(TAG, "Playing local file: " + audioUrl);
                     return true;
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed playing local file " + audioUrl + ": " + e.getMessage());
                 }
             }
 
@@ -352,7 +355,8 @@ public final class AppAudioManager {
                 Log.w(TAG, "Using system fallback tone for type=" + alertType + " voiceId=" + voiceId);
                 return true;
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.e(TAG, "bindAudioSource failed", e);
         }
         return false;
     }
