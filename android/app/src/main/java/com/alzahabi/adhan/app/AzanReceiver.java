@@ -7,11 +7,6 @@ import android.content.Intent;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
 
-/**
- * Ultra-lightweight AlarmManager BroadcastReceiver.
- * Strictly NO MediaPlayer, NO ImageView, NO Activity launch, NO prayer math, NO heavy I/O.
- * Validates alarm type, deduplicates safely after handoff, logs to AlarmEventLog, hands off to AzanService.
- */
 public class AzanReceiver extends BroadcastReceiver {
 
     private static final String TAG = "AzanReceiver";
