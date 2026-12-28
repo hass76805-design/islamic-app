@@ -1,11 +1,15 @@
 package com.alzahabi.adhan.app
 
+import android.util.Log
+
 /**
  * Single source of truth mapping every voiceId to its exact bundled MP3 asset
  * under assets/public/... and Arabic display name.
  * Zero robotic TTS voices; zero fabricated or missing file paths.
  */
 object AdhanVoiceCatalog {
+
+    private const val TAG = "AdhanVoiceCatalog"
 
     data class VoiceEntry(
         val id: String,
@@ -15,13 +19,17 @@ object AdhanVoiceCatalog {
 
     private val adhanVoices: Map<String, VoiceEntry> = linkedMapOf(
         "muezzin-makkah" to VoiceEntry("muezzin-makkah", "adhan-sounds/makkah.mp3", "أذان المسجد الحرام - مكة المكرمة"),
+        "adhan-makkah" to VoiceEntry("adhan-makkah", "adhan-sounds/makkah.mp3", "أذان المسجد الحرام - مكة المكرمة"),
         "makkah" to VoiceEntry("makkah", "adhan-sounds/makkah.mp3", "أذان المسجد الحرام - مكة المكرمة"),
         "muezzin-alafasy" to VoiceEntry("muezzin-alafasy", "adhan-sounds/mishary-alafasy.mp3", "مشاري راشد العفاسي"),
+        "adhan-alafasy" to VoiceEntry("adhan-alafasy", "adhan-sounds/mishary-alafasy.mp3", "مشاري راشد العفاسي"),
         "alafasy" to VoiceEntry("alafasy", "adhan-sounds/mishary-alafasy.mp3", "مشاري راشد العفاسي"),
         "muezzin-jalil" to VoiceEntry("muezzin-jalil", "adhan-sounds/khalid-aljalil.mp3", "خالد الجليل"),
         "muezzin-naina" to VoiceEntry("muezzin-naina", "adhan-sounds/ahmed-naina.mp3", "أحمد نعينع"),
         "muezzin-egyptian" to VoiceEntry("muezzin-egyptian", "adhan-sounds/egyptian.mp3", "الأذان المصري الأصيل"),
+        "adhan-egyptian" to VoiceEntry("adhan-egyptian", "adhan-sounds/egyptian.mp3", "الأذان المصري الأصيل"),
         "adhan-madinah-haram" to VoiceEntry("adhan-madinah-haram", "audio/adhan-madinah.mp3", "أذان المسجد النبوي - المدينة المنورة"),
+        "madinah-haram" to VoiceEntry("madinah-haram", "audio/adhan-madinah.mp3", "أذان المسجد النبوي - المدينة المنورة"),
         "madinah" to VoiceEntry("madinah", "audio/adhan-madinah.mp3", "أذان المسجد النبوي - المدينة المنورة"),
         "adhan-abdulbasit" to VoiceEntry("adhan-abdulbasit", "adhan-sounds/abdulbasit.mp3", "عبد الباسط عبد الصمد"),
         "abdulbasit" to VoiceEntry("abdulbasit", "adhan-sounds/abdulbasit.mp3", "عبد الباسط عبد الصمد"),
@@ -104,6 +112,7 @@ object AdhanVoiceCatalog {
 
         // Reject explicit non-matching voiceIds from falling back to arbitrary providedUrl
         if (vid.isNotEmpty()) {
+            Log.w(TAG, "Unknown voiceId='$vid' for type='$type'; falling back to default asset")
             return defaultAssetForType(type)
         }
 
@@ -168,4 +177,5 @@ object AdhanVoiceCatalog {
         }
     }
 }
+
 
