@@ -190,7 +190,7 @@ object NativeSettingsStore {
         val offsets = mutableMapOf<String, Int>()
         val offsetsObj = obj.optJSONObject("prayerOffsets") ?: obj.optJSONObject("offsets")
         for (p in prayers) {
-            offsets[p] = offsetsObj?.optInt(p, 0) ?: 0
+            offsets[p] = (offsetsObj?.optInt(p, 0) ?: 0).coerceIn(-60, 60)
         }
 
         val enabledPrayers = mutableMapOf<String, Boolean>()
