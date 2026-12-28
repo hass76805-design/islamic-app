@@ -361,7 +361,7 @@ object AlarmScheduler {
                 if (count >= limit) break
                 val obj = arr.optJSONObject(i) ?: continue
                 val triggerAtMs = obj.optLong("triggerAtMs", 0L)
-                if (triggerAtMs <= now - 60_000L) continue
+                if (triggerAtMs <= now) continue
                 val reqCode = obj.optInt("reqCode", 0)
                 out.put(JSONObject().apply {
                     put("reqCode", reqCode)
@@ -617,3 +617,4 @@ object AlarmScheduler {
         NativeSettingsStore.prefs(context).edit().putString(key, arr.toString()).apply()
     }
 }
+  
