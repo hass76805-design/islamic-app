@@ -39,7 +39,7 @@ public class AzanService extends Service {
     private static final String CHANNEL_IQAMAH_ID = "alzahabi_iqamah_channel_v1";
     private static final String CHANNEL_DUA_ID = "alzahabi_dua_channel_v1";
     private static final String CHANNEL_EVENT_ID = "alzahabi_event_channel_v1";
-    private static final long WAKE_LOCK_TIMEOUT_MS = 180_000L;
+    private static final long WAKE_LOCK_TIMEOUT_MS = 600_000L;
 
     private PowerManager.WakeLock wakeLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
